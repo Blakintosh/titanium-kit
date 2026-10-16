@@ -17,7 +17,7 @@ use gpui_kit::{
     deferred, div, fill, point, px, quad, size,
 };
 
-use crate::menu::{MenuEntry, fill_menu};
+use crate::menu::{MenuEntry, MenuKeys as _, MenuPoint, fill_menu};
 use crate::color::Oklch;
 use crate::theme::{Palette, Theme};
 use crate::tokens::{Radius, Text};
@@ -316,6 +316,7 @@ impl RenderOnce for NoteLanes {
             window.use_keyed_state(ElementId::from(SharedString::from(format!("{key}-origin"))), cx, |_, _| Cell::new(point(px(0.), px(0.))));
         let tip = self.scene.tip.clone();
         let scene = Rc::new(self.scene);
+        let scene_for_keys = scene.clone();
         let height = scene.height;
         let (paint_scene_rc, pointer, width_handler) = (scene.clone(), self.on_pointer.clone(), self.on_width.clone());
         let origin_paint = origin.clone();
@@ -444,6 +445,18 @@ impl RenderOnce for NoteLanes {
         }
         let el: AnyElement = match self.menu.clone() {
             Some(source) => {
+                // The keyboard's right-click (Shift+F10, the Menu key) opens the selected note's menu, as a right
+                // press on its pill would.
+                let (keyed, origin_keys) = (scene_for_keys.clone(), origin.clone());
+                let el = el.on_key_down(move |e, window, cx| {
+                    if !crate::menu::is_menu_key(&e.keystroke) {
+                        return;
+                    }
+                    let Some(pill) = keyed.pills.iter().find(|p| p.selected) else { return };
+                    cx.stop_propagation();
+                    let at = origin_keys.read(cx).get() + point(px(pill.x + (pill.w / 2.).min(20.)), px(pill.y + pill.h / 2.));
+                    crate::menu::right_click_at(at, window, cx);
+                });
                 let origin = origin.clone();
                 el.context_menu(move |m: PopupMenu, window, cx: &mut Context<PopupMenu>| {
                     let at = window.mouse_position() - origin.read(cx).get();
@@ -666,8 +679,12 @@ impl RenderOnce for NoteRowFrame {
         if self.menu.is_empty() {
             el.into_any_element()
         } else {
+            // Shift+F10 or the Menu key from a field in the row opens the row's menu, as a right-click on the row's
+            // blank end (the problem column) would.
             let menu = Rc::new(self.menu);
-            el.context_menu(move |m: PopupMenu, window, cx| fill_menu(m, &menu, window, cx)).into_any_element()
+            el.menu_keys(MenuPoint::FromRight(20.))
+                .context_menu(move |m: PopupMenu, window, cx| fill_menu(m, &menu, window, cx))
+                .into_any_element()
         }
     }
 }

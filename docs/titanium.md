@@ -243,8 +243,8 @@ row with a ✓ in its column. Apex adds the rest.
 |---|---|---|---|---|
 | `AppShell` | Own | ✓ | ✓ | Title bar / command bar / card / status bar slots. Mica with a tint fallback. |
 | `TitleBar` | Kit TitleBar | ✓ | ✓ | App mark, menu bar, drag region, tool slots, drop target, caption buttons in a reserved 138 px column |
-| `MenuBar` / `Menu` / `ContextMenu` | Kit PopupMenu, AppMenuBar | ✓ | ✓ | Items come from `CommandSpec`, so labels, shortcuts and enablement match the palette. Checkable and radio items. |
-| `CommandPalette` | Kit Command | ✓ | ✓ | Scoring: exact, prefix, word start, substring, in order. Recents. Only runnable commands are listed. Footer hints. |
+| `MenuBar` / `Menu` / `ContextMenu` | Kit PopupMenu, AppMenuBar | ✓ | ✓ | Items come from `CommandSpec`, so labels, shortcuts and enablement match the palette. Checkable and radio items. A right-click menu gets its keyboard trigger (Shift+F10, the Menu key) from `MenuKeys::menu_keys`, which right-clicks the element at a `MenuPoint`; the tree, tabs, note rows and lanes and `ToolButton` have it. |
+| `CommandPalette` | Kit Command | ✓ | ✓ | Scoring: exact, prefix, word start, substring, in order. Recents. Only runnable commands are listed. Footer hints. Optional glyph column (`PaletteItem::glyph`, tinted by `glyph_kind`). |
 | `Dialog` / `DialogShell` | Kit Dialog via `Root` | ✓ | ✓ | Header (Title, optional subtitle), body, footer (inline status on the left, buttons on the right). Typestate primary. Busy locks inputs, and failure keeps it open. |
 | `MessageDialog` / `Confirm` | Dialog | ✓ | ✓ | The one shared message and confirm. `Confirm` is only for unrecoverable data loss. |
 | `Field` | Own | ✓ | ✓ | Label above, `S2`, control, reserved error line. Validation runs on blur, then live once shown. |

@@ -19,6 +19,7 @@
 //! - [`locale`]: the regional decimal symbol and the Region settings page (Apex's decimal-comma warning).
 //! - [`file_dialog`]: the open-file dialog with a starting folder and file types (Apex's Browse buttons).
 //! - [`files`]: replacing a file in place and moving one without overwriting, for the GDT save (Apex).
+//! - [`clipboard`]: whether the clipboard has text, without opening it (Apex's "couldn't read the clipboard").
 
 // allow: this crate is the workspace's Win32 boundary. Every call into the `windows` crate is `unsafe`; each block
 // carries a `// SAFETY:` comment and nothing unsafe leaks through the public API.
@@ -30,6 +31,7 @@ mod handle;
 mod identity;
 
 pub mod app_window;
+pub mod clipboard;
 pub mod code_page;
 pub mod dll_dirs;
 pub mod environment;

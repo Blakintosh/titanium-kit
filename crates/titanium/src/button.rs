@@ -11,7 +11,7 @@ use gpui_kit::{
 use crate::focus::FocusRing as _;
 use crate::icon::Icon;
 use crate::theme::{Fg, Intent, Theme};
-use crate::tokens::{ControlSize, Radius};
+use crate::tokens::{ControlSize, Radius, Width};
 
 /// The kinds. A dialog has exactly one `Primary`. `Link` is for names that open something (asset names: mono).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,6 +50,8 @@ pub struct Button {
     full_width: bool,
     tooltip: Option<SharedString>,
     on_click: Option<ClickHandler>,
+    width: Option<Width>,
+    hint: Option<SharedString>,
 }
 
 impl Button {
@@ -65,7 +67,19 @@ impl Button {
             full_width: false,
             tooltip: None,
             on_click: None,
+            width: None,
+            hint: None,
         }
+    }
+    /// A fixed width (a title bar's command box): the label takes what the icon and hint leave, cut short with "…".
+    pub fn width(mut self, width: Width) -> Self {
+        self.width = Some(width);
+        self
+    }
+    /// A faint trailing word at the button's right end, such as the key that also does it ("Ctrl+P").
+    pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
+        self.hint = Some(hint.into());
+        self
     }
     /// Take the row's remaining width (the Build split in the steps column).
     pub fn full_width(mut self) -> Self {
@@ -110,16 +124,35 @@ impl Button {
 
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let content = div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .children(self.icon.map(|icon| icon.small()))
-            .child(self.label.clone());
-        let grow = self.full_width;
+        let stretch = self.width.is_some() || self.hint.is_some();
+        let mut content = div().flex().items_center().gap(px(6.)).children(self.icon.map(|icon| icon.small()));
+        if stretch {
+            let subtle = Theme::get(cx).palette.fg(Fg::Subtle);
+            let (hint_size, hint_line, _, _) = crate::tokens::Text::Caption.metrics();
+            content = content
+                .w_full()
+                .min_w_0()
+                .child(div().flex_1().min_w_0().truncate().child(self.label.clone()))
+                .children(self.hint.map(|h| {
+                    div()
+                        .flex_none()
+                        .text_size(hint_size)
+                        .line_height(hint_line)
+                        .font_weight(gpui_kit::FontWeight::NORMAL)
+                        .text_color(Theme::hsla(subtle))
+                        .child(h)
+                }));
+        } else {
+            content = content.child(self.label.clone());
+        }
+        let grow = self.full_width || self.width.is_some();
         let disabled = self.disabled;
         let tip = disabled.clone().or(self.tooltip);
-        chrome(self.id, self.label, self.kind, self.size, false, grow, disabled, tip, self.busy, self.on_click, content, window, cx)
+        let button = chrome(self.id, self.label, self.kind, self.size, false, grow, disabled, tip, self.busy, self.on_click, content, window, cx);
+        match self.width {
+            Some(w) => div().flex().flex_none().w(px(w.px())).child(button).into_any_element(),
+            None => button.into_any_element(),
+        }
     }
 }
 
@@ -294,6 +327,21 @@ pub fn stories() -> crate::story::Stories {
                     .child(Button::new("compact", "Compact").size(ControlSize::Compact))
                     .child(Button::new("default", "Default"))
                     .child(Button::new("large", "Large").size(ControlSize::Large))
+                    .into_any_element()
+            },
+        },
+        Story {
+            name: "button/command-box",
+            render: |_, _| {
+                hstack()
+                    .gap(Space::S2)
+                    .child(
+                        Button::new("command-box", "Go to asset or command")
+                            .kind(ButtonKind::Ghost)
+                            .icon(Icon::Search)
+                            .width(crate::tokens::Width::FieldMedium)
+                            .hint("Ctrl+P"),
+                    )
                     .into_any_element()
             },
         },

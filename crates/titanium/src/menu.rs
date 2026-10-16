@@ -8,7 +8,7 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::base::actions::{SelectLeft, SelectRight};
 use gpui_kit::component::{Selectable as _, Sizable as _, Size};
 use gpui_kit::{
-    Action, Anchor, App, AppContext as _, ClickEvent, Context, DismissEvent, ElementId, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
+    Action, Anchor, App, AppContext as _, ClickEvent, Context, DismissEvent, ElementId, Entity, FocusHandle, Focusable as _, InteractiveElement,
     IntoElement, MouseButton, ParentElement, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled, Subscription,
     Window, anchored, deferred, div,
 };
@@ -127,6 +127,73 @@ pub(crate) fn fill_menu(
     }
     menu
 }
+
+/// Shift+F10 or the Menu key: the keyboard's right-click on Windows.
+pub fn is_menu_key(k: &gpui_kit::Keystroke) -> bool {
+    let m = &k.modifiers;
+    (k.key == "f10" && m.shift && !m.control && !m.alt && !m.platform) || (k.key == "menu" && !m.modified())
+}
+
+/// Opens whatever right-click menu is drawn at `at` (window coordinates), as a right-click there would: the element's
+/// own right-press handling runs, then its menu opens. Deferred past the key event that asked for it.
+pub fn right_click_at(at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut App) {
+    use gpui_kit::{Modifiers, MouseDownEvent, MouseUpEvent, PlatformInput};
+    window.defer(cx, move |window, cx| {
+        let (button, modifiers) = (MouseButton::Right, Modifiers::default());
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent { button, position: at, modifiers, click_count: 1, first_mouse: false }),
+            cx,
+        );
+        window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position: at, modifiers, click_count: 1 }), cx);
+    });
+}
+
+/// Where the keyboard opens an element's right-click menu: this far in from its left or right edge, at mid-height.
+/// Pick a spot no inner control answers a right-click on (a row's blank end, not its text field).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MenuPoint {
+    FromLeft(f32),
+    FromRight(f32),
+}
+
+impl MenuPoint {
+    fn at(self, b: gpui_kit::Bounds<gpui_kit::Pixels>) -> gpui_kit::Point<gpui_kit::Pixels> {
+        let x = match self {
+            MenuPoint::FromLeft(d) => b.left() + gpui_kit::px(d),
+            MenuPoint::FromRight(d) => b.right() - gpui_kit::px(d),
+        };
+        gpui_kit::point(x, b.center().y)
+    }
+}
+
+/// The keyboard trigger for an element's right-click menu (Kit's `context_menu` opens on a right press only).
+///
+/// # Use when
+/// Anything with a right-click menu that the keyboard can reach: the element itself takes focus, or a control inside
+/// it does.
+/// # Example
+/// ```ignore
+/// div().id("row").menu_keys(MenuPoint::FromRight(20.)).context_menu(…)
+/// ```
+pub trait MenuKeys: InteractiveElement + ParentElement + Sized {
+    /// Shift+F10 or the Menu key, while this element or anything inside it has the keyboard, opens its right-click
+    /// menu as a right-click at `at` would.
+    fn menu_keys(self, at: MenuPoint) -> Self {
+        use gpui_kit::base::ElementExt as _;
+        let bounds = Rc::new(std::cell::Cell::new(None));
+        let seen = bounds.clone();
+        self.on_prepaint(move |b, _, _| seen.set(Some(b))).on_key_down(move |event, window, cx| {
+            if !is_menu_key(&event.keystroke) {
+                return;
+            }
+            let Some(b) = bounds.get() else { return };
+            cx.stop_propagation();
+            right_click_at(at.at(b), window, cx);
+        })
+    }
+}
+
+impl<T: InteractiveElement + ParentElement + Sized> MenuKeys for T {}
 
 /// A button that opens a menu. Its label shows the current choice ("Dev · Offline").
 ///

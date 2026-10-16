@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, ElementId, Entity, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput,
+    AnyElement, App, Bounds, ClickEvent, ElementId, Entity, MouseButton, MouseDownEvent, Pixels,
     point, HighlightStyle, InteractiveElement, IntoElement, Modifiers, ParentElement, RenderOnce, Role,
     SharedString, StatefulInteractiveElement, Styled, StyledText, TestSupportExt, UnderlineStyle, UniformListScrollHandle, Window, div, px,
     uniform_list,
@@ -280,22 +280,12 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
             .on_key_down(keys)
             .on_key_down(move |event, window, cx| {
                 let k = &event.keystroke;
-                let menu_key = (k.key == "f10" && k.modifiers.shift && !k.modifiers.control && !k.modifiers.alt)
-                    || (k.key == "menu" && !k.modifiers.modified());
-                if !menu_key {
+                if !crate::menu::is_menu_key(k) {
                     return;
                 }
                 let Some(row) = *anchor.read(cx) else { return };
                 cx.stop_propagation();
-                let at = point(row.left() + px(40.), row.center().y);
-                window.defer(cx, move |window, cx| {
-                    let (button, modifiers) = (MouseButton::Right, Modifiers::default());
-                    window.dispatch_event(
-                        PlatformInput::MouseDown(MouseDownEvent { button, position: at, modifiers, click_count: 1, first_mouse: false }),
-                        cx,
-                    );
-                    window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position: at, modifiers, click_count: 1 }), cx);
-                });
+                crate::menu::right_click_at(point(row.left() + px(40.), row.center().y), window, cx);
             })
                         .size_full()
             .flex()

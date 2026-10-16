@@ -162,3 +162,103 @@ fn chips_backspace_escape_and_down_report_to_the_app(cx: &mut TestAppContext) {
     })
     .expect("window");
 }
+
+struct MenuRow {
+    focus: gpui_kit::FocusHandle,
+    pressed: Rc<RefCell<Vec<gpui_kit::Point<gpui_kit::Pixels>>>>,
+}
+
+impl Render for MenuRow {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use gpui_kit::{InteractiveElement as _, TestSupportExt as _};
+        let pressed = self.pressed.clone();
+        div().w(px(400.)).child(
+            div()
+                .id("row")
+                .test_support()
+                .track_focus(&self.focus)
+                .h(px(32.))
+                .w_full()
+                .menu_keys(MenuPoint::FromRight(20.))
+                .on_mouse_down(MouseButton::Right, move |e, _, _| pressed.borrow_mut().push(e.position)),
+        )
+    }
+}
+
+#[gpui_kit::test]
+fn menu_keys_right_click_the_element_where_asked(cx: &mut TestAppContext) {
+    let pressed = Rc::new(RefCell::new(Vec::new()));
+    let sink = pressed.clone();
+    let handle = Rc::new(RefCell::new(None));
+    let keep = handle.clone();
+    let window = open(cx, move |_, cx| {
+        let focus = cx.focus_handle();
+        *keep.borrow_mut() = Some(focus.clone());
+        cx.new(|_| MenuRow { focus, pressed: sink })
+    });
+    let focus = handle.borrow().clone().expect("focus");
+    cx.update_window(window, |_, window, cx| {
+        focus.focus(window, cx);
+        window.render_frame(cx);
+        window.within("row").press("shift-f10", cx);
+    })
+    .expect("window");
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.within("row").press("menu", cx);
+        window.within("row").press("ctrl-shift-f10", cx);
+    })
+    .expect("window");
+    cx.run_until_parked();
+    let pressed = pressed.borrow();
+    assert_eq!(pressed.len(), 2, "Shift+F10 and the Menu key each open it; Ctrl+Shift+F10 doesn't");
+    assert_eq!((f32::from(pressed[0].x), f32::from(pressed[0].y)), (380., 16.), "20 px in from the right, mid-height");
+}
+
+/// Kit's own components (menus, inputs, tables, selection) draw from Kit's theme; every Titanium theme points it at
+/// its palette (Apex's AP-THEME-06: stock controls re-tinted to the tokens).
+#[gpui_kit::test]
+fn kit_theme_follows_every_titanium_theme(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        titanium::init(ThemeId::Graphite, cx);
+        for id in ThemeId::ALL {
+            Theme::set(id, cx);
+            let p = Theme::get(cx).palette;
+            let kit = &gpui_kit::component::Theme::global(cx).colors;
+            assert_eq!(kit.foreground, p.fg.hsla(), "{id:?}: text");
+            assert_eq!(kit.popover, p.overlay.hsla(), "{id:?}: menus and popups");
+            assert_eq!(kit.popover_foreground, p.fg.hsla(), "{id:?}: menu text");
+            assert_eq!(kit.primary, p.accent.hsla(), "{id:?}: the accent is teal");
+            assert_eq!(kit.ring, p.accent.hsla(), "{id:?}: focus");
+            assert_eq!(kit.selection, p.accent.with_alpha(0.30).hsla(), "{id:?}: selection");
+            assert_eq!(kit.muted_foreground, p.muted.hsla(), "{id:?}: placeholders");
+            assert_eq!(kit.list_active, p.accent.with_alpha(0.15).hsla(), "{id:?}: the current row");
+            assert_eq!(gpui_kit::component::Theme::global(cx).mode.is_dark(), id.is_dark(), "{id:?}: mode");
+        }
+    });
+}
+
+struct Bar;
+
+impl Render for Bar {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().w(px(700.)).child(TitleBar::new())
+    }
+}
+
+/// Kit's caption buttons carry no role or name; the title bar names them (Apex's AP-WIN-05).
+#[gpui_kit::test]
+fn the_caption_buttons_have_names(cx: &mut TestAppContext) {
+    let window = open(cx, |_, cx| cx.new(|_| Bar));
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        for (id, name) in [("caption-minimize", "Minimize"), ("caption-maximize", "Maximize"), ("caption-close", "Close")] {
+            let b = window.find(id);
+            assert_eq!((b.role(), b.label()), (Some(gpui_kit::Role::Button), Some(name)), "{id}");
+        }
+        let (min, close) = (window.find("caption-minimize").bounds(), window.find("caption-close").bounds());
+        assert!(min.right() <= close.left() && f32::from(close.right()) <= 700.5, "in Kit's order, inside the window");
+    })
+    .expect("window");
+}

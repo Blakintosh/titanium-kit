@@ -97,7 +97,7 @@ pub mod prelude {
     pub use crate::hscroll::{HScroll, HScrollBar};
     pub use crate::list::{ListHeight, RowHeight, VirtualList, rows_per_page};
     pub use crate::logview::{LogSource, LogTone, LogView};
-    pub use crate::menu::{MenuBar, MenuBarState, MenuButton, MenuEntry, SplitButton};
+    pub use crate::menu::{MenuBar, MenuBarState, MenuButton, MenuEntry, MenuKeys, MenuPoint, SplitButton};
     pub use crate::palette::{PaletteItem, PaletteSource};
     pub use crate::picklist::{PickItem, PickList, PickListEvent};
     pub use crate::primitives::{Align, Justify, KeyScope, Measured, Stack, measured, cached_view, divider, hstack, key_scope, panel, spacer, text, vstack};

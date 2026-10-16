@@ -13,7 +13,7 @@ use gpui_kit::{
 use crate::controls::{Badge, Kbd};
 use crate::field::{TextInput, TextInputEvent};
 use crate::icon::Icon;
-use crate::theme::Theme;
+use crate::theme::{Kind, Theme};
 
 /// One row in the palette.
 #[derive(Clone, Debug, Default)]
@@ -31,6 +31,11 @@ pub struct PaletteItem {
     pub current: bool,
     /// The title is a code name, set in the mono face.
     pub mono: bool,
+    /// A glyph in its own 22 px column before the title (an asset type's mark, a command's sign). A row without one
+    /// draws no column.
+    pub glyph: Option<SharedString>,
+    /// The glyph's colour: a type family's hue. `None` draws it in the subtle text colour.
+    pub glyph_kind: Option<Kind>,
 }
 
 impl PaletteItem {
@@ -234,6 +239,17 @@ fn list_keys(state: &Entity<PaletteState>, event: &KeyDownEvent, cx: &mut App) {
     }
 }
 
+/// The palette's rows as it draws them, without the dialog (the gallery's story).
+pub(crate) fn preview(items: &[PaletteItem], selected: Option<usize>, cx: &App) -> AnyElement {
+    let p = Theme::get(cx).palette;
+    div()
+        .w(px(600.))
+        .flex()
+        .flex_col()
+        .children(items.iter().enumerate().map(|(i, item)| render_item(i, item, selected == Some(i), &p, |_, _| {})))
+        .into_any_element()
+}
+
 fn render_item(
     index: usize,
     item: &PaletteItem,
@@ -280,6 +296,10 @@ fn render_item(
         .gap(px(12.))
         .rounded(px(4.))
         .child(div().w(px(14.)).flex_none().children(item.current.then(|| Icon::Check.small())))
+        .children(item.glyph.clone().map(|g| {
+            let color = item.glyph_kind.map_or(p.subtle, |k| p.kind(k));
+            div().w(px(22.)).flex_none().text_size(px(12.)).text_color(color.hsla()).child(g)
+        }))
         .child(
             div()
                 .flex_1()

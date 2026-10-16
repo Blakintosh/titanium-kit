@@ -23,7 +23,41 @@ pub fn stories() -> Stories {
         Story { name: "shell/chip-search", render: chip_search },
         Story { name: "shell/tree-nested", render: tree_nested },
         Story { name: "shell/collapsed-pane", render: collapsed_pane },
+        Story { name: "shell/palette-glyphs", render: palette_glyphs },
     ]
+}
+
+// --- Palette rows with glyphs ------------------------------------------------------------------------------
+
+/// The palette's rows with a glyph column: assets with their type family's hue, commands and a property in the
+/// subtle colour, the second row selected.
+fn palette_glyphs(_: &mut Window, cx: &mut App) -> AnyElement {
+    use crate::palette::PaletteItem;
+    let asset = |title: &str, glyph: &str, kind: Option<Kind>, detail: &str| PaletteItem {
+        title: SharedString::from(title.to_owned()),
+        detail: SharedString::from(detail.to_owned()),
+        mono: true,
+        glyph: Some(SharedString::from(glyph.to_owned())),
+        glyph_kind: kind,
+        ..Default::default()
+    };
+    let command = |title: &str, glyph: &str, key: Option<&str>| PaletteItem {
+        title: SharedString::from(title.to_owned()),
+        glyph: Some(SharedString::from(glyph.to_owned())),
+        shortcut: key.map(|k| SharedString::from(k.to_owned())),
+        ..Default::default()
+    };
+    let items = vec![
+        asset("ar_standard_t7", "\u{2316}", Some(Kind::D), "weapon · weapons"),
+        asset("p7_zm_der_banner_torn", "\u{25C7}", Some(Kind::A), "xmodel · props"),
+        asset("mtl_banner_torn", "\u{25A8}", Some(Kind::B), "material · props"),
+        asset("ai_zombie_walk_v1", "\u{2301}", Some(Kind::C), "xanim · anims"),
+        asset("zm_castle_lightning", "\u{25C8}", None, "lightning · fx_rules"),
+        command("View: Show Explorer", "\u{25E7}", Some("Ctrl+B")),
+        command("Asset: Rename\u{2026}", "\u{270E}", Some("F2")),
+        command("Fire time", "\u{2261}", None),
+    ];
+    crate::palette::preview(&items, Some(1), cx)
 }
 
 // --- Collapsed pane ----------------------------------------------------------------------------------------

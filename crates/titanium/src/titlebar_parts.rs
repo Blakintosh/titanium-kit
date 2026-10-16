@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button as KitButton, ButtonVariants as _};
 use gpui_kit::component::menu::ContextMenuExt as _;
+use crate::menu::MenuKeys as _;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::{
@@ -227,7 +228,9 @@ impl RenderOnce for ToolButton {
             return el.into_any_element();
         }
         let entries = Rc::new(self.menu);
-        el.context_menu(move |menu, window, cx| fill_menu(menu, &entries, window, cx)).into_any_element()
+        el.menu_keys(crate::menu::MenuPoint::FromLeft(14.))
+            .context_menu(move |menu, window, cx| fill_menu(menu, &entries, window, cx))
+            .into_any_element()
     }
 }
 

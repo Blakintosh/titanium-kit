@@ -9,8 +9,8 @@ use std::rc::Rc;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_kit::{
-    AnyElement, App, Bounds, ElementId, Entity, Font, KeyDownEvent, FontStyle, FontWeight, InteractiveElement, IntoElement, Modifiers, MouseButton,
-    MouseDownEvent, MouseUpEvent, ParentElement, Pixels, PlatformInput, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled,
+    AnyElement, App, Bounds, ElementId, Entity, Font, KeyDownEvent, FontStyle, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled,
     TestSupportExt, TextRun, Window, div, point, px,
 };
 
@@ -359,20 +359,11 @@ fn handle_keys(
     cx: &mut App,
 ) {
     let k = &event.keystroke;
-    let menu_key = (k.key == "f10" && k.modifiers.shift && !k.modifiers.control && !k.modifiers.alt) || (k.key == "menu" && !k.modifiers.modified());
-    if menu_key {
+    if crate::menu::is_menu_key(k) {
         let Some(tab) = *anchor.read(cx) else { return };
         cx.stop_propagation();
         emit(TabEvent::Menu(selected), window, cx);
-        let at = point(tab.left() + px(40.), tab.center().y);
-        window.defer(cx, move |window, cx| {
-            let (button, modifiers) = (MouseButton::Right, Modifiers::default());
-            window.dispatch_event(
-                PlatformInput::MouseDown(MouseDownEvent { button, position: at, modifiers, click_count: 1, first_mouse: false }),
-                cx,
-            );
-            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position: at, modifiers, click_count: 1 }), cx);
-        });
+        crate::menu::right_click_at(point(tab.left() + px(40.), tab.center().y), window, cx);
         return;
     }
     if k.modifiers.modified() || count == 0 {

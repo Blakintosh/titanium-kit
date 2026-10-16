@@ -144,7 +144,7 @@ impl TitleBar {
 }
 
 impl RenderOnce for TitleBar {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = &Theme::get(cx).palette;
         KitTitleBar::new().bg(p.base.hsla()).border_b_0().child(
             div()
@@ -157,9 +157,48 @@ impl RenderOnce for TitleBar {
                 .child(div().mr(px(6.)).text_color(p.fg.hsla()).child(crate::mark::mark(crate::mark::MarkSize::Small, cx)))
                 .children(self.left)
                 .child(div().flex_1())
-                .children(self.right),
+                .children(self.right)
+                .children(caption_names(window)),
         )
     }
+}
+
+/// Kit's caption buttons, each this wide (`TITLE_BAR_HEIGHT`), to the right of the bar's content.
+const CAPTION_WIDTH: f32 = 34.;
+
+/// The caption buttons' names: "Minimize", "Maximize" (or "Restore"), "Close", in the order Kit draws them.
+pub fn caption_labels(maximized: bool) -> [&'static str; 3] {
+    ["Minimize", if maximized { "Restore" } else { "Maximize" }, "Close"]
+}
+
+/// Kit draws the minimize, maximize and close buttons with no role or name. These name them for accessibility: one
+/// unpainted button-role box laid over each, just past the bar's content where Kit puts them. They take no input:
+/// Kit's own buttons, painted after them, still answer the pointer (and Windows' hit test, which makes them caption
+/// buttons with Snap layouts).
+fn caption_names(window: &Window) -> Option<AnyElement> {
+    if !cfg!(target_os = "windows") {
+        return None;
+    }
+    let names = caption_labels(window.is_maximized());
+    Some(
+        div()
+            .absolute()
+            .top_0()
+            .left(gpui_kit::relative(1.))
+            .h_full()
+            .w(px(CAPTION_WIDTH * names.len() as f32))
+            .flex()
+            .children(names.into_iter().map(|name| {
+                div()
+                    .id(SharedString::from(format!("caption-{}", name.to_lowercase())))
+                    .role(Role::Button)
+                    .aria_label(name)
+                    .test_support()
+                    .w(px(CAPTION_WIDTH))
+                    .h_full()
+            }))
+            .into_any_element(),
+    )
 }
 
 /// A row of ghost buttons under the title bar, with an optional divider between groups.
