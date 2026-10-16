@@ -24,5 +24,6 @@ pub fn all() -> Stories {
     all.extend(crate::stories_props::stories());
     all.extend(crate::stories_grid::stories());
     all.extend(crate::viewport_ui::stories());
+    all.extend(crate::note_strip::stories());
     all
 }

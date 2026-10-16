@@ -15,6 +15,7 @@ pub mod icon;
 pub mod list;
 pub mod mark;
 pub mod notes;
+pub mod note_strip;
 pub mod note_picker;
 pub mod lists;
 pub mod logview;
