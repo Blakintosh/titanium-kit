@@ -792,6 +792,97 @@ impl RenderOnce for HoldScope {
     }
 }
 
+// ── Layout helpers ───────────────────────────────────────────────────────────────────────────────────────────────
+
+/// Two panes stacked (with an optional handle between): the bottom asks for `bottom_height`, but the top always keeps
+/// `top_min` (the bottom gives way, down to `bottom_min`). An xanim editor's preview over its notetracks dock.
+#[derive(IntoElement)]
+pub struct KeepRoom {
+    top: gpui_kit::AnyElement,
+    middle: Option<gpui_kit::AnyElement>,
+    bottom: gpui_kit::AnyElement,
+    bottom_height: f32,
+    top_min: f32,
+    bottom_min: f32,
+}
+
+impl KeepRoom {
+    pub fn new(top: impl IntoElement, bottom: impl IntoElement, bottom_height: f32) -> Self {
+        KeepRoom { top: top.into_any_element(), middle: None, bottom: bottom.into_any_element(), bottom_height, top_min: 0., bottom_min: 0. }
+    }
+
+    /// Between the two (a splitter), at its own height.
+    pub fn middle(mut self, middle: impl IntoElement) -> Self {
+        self.middle = Some(middle.into_any_element());
+        self
+    }
+
+    pub fn top_min(mut self, h: f32) -> Self {
+        self.top_min = h;
+        self
+    }
+
+    pub fn bottom_min(mut self, h: f32) -> Self {
+        self.bottom_min = h;
+        self
+    }
+}
+
+impl RenderOnce for KeepRoom {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(div().flex().flex_col().flex_1().min_h(px(self.top_min)).child(self.top))
+            .children(self.middle.map(|m| div().flex_none().child(m)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_grow(0.)
+                    .flex_shrink(1.)
+                    .flex_basis(px(self.bottom_height))
+                    .h(px(self.bottom_height))
+                    .min_h(px(self.bottom_min))
+                    .child(self.bottom),
+            )
+    }
+}
+
+/// The empty room in a row (as `spacer`), which hears a double-click: a toolbar's blank stretch that folds its pane.
+#[derive(IntoElement)]
+pub struct ActiveSpacer {
+    id: ElementId,
+    on_double_click: Option<Handler>,
+}
+
+impl ActiveSpacer {
+    pub fn new(id: impl Into<ElementId>) -> Self {
+        ActiveSpacer { id: id.into(), on_double_click: None }
+    }
+
+    pub fn on_double_click(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_double_click = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl RenderOnce for ActiveSpacer {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let mut d = div().id(self.id).flex_1().self_stretch().min_h(px(1.));
+        if let Some(handler) = self.on_double_click {
+            d = d.on_mouse_down(MouseButton::Left, move |e, window, cx| {
+                if e.click_count == 2 {
+                    handler(window, cx);
+                }
+            });
+        }
+        d
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
