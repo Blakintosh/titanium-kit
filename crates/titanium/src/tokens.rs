@@ -177,6 +177,8 @@ pub enum Width {
     IconSlot,
     /// 320: a side column in a tool window or the Publish dialog (Export2Rust output, Workshop images).
     Aside,
+    /// 300: a window's side pane at its default width (Apex's Explorer, Inspector). Resizable panes persist their own.
+    Sidebar,
 }
 
 impl Width {
@@ -192,6 +194,7 @@ impl Width {
             Width::StepsColumn => 300.,
             Width::IconSlot => 28.,
             Width::Aside => 320.,
+            Width::Sidebar => 300.,
         }
     }
 }

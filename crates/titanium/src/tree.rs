@@ -250,7 +250,7 @@ fn render_row(
                 .gap(px(8.))
                 .overflow_hidden()
                 .children(favourite.then(|| div().text_color(p.caution.hsla()).child(Icon::Star.xsmall())))
-                .child(div().flex_none().font_family(mono).text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).child(title))
+                .child(div().flex_none().font_family(mono).text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).child(title.clone()))
                 .children(subtitle.map(|s| div().min_w_0().truncate().text_color(p.subtle.hsla()).child(s)));
             if !favourite {
                 first = first.pl(px(0.));
@@ -258,7 +258,8 @@ fn render_row(
             let mut el = div()
                 .id(SharedString::from(format!("p:{key}")))
                 .role(Role::TreeItem)
-                .aria_label(key.clone())
+                // Named by what it shows: a screen reader reads the title, not the app's key (the key is the id).
+                .aria_label(title)
                 .aria_selected(selected)
                 .test_support()
                 .w_full()
