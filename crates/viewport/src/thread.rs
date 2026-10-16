@@ -31,6 +31,8 @@ struct Slot {
     since: Instant,
     /// What the renderer asked for in its last frame.
     continuous: bool,
+    /// When `Renderer::poll` is due (asked for by a frame, or by the last poll).
+    poll_at: Option<Instant>,
 }
 
 /// What one pass of the loop works on, taken from the shared state under the lock.
@@ -180,6 +182,7 @@ impl RenderThread {
                     frames_since: 0,
                     since: Instant::now(),
                     continuous: false,
+                    poll_at: None,
                 },
             );
         }
@@ -250,6 +253,9 @@ impl RenderThread {
         }
 
         let now = Instant::now();
+        if let Some(dev) = &self.device {
+            run_polls(&mut self.slots, &dev.gpu, now, &mut wake_at);
+        }
         for v in &views {
             let mut out = Outcome {
                 asked: v.asked,
@@ -404,6 +410,11 @@ impl RenderThread {
             out.continuous = Some(c);
         }
         out.still_dirty = redraw;
+        if let Some(d) = frame.poll {
+            let at = Instant::now() + d;
+            slot.poll_at = Some(at);
+            *wake_at = Some(wake_at.map_or(at, |w| w.min(at)));
+        }
         if let Err(e) = view.chain.present() {
             if dev.gpu.is_loss(&e) {
                 return Err(e.into());
@@ -414,12 +425,7 @@ impl RenderThread {
         out.presented = true;
         out.size = view.chain.size;
         if v.max_fps > 0.0 {
-            let budget = Duration::from_secs_f64(1.0 / v.max_fps);
-            let after = Instant::now();
-            slot.next_due = Some(match slot.next_due {
-                Some(d) if after.saturating_duration_since(d) < budget => d + budget,
-                _ => after + budget,
-            });
+            slot.next_due = Some(next_due(slot.next_due, Instant::now(), v.max_fps));
         }
         slot.frames_since += 1;
         Ok(())
@@ -554,6 +560,33 @@ impl RenderThread {
     }
 }
 
+/// When the next frame may be drawn, after one finished at `after` under a cap of `fps`: one budget on from the last
+/// due time while drawing keeps up (a steady cadence, not drift), else one budget on from now.
+fn next_due(previous: Option<Instant>, after: Instant, fps: f64) -> Instant {
+    let budget = Duration::from_secs_f64(1.0 / fps);
+    match previous {
+        Some(d) if after.saturating_duration_since(d) < budget => d + budget,
+        _ => after + budget,
+    }
+}
+
+/// Calls `Renderer::poll` for every slot whose poll is due, and keeps `wake_at` at the earliest poll still to come.
+fn run_polls(slots: &mut HashMap<u64, Slot>, gpu: &Gpu, now: Instant, wake_at: &mut Option<Instant>) {
+    for slot in slots.values_mut() {
+        let Some(at) = slot.poll_at else { continue };
+        if !slot.created {
+            slot.poll_at = None;
+            continue;
+        }
+        if at <= now {
+            slot.poll_at = slot.renderer.renderer().poll(gpu).map(|d| now + d);
+        }
+        if let Some(at) = slot.poll_at {
+            *wake_at = Some(wake_at.map_or(at, |w| w.min(at)));
+        }
+    }
+}
+
 /// Whether a view asking for `wanted` should be resized now: at once when `immediate`, else once the same size has
 /// been asked for `settle` (until then `wake_at` holds when that will be).
 fn settled(
@@ -580,4 +613,125 @@ fn settled(
     }
     *wake_at = Some(wake_at.map_or(due, |w| w.min(due)));
     false
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use super::*;
+    use crate::device::GpuOptions;
+    use crate::host::HostOptions;
+    use crate::renderer::Renderer;
+
+    fn at(base: Instant, ms: u64) -> Instant {
+        base + Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn ap_rnd_04_a_cap_of_120_fps_spaces_frames_by_one_budget() {
+        let t0 = Instant::now();
+        let budget = Duration::from_secs_f64(1.0 / 120.0);
+        // The first frame: the next is due one budget after it.
+        assert_eq!(next_due(None, t0, 120.0), t0 + budget);
+        // Drawing keeps up: a steady cadence from the last due time.
+        let due = t0 + budget;
+        assert_eq!(next_due(Some(due), due + Duration::from_millis(1), 120.0), due + budget);
+        // Drawing fell behind by more than a budget: restart from now, never a burst to catch up.
+        let late = due + Duration::from_millis(50);
+        assert_eq!(next_due(Some(due), late, 120.0), late + budget);
+        // 60 fps spaces them twice as far.
+        assert_eq!(next_due(None, t0, 60.0), t0 + Duration::from_secs_f64(1.0 / 60.0));
+    }
+
+    #[test]
+    fn ap_rnd_04_a_resize_waits_until_the_size_has_held_for_the_settle_time() {
+        let t0 = Instant::now();
+        let settle = HostOptions::default().resize_settle;
+        assert_eq!(settle, Duration::from_millis(100));
+        let (mut settling, mut wake) = (None, None);
+        // First sight of a size: not yet, and the thread is told when to look again.
+        assert!(!settled(&mut settling, (800, 600), false, settle, t0, &mut wake));
+        assert_eq!(wake, Some(at(t0, 100)));
+        // Still the same size 60 ms on: still waiting, the clock not restarted.
+        assert!(!settled(&mut settling, (800, 600), false, settle, at(t0, 60), &mut wake));
+        // The size changes again (a drag): the 100 ms start over from the new size.
+        assert!(!settled(&mut settling, (810, 600), false, settle, at(t0, 90), &mut wake));
+        assert!(!settled(&mut settling, (810, 600), false, settle, at(t0, 180), &mut wake));
+        assert!(settled(&mut settling, (810, 600), false, settle, at(t0, 190), &mut wake));
+        // The first frame, and a zero settle time, resize at once.
+        let mut none = None;
+        assert!(settled(&mut none, (1, 1), true, settle, t0, &mut wake));
+        assert!(settled(&mut none, (1, 1), false, Duration::ZERO, t0, &mut wake));
+    }
+
+    struct Polled {
+        calls: Rc<Cell<u32>>,
+        again: Option<Duration>,
+    }
+
+    impl Renderer for Polled {
+        fn device_created(&mut self, _: &Gpu) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn device_destroyed(&mut self) {}
+        fn render(&mut self, _: &Gpu, _: &mut crate::renderer::Frame<'_>) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn poll(&mut self, _: &Gpu) -> Option<Duration> {
+            self.calls.set(self.calls.get() + 1);
+            self.again
+        }
+    }
+
+    impl AnyRenderer for Polled {
+        fn renderer(&mut self) -> &mut dyn Renderer {
+            self
+        }
+        fn any(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    fn slot(renderer: Polled, poll_at: Option<Instant>) -> Slot {
+        Slot {
+            renderer: Box::new(renderer),
+            created: true,
+            view: None,
+            settling: None,
+            next_due: None,
+            frames_since: 0,
+            since: Instant::now(),
+            continuous: false,
+            poll_at,
+        }
+    }
+
+    #[test]
+    fn ap_prev_47_a_late_gpu_time_is_polled_again_until_it_lands() {
+        let gpu = Gpu::create(GpuOptions { allow_warp_fallback: true, ..GpuOptions::default() }).expect("a device");
+        let calls = Rc::new(Cell::new(0));
+        let t0 = Instant::now();
+        let mut slots = HashMap::new();
+        slots.insert(1, slot(Polled { calls: calls.clone(), again: Some(Duration::from_millis(30)) }, Some(at(t0, 30))));
+        // Not due at 10 ms: not called, but the thread is woken for 30 ms.
+        let mut wake = None;
+        run_polls(&mut slots, &gpu, at(t0, 10), &mut wake);
+        assert_eq!((calls.get(), wake), (0, Some(at(t0, 30))));
+        // Due: called, and asked again 30 ms on (a result still pending).
+        let mut wake = None;
+        run_polls(&mut slots, &gpu, at(t0, 31), &mut wake);
+        assert_eq!((calls.get(), wake), (1, Some(at(t0, 61))));
+        // Nothing pending any more: no further polls and no wake-up.
+        if let Some(s) = slots.get_mut(&1) {
+            s.renderer = Box::new(Polled { calls: calls.clone(), again: None });
+        }
+        let mut wake = None;
+        run_polls(&mut slots, &gpu, at(t0, 62), &mut wake);
+        assert_eq!((calls.get(), wake), (2, None));
+        run_polls(&mut slots, &gpu, at(t0, 500), &mut wake);
+        assert_eq!(calls.get(), 2);
+    }
 }

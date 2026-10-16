@@ -443,3 +443,79 @@ impl<R: Renderer> ViewportHandle<R> {
         }
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    struct Idle;
+
+    impl Renderer for Idle {
+        fn device_created(&mut self, _: &Gpu) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn device_destroyed(&mut self) {}
+        fn render(&mut self, _: &Gpu, _: &mut crate::renderer::Frame<'_>) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A host with no render thread: the shared state is all there is to look at.
+    fn bare() -> ViewportHost {
+        ViewportHost {
+            shared: Arc::new(Shared {
+                state: Mutex::new(State::default()),
+                wake: Condvar::new(),
+                options: HostOptions::default(),
+                listening: Mutex::new(HashSet::new()),
+            }),
+        }
+    }
+
+    #[test]
+    fn ap_rnd_04_requests_for_a_frame_coalesce_into_one() {
+        let host = bare();
+        let view = host.add(|| Idle);
+        host.shared.with(|s| {
+            let v = s.views.get_mut(&view.id()).unwrap();
+            v.dirty = false;
+            v.asked = None;
+        });
+        let before = host.shared.lock().serial;
+        view.request_redraw();
+        let first = host.shared.lock().views[&view.id()].asked;
+        view.request_redraw();
+        view.redraw_waker()();
+        view.update(|_: &mut Idle| {});
+        view.update(|_: &mut Idle| {});
+        let s = host.shared.lock();
+        let v = &s.views[&view.id()];
+        // Five requests, one pending frame, and its latency counts from the first request.
+        assert!(v.dirty);
+        assert!(first.is_some());
+        assert_eq!(v.asked, first);
+        assert_eq!(v.updates.len(), 2, "updates are kept in order, not folded");
+        assert!(s.serial >= before + 5);
+    }
+
+    #[test]
+    fn ap_rnd_04_the_host_cap_is_off_by_default_and_a_view_can_have_its_own() {
+        let host = bare();
+        assert_eq!(host.shared.options.max_fps, 0.0);
+        let view = host.add(|| Idle);
+        assert_eq!(host.shared.lock().views[&view.id()].max_fps, None);
+        view.set_max_fps(Some(120.0));
+        assert_eq!(host.shared.lock().views[&view.id()].max_fps, Some(120.0));
+    }
+
+    #[test]
+    fn ap_rnd_03_an_update_clears_a_failed_viewports_error() {
+        let host = bare();
+        let view = host.add(|| Idle);
+        host.shared.with(|s| s.views.get_mut(&view.id()).unwrap().stats.error = Some("boom".into()));
+        assert_eq!(view.stats().error.as_deref(), Some("boom"));
+        view.update(|_: &mut Idle| {});
+        assert_eq!(view.stats().error, None);
+    }
+}

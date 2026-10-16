@@ -20,6 +20,13 @@ pub trait Renderer: 'static {
 
     /// Draws the frame into `frame.target` (8-bit UNORM, B8G8R8A8 on screen; not an sRGB view: write display values).
     fn render(&mut self, gpu: &Gpu, frame: &mut Frame<'_>) -> anyhow::Result<()>;
+
+    /// Called on the render thread once the delay a frame asked for with [`Frame::poll_after`] has passed, without
+    /// drawing: something the last frame started (a GPU timing query) may have finished. Returns when to be called
+    /// again (`None` = not needed).
+    fn poll(&mut self, _gpu: &Gpu) -> Option<Duration> {
+        None
+    }
 }
 
 /// One frame to draw.
@@ -36,6 +43,7 @@ pub struct Frame<'a> {
     pub time: Duration,
     pub(crate) continuous: Option<bool>,
     pub(crate) redraw: bool,
+    pub(crate) poll: Option<Duration>,
 }
 
 impl<'a> Frame<'a> {
@@ -58,6 +66,7 @@ impl<'a> Frame<'a> {
             time,
             continuous: None,
             redraw: false,
+            poll: None,
         }
     }
 
@@ -69,6 +78,11 @@ impl<'a> Frame<'a> {
     /// Draw once more as soon as possible (something the frame waited for has arrived).
     pub fn request_redraw(&mut self) {
         self.redraw = true;
+    }
+
+    /// Have [`Renderer::poll`] called after `delay` (without a frame), for a result that lands after the frame.
+    pub fn poll_after(&mut self, delay: Duration) {
+        self.poll = Some(delay);
     }
 
     /// What the renderer asked for: (continuous, redraw).

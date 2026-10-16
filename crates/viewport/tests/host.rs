@@ -134,3 +134,48 @@ fn a_device_loss_destroys_and_recreates_every_renderer() {
     });
     host.shutdown();
 }
+
+#[test]
+fn ap_rnd_01_a_forced_warp_device_reports_itself() {
+    let gpu = Gpu::create(GpuOptions { force_warp: true, ..GpuOptions::default() }).unwrap();
+    assert!(gpu.is_warp());
+    assert!(!gpu.adapter_name().is_empty());
+    assert!(matches!(gpu.feature_level(), 0xb000 | 0xb100), "{:#x}", gpu.feature_level());
+    assert_eq!(gpu.adapter_luid().len(), 8);
+    assert_eq!(gpu.removed_reason(), None);
+}
+
+#[test]
+fn ap_rnd_01_without_a_fallback_a_device_is_hardware_or_an_error() {
+    // Whatever this machine has: hardware, or (no WARP fallback allowed) an error; never a silent WARP.
+    match Gpu::create(GpuOptions::default()) {
+        Ok(gpu) => assert!(!gpu.is_warp()),
+        Err(e) => assert!(!format!("{e:#}").is_empty()),
+    }
+    // With the fallback, a device is always made.
+    let gpu = Gpu::create(GpuOptions { allow_warp_fallback: true, ..GpuOptions::default() }).unwrap();
+    assert!(!gpu.adapter_name().is_empty());
+}
+
+#[test]
+fn ap_rnd_01_a_host_reports_its_adapter_and_forced_warp() {
+    let host = ViewportHost::start(HostOptions { force_warp: true, ..HostOptions::default() });
+    wait_for("the device", || host.status().device_generation == 1);
+    let status = host.status();
+    assert!(status.warp, "{status:?}");
+    assert!(!status.adapter.is_empty());
+    assert_eq!(status.error, None);
+    host.shutdown();
+}
+
+#[test]
+fn ap_rnd_03_a_lost_device_is_recovered_with_a_reason_and_counted_once() {
+    let host = ViewportHost::start(HostOptions { force_warp: true, ..HostOptions::default() });
+    wait_for("the device", || host.status().device_generation == 1);
+    host.simulate_device_loss("the adapter was removed");
+    wait_for("the new device", || host.status().device_generation == 2);
+    let status = host.status();
+    assert_eq!(status.losses, 1);
+    assert_eq!(status.recovering, None, "recovery done: {status:?}");
+    host.shutdown();
+}
