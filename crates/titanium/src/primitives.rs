@@ -356,6 +356,11 @@ impl KeyScope {
         self.inner = self.inner.capture_action(handler);
         self
     }
+    /// Keys no focused element took (the arrows over a control that doesn't use them).
+    pub fn on_key_down(mut self, handler: impl Fn(&gpui_kit::KeyDownEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.inner = self.inner.on_key_down(handler);
+        self
+    }
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.inner = self.inner.child(child);
         self
@@ -365,6 +370,59 @@ impl KeyScope {
 impl RenderOnce for KeyScope {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         self.inner
+    }
+}
+
+/// Content whose width is written to `width` every frame, so the app can lay out around it (a filter that folds when the
+/// tabs beside it need the room). `on_change` runs, deferred, when the width moved by more than a pixel.
+///
+/// # Use when
+/// A layout decision depends on how much room a row has or how much a sibling takes.
+/// # Don't use when
+/// A fixed or flexible layout can express it.
+#[derive(IntoElement)]
+pub struct Measured {
+    width: std::rc::Rc<std::cell::Cell<f32>>,
+    content: AnyElement,
+    fill: bool,
+    on_change: Option<Notify>,
+}
+
+/// Told, deferred, that something moved.
+type Notify = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
+
+pub fn measured(width: &std::rc::Rc<std::cell::Cell<f32>>, content: impl IntoElement) -> Measured {
+    Measured { width: width.clone(), content: content.into_any_element(), fill: false, on_change: None }
+}
+
+impl Measured {
+    /// Takes all the room it's given (a row), instead of shrinking to its content.
+    pub fn fill(mut self) -> Self {
+        self.fill = true;
+        self
+    }
+
+    pub fn on_change(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_change = Some(std::rc::Rc::new(handler));
+        self
+    }
+}
+
+impl RenderOnce for Measured {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        use gpui_kit::base::ElementExt as _;
+        let (width, on_change) = (self.width, self.on_change);
+        let el = div().flex().on_prepaint(move |bounds, window, cx| {
+            let now = f32::from(bounds.size.width);
+            if (width.get() - now).abs() > 1. {
+                width.set(now);
+                if let Some(changed) = on_change.clone() {
+                    window.defer(cx, move |window, cx| changed(window, cx));
+                }
+            }
+        });
+        let el = if self.fill { el.w_full() } else { el };
+        el.child(self.content)
     }
 }
 

@@ -96,7 +96,7 @@ pub mod prelude {
     pub use crate::menu::{MenuBar, MenuBarState, MenuButton, MenuEntry, SplitButton};
     pub use crate::palette::{PaletteItem, PaletteSource};
     pub use crate::picklist::{PickItem, PickList, PickListEvent};
-    pub use crate::primitives::{Align, Justify, KeyScope, Stack, cached_view, divider, hstack, key_scope, panel, spacer, text, vstack};
+    pub use crate::primitives::{Align, Justify, KeyScope, Measured, Stack, measured, cached_view, divider, hstack, key_scope, panel, spacer, text, vstack};
     pub use crate::shell::{Card, StatusBar, TitleBar, Toolbar, VerticalSplit, WindowPlacement, placement, window_options};
     pub use crate::titlebar_parts::{DropOverlay, ToolButton, UpdateChip};
     pub use crate::theme::{Border, Fg, Intent, Surface, Theme, ThemeId};
@@ -110,7 +110,7 @@ pub mod prelude {
     pub use crate::slider::{Slider, SliderChange, SliderMark, SliderMarks};
     pub use crate::viewport_ui::{OverlayChip, OverlayGroup, OverlayText, ViewportFrame};
     pub use crate::props::{
-        ChoiceEvent, ChoiceField, ChoiceOption, ColorEvent, ColorSwatch, Hsv, KeyMatrix, LabelColumn, LineItem, LineListEditor,
+        Browse, ChoiceEvent, ChoiceField, ChoiceOption, ColorEvent, ColorSwatch, Hsv, PathEvent, PathField, Slot, SlotEvent, SlotList, SuggestEvent, SuggestField, SuggestSource, Suggested, KeyMatrix, LabelColumn, LineItem, LineListEditor,
         LineListEvent, MatrixCell, MatrixCellState, PropertyRow, RecordAction, RecordColumn, RecordKey, RecordRow, RecordTable, RefEvent, RefField, RefQuery, RefSource, RefSuggestion, Scrub, ScrubEvent, ScrubNumber, ScrubSpeed,
     };
     pub use gpui_kit::{

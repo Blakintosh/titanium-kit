@@ -113,6 +113,8 @@ pub struct PropertyRow {
     on_undo: Option<Handler>,
     on_use_parent: Option<Handler>,
     on_select: Option<Handler>,
+    on_hint: Option<Handler>,
+    wide: bool,
 }
 
 impl PropertyRow {
@@ -137,6 +139,8 @@ impl PropertyRow {
             on_undo: None,
             on_use_parent: None,
             on_select: None,
+            on_hint: None,
+            wide: false,
         }
     }
 
@@ -235,6 +239,18 @@ impl PropertyRow {
         self
     }
 
+    /// The value column grows to 640 px (a compound row: vectors, pair lists) instead of 360 (AP-PROP-02).
+    pub fn wide(mut self) -> Self {
+        self.wide = true;
+        self
+    }
+
+    /// The pointer came to the row's ⊘ mark: the app may work out a better reason for it (what enables the row).
+    pub fn on_hint(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_hint = Some(Rc::new(handler));
+        self
+    }
+
     /// A press anywhere on the row selects it.
     pub fn on_select(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_select = Some(Rc::new(handler));
@@ -292,6 +308,7 @@ impl RenderOnce for PropertyRow {
         let value = div()
             .flex_1()
             .min_w_0()
+            .max_w(px(if self.wide { VALUE_WIDE } else { VALUE_WIDTH }))
             .flex()
             .items_center()
             .gap(Space::S2.px())
@@ -304,7 +321,7 @@ impl RenderOnce for PropertyRow {
             }))
             .children(was);
 
-        let mark_slot = mark(self.problem.clone(), self.disabled.clone().filter(|_| !self.read_only), cx);
+        let mark_slot = mark(self.problem.clone(), self.disabled.clone().filter(|_| !self.read_only), self.on_hint.clone(), cx);
 
         let undo = self.on_undo.filter(|_| changed).map(|undo| {
             let was = self.was.clone().unwrap_or_default();
@@ -356,6 +373,10 @@ impl RenderOnce for PropertyRow {
     }
 }
 
+/// The value column's width: 360 px, 640 for a compound row (AP-PROP-02).
+const VALUE_WIDTH: f32 = 360.;
+const VALUE_WIDE: f32 = 640.;
+
 /// The label's tooltip line for a value that comes from the parent chain.
 const INHERITED: &str = "Inherited — matches the parent chain value.";
 
@@ -383,7 +404,7 @@ fn struck(was: SharedString, cx: &App) -> impl IntoElement + use<> {
 }
 
 /// The 22 px mark slot: ⚠ with the problem, or ⊘ with the reason the row is disabled.
-fn mark(problem: Option<SharedString>, disabled: Option<SharedString>, cx: &App) -> impl IntoElement + use<> {
+fn mark(problem: Option<SharedString>, disabled: Option<SharedString>, hint: Option<Handler>, cx: &App) -> impl IntoElement + use<> {
     let p = Theme::get(cx).palette;
     let mark = match (problem, disabled) {
         (Some(problem), _) => Some((Icon::Warning, p.danger, problem)),
@@ -391,6 +412,7 @@ fn mark(problem: Option<SharedString>, disabled: Option<SharedString>, cx: &App)
         (None, None) => None,
     };
     div().flex_none().w(px(22.)).h_full().flex().items_center().justify_center().children(mark.map(|(icon, color, text)| {
+        let hint = hint.filter(|_| matches!(icon, Icon::Ban));
         div()
             .id("mark")
             .role(Role::Image)
@@ -398,6 +420,7 @@ fn mark(problem: Option<SharedString>, disabled: Option<SharedString>, cx: &App)
             .test_support()
             .text_color(color.hsla())
             .tooltip(super::tip(text))
+            .when_some_hint(hint)
             .child(icon.small())
     }))
 }
@@ -413,6 +436,22 @@ trait WhenSomeBg: gpui_kit::Styled + Sized {
 }
 
 impl<E: gpui_kit::Styled> WhenSomeBg for E {}
+
+/// The hover hint on a stateful element.
+trait WhenSomeHint: gpui_kit::StatefulInteractiveElement + Sized {
+    fn when_some_hint(self, hint: Option<Handler>) -> Self {
+        match hint {
+            Some(hint) => self.on_hover(move |hovered, window, cx| {
+                if *hovered {
+                    hint(window, cx);
+                }
+            }),
+            None => self,
+        }
+    }
+}
+
+impl<E: gpui_kit::StatefulInteractiveElement> WhenSomeHint for E {}
 
 #[cfg(test)]
 mod tests {

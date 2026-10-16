@@ -168,6 +168,11 @@ impl LineListEditor {
         cx.notify();
     }
 
+    /// The keyboard is in one of the list's fields.
+    pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.rows.iter().flat_map(|r| &r.fields).chain(&self.add).any(|f| f.read(cx).focus_handle(cx).is_focused(window))
+    }
+
     pub fn items(&self) -> Vec<LineItem> {
         self.rows.iter().map(|r| r.item.clone()).collect()
     }

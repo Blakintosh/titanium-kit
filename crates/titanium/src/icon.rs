@@ -61,6 +61,10 @@ pub enum Icon {
     Restore,
     /// ⧉ Into a window of its own.
     PopOut,
+    /// A surface that draws nothing.
+    EyeOff,
+    /// A material.
+    Material,
 }
 
 impl Icon {
@@ -105,6 +109,8 @@ impl Icon {
             Icon::Maximize => IconName::Maximize2,
             Icon::Restore => IconName::Minimize2,
             Icon::PopOut => IconName::PictureInPicture2,
+            Icon::EyeOff => IconName::EyeOff,
+            Icon::Material => IconName::Palette,
         }
     }
 

@@ -75,6 +75,11 @@ impl SearchField {
         self.shortcut = Some(keys.into());
         self
     }
+    /// A width worked out from the room there is (a filter that narrows with its pane).
+    pub fn width_px(mut self, px: f32) -> Self {
+        self.width = Some(px);
+        self
+    }
     /// A fixed width in px from the `Width` scale (`FieldMedium` = 260).
     pub fn width(mut self, width: crate::tokens::Width) -> Self {
         self.width = Some(width.px());

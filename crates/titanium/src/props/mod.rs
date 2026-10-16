@@ -10,20 +10,26 @@ mod choice;
 mod color;
 mod line_list;
 mod matrix;
-mod popup;
+mod path;
+pub(crate) mod popup;
 mod record_table;
 mod reference;
 mod row;
 mod scrub;
+mod slots;
+mod suggest;
 
 pub use choice::{ChoiceEvent, ChoiceField, ChoiceOption};
 pub use color::{ColorEvent, ColorSwatch, Hsv};
 pub use line_list::{LineItem, LineListEditor, LineListEvent};
 pub use matrix::{KeyMatrix, MatrixCell, MatrixCellState};
+pub use path::{Browse, PathEvent, PathField, collapse_separators, trim_front};
 pub use record_table::{RecordAction, RecordColumn, RecordKey, RecordRow, RecordTable};
 pub use reference::{RefEvent, RefField, RefQuery, RefSource, RefSuggestion};
 pub use row::{LabelColumn, PropertyRow};
 pub use scrub::{Scrub, ScrubEvent, ScrubNumber, ScrubSpeed};
+pub use slots::{Slot, SlotEvent, SlotList};
+pub use suggest::{SuggestEvent, SuggestField, SuggestSource, Suggested};
 
 use gpui_kit::{AnyView, App, SharedString, Window};
 

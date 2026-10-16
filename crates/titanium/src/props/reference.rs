@@ -208,6 +208,17 @@ impl RefField {
         self.close(cx);
     }
 
+    /// Takes the keyboard with the whole name selected and every asset of the type listed (a slot's Replace ▾ →
+    /// Choose material…).
+    pub fn begin_choosing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.input.read(cx).focus_handle(cx);
+        focus.focus(window, cx);
+        self.input.update(cx, |input, cx| input.select_all(window, cx));
+        if !self.list.as_ref().is_some_and(|l| l.all) {
+            self.ask(RefQuery::All, window, cx);
+        }
+    }
+
     /// Ctrl+Z with typing pending throws the typing away. Returns whether there was any.
     pub fn discard_typing(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.input.read(cx).value() == self.value {
