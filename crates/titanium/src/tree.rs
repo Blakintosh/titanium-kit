@@ -778,7 +778,20 @@ fn keyboard<S: TreeSource>(
                     Some(TreeRow::Header { collapsed, .. }) => (true, *collapsed),
                     _ => (false, false),
                 };
+                // An item with items under it folds with Left and unfolds with Right as a group does; Enter still opens it.
+                let holder = match &row {
+                    Some(TreeRow::Node(n)) => n.chevron,
+                    _ => None,
+                };
                 match k.key.as_str() {
+                    "right" if holder == Some(true) => {
+                        step(TreeEvent::ToggleGroup { index: a }, window, cx);
+                        None
+                    }
+                    "left" if holder == Some(false) => {
+                        step(TreeEvent::ToggleGroup { index: a }, window, cx);
+                        None
+                    }
                     "enter" if is_group => {
                         step(TreeEvent::ToggleGroup { index: a }, window, cx);
                         None
@@ -797,11 +810,14 @@ fn keyboard<S: TreeSource>(
                         None
                     }
                     _ => {
-                        // Left on a row: step out to the group it sits in.
+                        // Left on a row: step out to the group it sits in, or to the item it is nested under.
                         let depth = row.as_ref().map_or(0, row_depth);
                         let src = source.read(cx);
                         (0..a).rev().find(|&i| {
-                            src.row(i, cx).is_some_and(|r| is_group_row(&r) && (depth == 0 || row_depth(&r) < depth))
+                            src.row(i, cx).is_some_and(|r| {
+                                let parent = is_group_row(&r) || (depth > 0 && matches!(&r, TreeRow::Node(_)));
+                                parent && (depth == 0 || row_depth(&r) < depth)
+                            })
                         })
                     }
                 }

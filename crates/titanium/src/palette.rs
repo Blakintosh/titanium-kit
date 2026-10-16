@@ -84,6 +84,21 @@ pub trait PaletteSource: 'static {
     fn closed(&mut self, window: &mut Window, cx: &mut App) {
         let _ = (window, cx);
     }
+    /// The search field, handed over when the palette opens, so a side panel can write the query it shows.
+    fn attach(&mut self, input: Entity<TextInput>, cx: &mut App) {
+        let _ = (input, cx);
+    }
+    /// A panel drawn beside the list (the Explorer's search fields); `None` draws the palette alone. Asked each time
+    /// the palette is drawn, and drawn again whenever the source notifies.
+    fn side(&mut self, query: &str, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+        let _ = (query, window, cx);
+        None
+    }
+    /// Enter, before it runs the highlighted row: true when the source took it (a side panel's field finishing a word).
+    fn intercept_enter(&mut self, window: &mut Window, cx: &mut App) -> bool {
+        let _ = (window, cx);
+        false
+    }
     /// The row highlighted after the list is rebuilt.
     fn initial(&self, query: &str, items: &[PaletteItem]) -> Option<usize> {
         let _ = query;
@@ -159,8 +174,9 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
             if let Some(items) = source.update(cx, |s, cx| s.ready(&query, cx)) {
                 state.selected = source.read(cx).initial(&query, &items);
                 state.items = items;
-                cx.notify();
             }
+            // A side panel may have changed under it.
+            cx.notify();
         });
         let items = source.update(cx, |s, cx| s.items(&initial, cx));
         let selected = source.read(cx).initial(&initial, &items);
@@ -174,6 +190,7 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
             _ready: ready,
         }
     });
+    source.update(cx, |s, cx| s.attach(input.clone(), cx));
     // The dialog takes focus as it opens; hand it to the search field once it has.
     let focus_input = input.clone();
     let typed = initial.clone();
@@ -185,8 +202,10 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
             i.focus(window, cx);
         })
     });
-    window.open_dialog(cx, move |dialog: KitDialog, _window, cx| {
+    window.open_dialog(cx, move |dialog: KitDialog, window, cx| {
         let p = Theme::get(cx).palette;
+        let typed = state.read(cx).query.clone();
+        let side = source.update(cx, |s, cx| s.side(&typed, window, cx));
         let st = state.read(cx);
         let count = st.items.len();
         let footer = source.read(cx).footer(&st.query, &st.items);
@@ -195,6 +214,7 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
         let click_source = source.clone();
         let state_keys = state.clone();
         let accept_source = source.clone();
+        let enter_source = source.clone();
         let list = uniform_list("palette-items", count, move |range, _, cx| {
             let p = Theme::get(cx).palette;
             let st = list_state.read(cx);
@@ -210,7 +230,8 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
                 .collect::<Vec<AnyElement>>()
         })
         .track_scroll(&scroll)
-        .h(px(46. * (count.min(PAGE) as f32).max(1.)));
+        .h(px(46. * (if side.is_some() { PAGE } else { count.min(PAGE) } as f32).max(1.)));
+        let width = if side.is_some() { 880. } else { 600. };
         let content = div()
             .id("palette")
             .role(Role::Dialog)
@@ -220,6 +241,10 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
             .flex_col()
             .capture_key_down(move |event: &KeyDownEvent, window, cx| {
                 let k = &event.keystroke;
+                if k.key == "enter" && !k.modifiers.control && enter_source.update(cx, |s, cx| s.intercept_enter(window, cx)) {
+                    cx.stop_propagation();
+                    return;
+                }
                 if k.key == "enter" && k.modifiers.control {
                     let query = state_keys.read(cx).query.clone();
                     if accept_source.update(cx, |s, cx| s.accept_query(&query, window, cx)) {
@@ -231,7 +256,24 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
                 list_keys(&state_keys, event, cx)
             })
             .child(crate::field::SearchField::new(&st.input))
-            .child(div().mt(px(6.)).child(list))
+            .child(match side {
+                Some(side) => div()
+                    .mt(px(6.))
+                    .flex()
+                    .child(
+                        div()
+                            .w(px(330.))
+                            .flex_none()
+                            .pr(px(12.))
+                            .mr(px(8.))
+                            .border_r_1()
+                            .border_color(p.border.hsla())
+                            .child(side),
+                    )
+                    .child(div().flex_1().min_w_0().child(list))
+                    .into_any_element(),
+                None => div().mt(px(6.)).child(list).into_any_element(),
+            })
             .child(
                 div()
                     .mt(px(6.))
@@ -247,7 +289,7 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
         let ok_source = source.clone();
         let close_source = source.clone();
         dialog
-            .w(px(600.))
+            .w(px(width))
             .close_button(false)
             .on_close(move |_, window, cx| {
                 let source = close_source.clone();
