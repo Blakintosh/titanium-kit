@@ -29,17 +29,18 @@ pub enum Edge {
 /// A side pane the user can resize with a [`Splitter`].
 /// # Example
 /// ```ignore
-/// hstack().child(SizedPane::new(width).child(explorer)).child(Splitter::new("explorer-split", Edge::Leading, width, 200., 480.)).child(editor)
+/// SizedPane::new(width).child(explorer).handle(Splitter::new("explorer-split", Edge::Leading, width, 200., 480.), Edge::Leading)
 /// ```
 #[derive(IntoElement)]
 pub struct SizedPane {
     width: f32,
     children: Vec<AnyElement>,
+    handle: Option<(AnyElement, Edge)>,
 }
 
 impl SizedPane {
     pub fn new(width: f32) -> Self {
-        SizedPane { width, children: Vec::new() }
+        SizedPane { width, children: Vec::new(), handle: None }
     }
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.children.push(child.into_any_element());
@@ -47,9 +48,28 @@ impl SizedPane {
     }
 }
 
+impl SizedPane {
+    /// The [`Splitter`] that sizes this pane, laid over its `edge` (the right edge for [`Edge::Leading`]) so it takes
+    /// no room of its own.
+    pub fn handle(mut self, handle: impl IntoElement, edge: Edge) -> Self {
+        self.handle = Some((handle.into_any_element(), edge));
+        self
+    }
+}
+
 impl RenderOnce for SizedPane {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        div().flex().flex_col().flex_none().min_h_0().w(px(self.width)).children(self.children)
+        let pane = div().relative().flex().flex_col().flex_none().min_h_0().w(px(self.width)).children(self.children);
+        match self.handle {
+            None => pane,
+            Some((handle, edge)) => {
+                let over = div().absolute().top_0().bottom_0().child(handle);
+                pane.child(match edge {
+                    Edge::Leading => over.right(px(-REACH)),
+                    Edge::Trailing => over.left(px(-REACH)),
+                })
+            }
+        }
     }
 }
 
@@ -124,8 +144,6 @@ impl RenderOnce for Splitter {
             .flex_none()
             .h_full()
             .w(px(REACH * 2.))
-            // Overlap the neighbouring gutters so the visible gap stays as designed.
-            .mx(px(-REACH))
             .relative()
             .occlude()
             .cursor_col_resize()
