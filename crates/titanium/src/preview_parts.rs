@@ -598,7 +598,7 @@ impl RenderOnce for CornerGrip {
         )
         .absolute()
         .size_0();
-        div().id(self.id).relative().size_full().flex().flex_col().child(self.content).child(tracker).child(grip)
+        div().id(self.id).relative().flex().flex_col().flex_none().child(self.content).child(tracker).child(grip)
     }
 }
 
@@ -793,6 +793,11 @@ impl RenderOnce for HoldScope {
 }
 
 // ── Layout helpers ───────────────────────────────────────────────────────────────────────────────────────────────
+
+/// `cached_view` at a width the user sized (a right-hand column under a corner grip), in px.
+pub fn cached_view_px<V: gpui_kit::Render>(view: &gpui_kit::Entity<V>, width: f32) -> gpui_kit::AnyElement {
+    view.clone().cached(gpui_kit::StyleRefinement::default().w(px(width)).min_h_0().flex_none().flex().flex_col()).into_any_element()
+}
 
 /// Two panes stacked (with an optional handle between): the bottom asks for `bottom_height`, but the top always keeps
 /// `top_min` (the bottom gives way, down to `bottom_min`). An xanim editor's preview over its notetracks dock.
