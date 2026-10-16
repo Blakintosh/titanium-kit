@@ -490,6 +490,7 @@ impl RenderThread {
         }
         let options = GpuOptions {
             allow_warp_fallback: self.shared.options.allow_warp,
+            force_warp: self.shared.options.force_warp,
             ..GpuOptions::default()
         };
         let mut last = String::new();

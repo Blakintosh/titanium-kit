@@ -22,6 +22,8 @@ pub struct HostOptions {
     pub resize_settle: Duration,
     /// Draw with WARP when no hardware adapter works.
     pub allow_warp: bool,
+    /// Draw with WARP whatever hardware there is (to see a machine without a D3D11 adapter).
+    pub force_warp: bool,
     /// The render thread's name.
     pub thread_name: String,
 }
@@ -32,6 +34,7 @@ impl Default for HostOptions {
             max_fps: 0.0,
             resize_settle: Duration::from_millis(100),
             allow_warp: true,
+            force_warp: false,
             thread_name: "viewport-render".into(),
         }
     }
