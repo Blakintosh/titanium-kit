@@ -14,6 +14,7 @@
 //! - [`processes`]: finding processes by name and start time (BB-GAME-02), and this process's session id.
 //! - [`app_window`]: another process's exe path, main window and ending it (Chase's runner).
 //! - [`code_page`]: the machine's ANSI code page, which GDTs are written in (Apex).
+//! - [`environment`]: taking a variable out of the environment at startup, so children don't inherit it.
 //! - [`files`]: replacing a file in place and moving one without overwriting, for the GDT save (Apex).
 
 // allow: this crate is the workspace's Win32 boundary. Every call into the `windows` crate is `unsafe`; each block
@@ -28,6 +29,7 @@ mod identity;
 pub mod app_window;
 pub mod code_page;
 pub mod dll_dirs;
+pub mod environment;
 pub mod files;
 pub mod foreground;
 pub mod icons;

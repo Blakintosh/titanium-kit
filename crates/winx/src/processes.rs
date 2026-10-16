@@ -11,7 +11,9 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::System::Threading::{
+    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+};
 
 use crate::Error;
 use crate::handle::{own, raw};
@@ -107,6 +109,18 @@ pub(crate) fn for_each_process(mut f: impl FnMut(u32, String)) -> Result<(), Err
     Ok(())
 }
 
+/// Waits up to `timeout` for process `pid` to exit. Returns at once when it is already gone or can't be opened (not
+/// ours to wait on); the updater uses it to let the version that started a relaunch finish exiting.
+pub fn wait_for_exit(pid: u32, timeout: Duration) {
+    // SAFETY: plain open by id; the handle is owned and closed on return.
+    let opened = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) };
+    let Ok(process) = opened else { return };
+    let process = own(process);
+    let millis = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
+    // SAFETY: the handle has SYNCHRONIZE and lives until the wait returns.
+    unsafe { WaitForSingleObject(raw(&process), millis) };
+}
+
 /// Stops this process's stdin, stdout and stderr from being inherited by processes it starts. A launcher whose own
 /// output is being captured (`out=$(chase launch app)`) would otherwise hand the capture pipe to a long-lived child,
 /// and whoever reads the pipe would wait for that child to exit. Std's `Command` inherits every inheritable handle,
@@ -175,5 +189,13 @@ mod tests {
     fn filetime_epoch_conversion() {
         let ft = FILETIME { dwLowDateTime: 0xD53E_8000, dwHighDateTime: 0x019D_B1DE };
         assert_eq!(filetime_to_system_time(ft), UNIX_EPOCH);
+    }
+
+    #[test]
+    fn wait_for_exit_returns_when_the_process_ends_or_is_gone() {
+        let mut child = Command::new("cmd").args(["/c", "exit"]).creation_flags(CREATE_NO_WINDOW).spawn().unwrap();
+        wait_for_exit(child.id(), Duration::from_secs(10));
+        assert!(child.try_wait().unwrap().is_some(), "the child had exited when the wait returned");
+        wait_for_exit(u32::MAX - 1, Duration::from_millis(10));
     }
 }

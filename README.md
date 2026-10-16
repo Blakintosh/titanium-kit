@@ -8,6 +8,7 @@ The parts Blackbird and Apex share, kept out of both apps' repos:
 | `titanium-story` | The component gallery (`chase launch story:<name>`). |
 | `chase` | The harness: the in-app probe, the `chase` CLI, scenarios, screenshot diffs, and the runner (`check`, `golden`, `hot`). |
 | `winx` | Small safe wrappers over the Win32 calls both apps need. |
+| `updates` | App self-update: GitHub release check, verified download, install now or on close, relaunch, What's new. The app passes an `UpdateConfig`; see `docs/updates.md`. |
 | `viewport` | Native D3D11 viewports under GPUI: a render thread, DirectComposition layers below the UI, seen through Titanium's holes (`titanium::holes`). |
 
 ## Using it from an app
@@ -19,6 +20,7 @@ gpui-kit = { version = "=0.7.3", default-features = false, features = ["componen
 titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "<commit>" }
 chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "<commit>" }
 winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "<commit>" }
+updates = { git = "https://github.com/Blakintosh/titanium-kit", rev = "<commit>" }
 ```
 
 The app keeps a `chase.toml` (how to build and start it, its fixture, its golden screens; see
@@ -42,9 +44,10 @@ example `J:\Github\.cargo\config.toml`):
 titanium = { path = "J:/Github/titanium-kit/crates/titanium" }
 chase = { path = "J:/Github/titanium-kit/crates/chase" }
 winx = { path = "J:/Github/titanium-kit/crates/winx" }
+updates = { path = "J:/Github/titanium-kit/crates/updates" }
 ```
 
 Edits here then show up in the app's next build. When they're done, commit here and bump the app's `rev`.
 
-Docs: `docs/titanium.md` (components and tokens), `docs/chase.md` (the harness), `docs/kit-notes.md` (GPUI and
+Docs: `docs/updates.md` (the updater and its config), `docs/titanium.md` (components and tokens), `docs/chase.md` (the harness), `docs/kit-notes.md` (GPUI and
 GPUI Kit behaviour worth knowing before you fight it).
