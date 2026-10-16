@@ -209,6 +209,7 @@ pub struct MenuButton {
     ghost: bool,
     caret: bool,
     size: ControlSize,
+    aria: Option<SharedString>,
     entries: Rc<Vec<MenuEntry>>,
 }
 
@@ -221,6 +222,7 @@ impl MenuButton {
             ghost: true,
             caret: true,
             size: ControlSize::Default,
+            aria: None,
             entries: Rc::new(entries),
         }
     }
@@ -246,6 +248,12 @@ impl MenuButton {
         self.size = size;
         self
     }
+
+    /// The name assistive technology reads, when the visible label ("3 more ›") doesn't say enough.
+    pub fn accessible_name(mut self, name: impl Into<SharedString>) -> Self {
+        self.aria = Some(name.into());
+        self
+    }
 }
 
 impl RenderOnce for MenuButton {
@@ -255,7 +263,13 @@ impl RenderOnce for MenuButton {
         trigger = if self.ghost { trigger.ghost() } else { trigger.outline() };
         trigger = match self.icon {
             Some(icon) => trigger.icon(icon.kit()).accessibility_label(self.label.clone()).tooltip(self.label),
-            None => trigger.label(self.label).dropdown_caret(self.caret),
+            None => {
+                let shown = trigger.label(self.label).dropdown_caret(self.caret);
+                match self.aria {
+                    Some(name) => shown.accessibility_label(name),
+                    None => shown,
+                }
+            }
         };
         trigger.dropdown_menu(move |menu, window, cx| fill_menu(menu, &entries, window, cx))
     }

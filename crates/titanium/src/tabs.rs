@@ -9,9 +9,9 @@ use std::rc::Rc;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_kit::{
-    AnyElement, App, Bounds, ElementId, Entity, Font, KeyDownEvent, FontStyle, FontWeight, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled,
-    TestSupportExt, TextRun, Window, div, point, px,
+    Anchor, AnyElement, App, Bounds, DismissEvent, ElementId, Entity, Focusable as _, Font, Global, KeyDownEvent, FontStyle, FontWeight,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement,
+    Styled, Subscription, TestSupportExt, TextRun, Window, anchored, deferred, div, point, px,
 };
 
 use crate::focus::FocusRing as _;
@@ -121,18 +121,18 @@ pub struct TabStrip {
     label: SharedString,
     tabs: Vec<Tab>,
     selected: usize,
-    overflow_order: Option<Vec<usize>>,
     on_event: Option<TabHandler>,
 }
 
 impl TabStrip {
     /// `label` names the strip for accessibility ("Open assets").
     pub fn new(id: impl Into<SharedString>, label: impl Into<SharedString>, tabs: Vec<Tab>, selected: usize) -> Self {
-        TabStrip { id: id.into(), label: label.into(), tabs, selected, overflow_order: None, on_event: None }
+        TabStrip { id: id.into(), label: label.into(), tabs, selected, on_event: None }
     }
-    /// The order the overflow menu lists hidden tabs in (Apex: most recently used first). Default: tab order.
-    pub fn overflow_order(mut self, order: Vec<usize>) -> Self {
-        self.overflow_order = Some(order);
+    /// Kept for callers written against the old overflow menu, which listed only the hidden tabs in this order. The
+    /// list now shows every tab in strip order (AP-SHELL-16), so this changes nothing.
+    #[deprecated(note = "the overflow list shows every tab in strip order")]
+    pub fn overflow_order(self, _order: Vec<usize>) -> Self {
         self
     }
     pub fn on_event(mut self, handler: impl Fn(TabEvent, &mut Window, &mut App) + 'static) -> Self {
@@ -204,6 +204,22 @@ struct StripState {
     start: usize,
     /// The strip's inner width in px, as last painted (0 until the first paint).
     width: f32,
+    /// The list of every tab, open from `show_all` (Ctrl+Shift+A) with no button to click.
+    popup: Option<Entity<PopupMenu>>,
+    _dismissed: Option<Subscription>,
+}
+
+/// The strips asked to open their tab list; each takes its request as it next draws.
+#[derive(Default)]
+struct ShowAllRequests(std::collections::HashSet<String>);
+
+impl Global for ShowAllRequests {}
+
+/// Opens strip `strip`'s list of every tab, as its overflow button does, whether or not any tab is hidden (Show all
+/// tabs, Ctrl+Shift+A; AP-CMD-35). The list hangs from the strip's right end.
+pub fn show_all(strip: &str, window: &mut Window, cx: &mut App) {
+    cx.default_global::<ShowAllRequests>().0.insert(strip.to_owned());
+    window.refresh();
 }
 
 fn measure(window: &Window, text: &str, size: f32, weight: FontWeight, italic: bool) -> f32 {
@@ -285,7 +301,31 @@ impl RenderOnce for TabStrip {
             })
             .collect();
 
-        let more = (run.hidden_left + run.hidden_right > 0).then(|| overflow_menu(&self.id, &self.tabs, self.overflow_order.as_deref(), run, &emit));
+        let entries = list_entries(&self.tabs, selected, run, &emit);
+        if cx.default_global::<ShowAllRequests>().0.remove(&*self.id) && count > 0 {
+            let shown = entries.clone();
+            let popup = PopupMenu::build(window, cx, move |menu, window, cx| fill_menu(menu, &shown, window, cx));
+            popup.focus_handle(cx).focus(window, cx);
+            let dismissed = window.subscribe(&popup, cx, {
+                let state = state.downgrade();
+                move |_, _: &DismissEvent, window, cx| {
+                    let state = state.clone();
+                    window.defer(cx, move |_, cx| {
+                        _ = state.update(cx, |s, cx| {
+                            s.popup = None;
+                            s._dismissed = None;
+                            cx.notify();
+                        });
+                    });
+                }
+            });
+            state.update(cx, |s, _| {
+                s.popup = Some(popup);
+                s._dismissed = Some(dismissed);
+            });
+        }
+        let popup = state.read(cx).popup.clone();
+        let more = (run.hidden_left + run.hidden_right > 0).then(|| overflow_button(&self.id, entries, run));
         let more_on_left = run.hidden_right == 0;
         let more = more.map(|m| div().flex_none().px(px(4.)).child(m));
         let (more_left, more_right) = if more_on_left { (more, None) } else { (None, more) };
@@ -293,7 +333,7 @@ impl RenderOnce for TabStrip {
         let state_for_width = state.clone();
         let anchor_for_menu = anchor.clone();
         let keys_emit = emit.clone();
-        div()
+        let strip = div()
             .id(self.id)
             .role(Role::TabList)
             .aria_label(self.label)
@@ -319,32 +359,53 @@ impl RenderOnce for TabStrip {
             .on_key_down(move |event, window, cx| handle_keys(event, selected, count, &anchor_for_menu, &keys_emit, window, cx))
             .children(more_left)
             .child(div().flex().flex_none().h_full().children(tabs))
-            .children(more_right)
+            .children(more_right);
+        // The list opened by Show all tabs hangs from the strip's right end.
+        let list = popup.map(|popup| {
+            div().absolute().top(px(HEIGHT)).right(px(8.)).child(deferred(
+                anchored().anchor(Anchor::TopRight).snap_to_window_with_margin(px(8.)).child(div().occlude().top_1().child(popup)),
+            ))
+        });
+        div().relative().flex_none().w_full().child(strip).children(list)
     }
 }
 
-/// The menu behind the overflow button: every tab outside the run, marked ‹ when it is hidden to the left and ›
-/// when to the right.
-fn overflow_menu(
-    strip: &SharedString,
-    tabs: &[Tab],
-    order: Option<&[usize]>,
-    run: Run,
-    emit: &(impl Fn(TabEvent, &mut Window, &mut App) + Clone + 'static),
-) -> MenuButton {
-    let order: Vec<usize> = order.map_or_else(|| (0..tabs.len()).collect(), <[usize]>::to_vec);
-    let entries: Vec<MenuEntry> = order
-        .into_iter()
-        .filter(|i| *i < tabs.len() && (*i < run.start || *i >= run.end))
-        .map(|i| {
-            let mark = if i < run.start { '\u{2039}' } else { '\u{203A}' };
-            let emit = emit.clone();
-            MenuEntry::item(format!("{mark}  {}", tabs[i].title), move |window, cx| emit(TabEvent::Select(i), window, cx))
-        })
-        .collect();
+/// Every tab in strip order (the overflow button's list and Show all tabs'): the ones hidden to the left, the ones in
+/// view and the ones hidden to the right, each group set apart by a separator, a hidden one marked ‹ or ›, the
+/// selected tab checked (AP-SHELL-16, AP-EDT-40).
+fn list_entries(tabs: &[Tab], selected: usize, run: Run, emit: &(impl Fn(TabEvent, &mut Window, &mut App) + Clone + 'static)) -> Vec<MenuEntry> {
+    let mut entries = Vec::with_capacity(tabs.len() + 2);
+    for (i, tab) in tabs.iter().enumerate() {
+        if (i == run.start && run.hidden_left > 0) || (i == run.end && run.hidden_right > 0) {
+            entries.push(MenuEntry::Separator);
+        }
+        let mark = if i < run.start {
+            "\u{2039}  "
+        } else if i >= run.end {
+            "\u{203A}  "
+        } else {
+            ""
+        };
+        let emit = emit.clone();
+        entries.push(
+            MenuEntry::item(format!("{mark}{}", tab.title), move |window, cx| emit(TabEvent::Select(i), window, cx)).checked(i == selected),
+        );
+    }
+    entries
+}
+
+/// The button for the tabs that don't fit, named as the C# names it: "3 tabs hidden to the right".
+fn overflow_button(strip: &SharedString, entries: Vec<MenuEntry>, run: Run) -> MenuButton {
+    let tabs = |n: usize| if n == 1 { "1 tab".to_owned() } else { format!("{n} tabs") };
+    let name = match (run.hidden_left, run.hidden_right) {
+        (0, r) => format!("{} hidden to the right", tabs(r)),
+        (l, 0) => format!("{} hidden to the left", tabs(l)),
+        (l, r) => format!("{} hidden to the left, {r} to the right", tabs(l)),
+    };
     MenuButton::new(SharedString::from(format!("{strip}-more")), overflow_label(run.hidden_left, run.hidden_right), entries)
         .plain()
         .size(ControlSize::Compact)
+        .accessible_name(name)
 }
 
 /// The strip's keys, with the selected tab as the focus: arrows, Home and End select; Enter and Space select
