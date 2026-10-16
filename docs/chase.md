@@ -102,7 +102,9 @@ expect #log/scrollbar | not value = fits
 
 `chase check [scenario…]` builds the app with the probe and runs each scenario in a fresh app on a fresh copy of the
 app's fixture data. The app's `chase.toml` says how: the build command, the exe, the fixture command, the env
-(`crates/chase/src/runner.rs` has the format). A failure names the line, what was
+(`crates/chase/src/runner.rs` has the format). `{data}` in an `[env]` value is the run's data folder, so several
+variables can point inside the fixture. `chase launch app` makes the fixture when the data folder isn't there yet
+(`--fresh` remakes it) and keeps it otherwise, so an app with `[data]` never starts against anything else. A failure names the line, what was
 wanted and what was there:
 
 ```

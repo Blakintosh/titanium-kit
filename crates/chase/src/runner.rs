@@ -13,6 +13,7 @@
 //!
 //! [env]                                                        # set for the app (and script scenarios)
 //! BLACKBIRD_MICA = "0"
+//! APEX_BO3_ROOT = "{data}/install"                             # {data}: the fresh data folder of this run
 //!
 //! [stable]                                                     # optional: a per-checkout tag, for stable frames
 //! env = "BLACKBIRD_STABLE_PIPE"
@@ -127,9 +128,12 @@ impl Project {
         self.target().join("chase-fixture")
     }
 
-    /// What the app gets: the config's `[env]`, the fresh data folder, and the stable tag.
+    /// What the app gets: the config's `[env]` (`{data}` in a value is the data folder), the fresh data folder, and
+    /// the stable tag.
     pub fn env(&self) -> Vec<(String, String)> {
-        let mut env: Vec<(String, String)> = self.config.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let data = self.data_dir().to_string_lossy().into_owned();
+        let mut env: Vec<(String, String)> =
+            self.config.env.iter().map(|(k, v)| (k.clone(), v.replace("{data}", &data))).collect();
         if let Some(data) = &self.config.data {
             env.push((data.env.clone(), self.data_dir().to_string_lossy().into_owned()));
         }
@@ -189,6 +193,24 @@ impl Project {
                 object.extend(window.values.clone());
             }
             std::fs::write(&path, serde_json::to_string_pretty(&json)?)?;
+        }
+        Ok(())
+    }
+
+    /// `chase launch app`: an app with `[data]` never starts without its fixture. The data folder is made from the
+    /// fixture when it isn't there yet (or `fresh` asks), and kept otherwise, so a relaunch finds what the last run
+    /// left (a session to restore). `{data}` in `[env]` without `[data]` is refused rather than passed on literally.
+    pub fn ensure_data(&self, fresh: bool) -> anyhow::Result<()> {
+        if self.config.data.is_none() {
+            if self.config.env.values().any(|v| v.contains("{data}")) {
+                bail!("[env] uses {{data}} but chase.toml has no [data] fixture to make it");
+            }
+            return Ok(());
+        }
+        let made = std::fs::read_dir(self.data_dir()).is_ok_and(|mut d| d.next().is_some());
+        if fresh || !made {
+            self.make_template(false)?;
+            self.fresh_data()?;
         }
         Ok(())
     }

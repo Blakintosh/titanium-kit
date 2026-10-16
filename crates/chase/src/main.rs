@@ -78,7 +78,11 @@ fn run(args: &[String]) -> anyhow::Result<String> {
     let first = || positional.first().map(|s| s.to_string());
 
     match verb {
-        "launch" => launch(&first().ok_or_else(|| anyhow!("launch what? e.g. story:button/kinds"))?, flag("--theme")),
+        "launch" => launch(
+            &first().ok_or_else(|| anyhow!("launch what? e.g. story:button/kinds"))?,
+            flag("--theme"),
+            rest.iter().any(|a| a == "--fresh"),
+        ),
         "tree" => send(Request::Tree),
         "shot" => {
             let out = flag("--out").unwrap_or_else(|| default_shot_path(first().as_deref()));
@@ -139,12 +143,14 @@ fn default_shot_path(selector: Option<&str>) -> String {
 }
 
 /// Starts a target with the probe attached and waits for its first frame. `app` is the one `chase.toml` names.
-fn launch(target: &str, theme: Option<String>) -> anyhow::Result<String> {
+/// `app` gets its `[data]` fixture first (`--fresh`: a new copy even when one is there).
+fn launch(target: &str, theme: Option<String>, fresh: bool) -> anyhow::Result<String> {
     let exe_dir = std::env::current_exe()?.parent().map(PathBuf::from).context("locating chase")?;
     let (program, args, env) = if let Some(story) = target.strip_prefix("story:") {
         (exe_dir.join(exe("titanium-story")), vec!["--story".to_string(), story.to_string()], Vec::new())
     } else if target == "app" {
         let project = runner::Project::find()?;
+        project.ensure_data(fresh)?;
         (project.app_exe()?, Vec::new(), project.env())
     } else {
         bail!("unknown target {target}; try app or story:<name>");
