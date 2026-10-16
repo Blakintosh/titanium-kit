@@ -39,6 +39,10 @@ impl Error {
         Self { op, code, message: error.to_string() }
     }
 
+    pub(crate) fn access_denied(op: &'static str, message: impl Into<String>) -> Self {
+        Self { op, code: windows::Win32::Foundation::E_ACCESSDENIED.0, message: message.into() }
+    }
+
     pub(crate) fn invalid_input(op: &'static str, message: impl Into<String>) -> Self {
         Self { op, code: windows::Win32::Foundation::E_INVALIDARG.0, message: message.into() }
     }

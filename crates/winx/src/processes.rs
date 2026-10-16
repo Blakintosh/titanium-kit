@@ -10,6 +10,7 @@ use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
+use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
 use crate::Error;
@@ -34,6 +35,20 @@ pub fn pids_by_name(name: &str) -> Result<Vec<u32>, Error> {
         }
     })?;
     Ok(pids)
+}
+
+/// The Terminal Services session this process runs in, or `None` if Windows can't say. Two users logged on at once
+/// have different session ids, so it tells "mine" from "someone else's" for per-session objects.
+pub fn session_id() -> Option<u32> {
+    session_id_of(std::process::id())
+}
+
+/// The session process `pid` runs in.
+pub fn session_id_of(pid: u32) -> Option<u32> {
+    let mut session = 0u32;
+    // SAFETY: a lookup by id into a `u32` we own; no handle is involved.
+    unsafe { ProcessIdToSessionId(pid, &raw mut session) }.ok()?;
+    Some(session)
 }
 
 /// When process `pid` was created.
@@ -147,6 +162,13 @@ mod tests {
 
         assert!(found.iter().any(|m| m.pid == child.id()));
         assert!(later.iter().all(|m| m.pid != child.id()));
+    }
+
+    #[test]
+    fn this_process_has_a_session_id() {
+        let session = session_id().unwrap();
+        assert_eq!(session_id_of(std::process::id()), Some(session));
+        assert!(session_id_of(u32::MAX).is_none());
     }
 
     #[test]

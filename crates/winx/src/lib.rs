@@ -8,8 +8,10 @@
 //! - [`dll_dirs`]: harden the DLL search path (BB-BOOT-01).
 //! - [`jobs`]: job objects, to kill whole process trees (BB-BUILD-12, BB-GAME-03).
 //! - [`message_box`]: the native message box for the crash path (BB-BOOT-04).
-//! - [`pipes`]: inbound named pipes, for Dragon's progress stream (BB-BUILD-10).
-//! - [`processes`]: finding processes by name and start time (BB-GAME-02).
+//! - [`pipes`]: inbound named pipes: Dragon's progress stream (BB-BUILD-10), and a multi-instance, current-user-only
+//!   line server with a verifying client (Apex's `asset://` link forwarding).
+//! - [`foreground`]: letting another process take the foreground, for handing focus to the first instance.
+//! - [`processes`]: finding processes by name and start time (BB-GAME-02), and this process's session id.
 //! - [`app_window`]: another process's exe path, main window and ending it (Chase's runner).
 //! - [`code_page`]: the machine's ANSI code page, which GDTs are written in (Apex).
 //! - [`files`]: replacing a file in place and moving one without overwriting, for the GDT save (Apex).
@@ -21,11 +23,13 @@
 
 mod error;
 mod handle;
+mod identity;
 
 pub mod app_window;
 pub mod code_page;
 pub mod dll_dirs;
 pub mod files;
+pub mod foreground;
 pub mod icons;
 pub mod jobs;
 pub mod message_box;
