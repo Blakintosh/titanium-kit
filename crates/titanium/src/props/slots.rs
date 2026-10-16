@@ -66,7 +66,7 @@ const SCROLLBAR_ROOM: f32 = 14.;
 pub struct SlotList {
     label: SharedString,
     slots: Vec<Slot>,
-    kind: Kind,
+    kind: Option<Kind>,
     source: RefSource,
     /// The slot the keyboard is on.
     at: usize,
@@ -87,11 +87,11 @@ impl Focusable for SlotList {
 }
 
 impl SlotList {
-    pub fn new(label: impl Into<SharedString>, kind: Kind, source: RefSource, slots: Vec<Slot>, cx: &mut Context<Self>) -> Self {
+    pub fn new(label: impl Into<SharedString>, kind: impl Into<Option<Kind>>, source: RefSource, slots: Vec<Slot>, cx: &mut Context<Self>) -> Self {
         SlotList {
             label: label.into(),
             slots,
-            kind,
+            kind: kind.into(),
             source,
             at: 0,
             choosing: None,
@@ -235,7 +235,7 @@ impl SlotList {
             .bg(p.sunken.hsla())
             .border_1()
             .border_color(p.border.hsla())
-            .text_color(if hidden { p.subtle.hsla() } else { p.kind(self.kind).hsla() })
+            .text_color(if hidden { p.subtle.hsla() } else { self.kind.map_or(p.subtle, |k| p.kind(k)).hsla() })
             .child(if hidden { Icon::EyeOff.small() } else { Icon::Material.small() });
 
         let name_text = div()

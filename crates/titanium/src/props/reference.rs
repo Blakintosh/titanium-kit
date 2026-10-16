@@ -83,7 +83,7 @@ struct Suggestions {
 /// ```
 pub struct RefField {
     label: SharedString,
-    kind: Kind,
+    kind: Option<Kind>,
     type_name: SharedString,
     value: SharedString,
     input: gpui_kit::Entity<TextInput>,
@@ -116,7 +116,7 @@ impl RefField {
     /// buttons' tooltips.
     pub fn new(
         label: impl Into<SharedString>,
-        kind: Kind,
+        kind: impl Into<Option<Kind>>,
         type_name: impl Into<SharedString>,
         value: impl Into<SharedString>,
         source: RefSource,
@@ -153,7 +153,7 @@ impl RefField {
         ];
         RefField {
             label: label.into(),
-            kind,
+            kind: kind.into(),
             type_name: type_name.into(),
             value,
             input,
@@ -579,7 +579,8 @@ impl Render for RefField {
             });
             div().flex().items_center().gap(px(2.)).children(open).child(all)
         });
-        let dot = div().size(px(6.)).rounded_full().bg(p.kind(self.kind).hsla());
+        // A type with no family (AP-THEME-03) draws a grey dot.
+        let dot = div().size(px(6.)).rounded_full().bg(self.kind.map_or(p.subtle, |k| p.kind(k)).hsla());
         let mut input = Input::new(&self.input).aria_label(self.label.clone()).disabled(!enabled).prefix(dot);
         if let Some(buttons) = buttons {
             input = input.suffix(buttons);
