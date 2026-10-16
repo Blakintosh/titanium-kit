@@ -152,6 +152,7 @@ pub struct ScrubNumber {
     reopen: bool,
     scrub: Scrub,
     width: Pixels,
+    inherited: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -198,6 +199,7 @@ impl ScrubNumber {
             reopen: false,
             scrub: Scrub::new(false),
             width: px(0.),
+            inherited: false,
             _subscriptions: vec![subscription],
         }
     }
@@ -228,6 +230,15 @@ impl ScrubNumber {
 
     pub fn value(&self) -> &SharedString {
         &self.value
+    }
+
+    /// The value comes from the asset's parent chain, not the asset: it's drawn quietly (subtle text) so the asset's
+    /// own values stand out.
+    pub fn set_inherited(&mut self, inherited: bool, cx: &mut Context<Self>) {
+        if self.inherited != inherited {
+            self.inherited = inherited;
+            cx.notify();
+        }
     }
 
     /// Integers scrub in whole steps even with Alt.
@@ -506,7 +517,7 @@ impl Render for ScrubNumber {
             .text_size(size)
             .line_height(line)
             .font_family(face.family())
-            .text_color(p.fg.hsla())
+            .text_color(if self.inherited { p.subtle.hsla() } else { p.fg.hsla() })
             .tooltip(super::tip(tooltip))
             .on_prepaint({
                 let entity = entity.clone();

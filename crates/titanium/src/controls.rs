@@ -248,6 +248,49 @@ impl RenderOnce for Badge {
     }
 }
 
+/// A 6 px state dot: amber for "changed", rose for "has problems". Never decoration: it always has a label, which
+/// is its accessible name and tooltip.
+///
+/// # Use when
+/// A row or rail item needs to say it holds changes or problems without words (the editor's section rail).
+/// # Don't use when
+/// The state needs a count: use `Badge` or `FilterChip`.
+/// # Example
+/// ```ignore
+/// Dot::new("changes", Intent::Caution, "2 changes")
+/// ```
+#[derive(IntoElement)]
+pub struct Dot {
+    id: ElementId,
+    intent: Intent,
+    label: SharedString,
+}
+
+impl Dot {
+    pub fn new(id: impl Into<ElementId>, intent: Intent, label: impl Into<SharedString>) -> Self {
+        Dot { id: id.into(), intent, label: label.into() }
+    }
+}
+
+impl RenderOnce for Dot {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = &Theme::get(cx).palette;
+        let tip = self.label.clone();
+        div()
+            .id(self.id)
+            .role(Role::Image)
+            .aria_label(self.label)
+            .test_support()
+            .flex_none()
+            .size(px(12.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+            .child(div().size(px(6.)).rounded_full().bg(p.intent(self.intent).hsla()))
+    }
+}
+
 /// A count that toggles a filter: "● 2 errors".
 #[derive(IntoElement)]
 pub struct FilterChip {

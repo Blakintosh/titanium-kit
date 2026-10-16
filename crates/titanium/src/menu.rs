@@ -447,7 +447,7 @@ impl RenderOnce for SplitButton {
             ButtonKind::Primary => caret.primary(),
             ButtonKind::Danger => caret.danger(),
             ButtonKind::Secondary => caret.outline(),
-            ButtonKind::Ghost => caret.ghost(),
+            ButtonKind::Ghost | ButtonKind::Link => caret.ghost(),
         };
         let row = div().flex().flex_1().items_center().gap(gpui_kit::px(1.)).child(self.main);
         if self.show_menu {

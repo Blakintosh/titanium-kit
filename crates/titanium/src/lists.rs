@@ -116,6 +116,8 @@ pub struct ListRow {
     leading: Option<AnyElement>,
     trailing: Vec<AnyElement>,
     selected: bool,
+    dimmed: bool,
+    compact: bool,
     on_click: Option<RowClick>,
 }
 
@@ -129,8 +131,22 @@ impl ListRow {
             leading: None,
             trailing: Vec::new(),
             selected: false,
+            dimmed: false,
+            compact: false,
             on_click: None,
         }
+    }
+    /// The item is there but has nothing to show right now (a section the filter emptied): its title goes quiet.
+    pub fn dimmed(mut self, dimmed: bool) -> Self {
+        self.dimmed = dimmed;
+        self
+    }
+    /// A row of its own height (24 px, 38 with a detail line), for a short list in a stack (a rail of sections,
+    /// the Inspector's links) rather than a `VirtualList`,
+    /// whose rows take the list's row height.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
     }
     /// The title in the data face (file names).
     pub fn mono(mut self) -> Self {
@@ -164,6 +180,7 @@ impl RenderOnce for ListRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = &Theme::get(cx).palette;
         let title_style = if self.mono { Text::Mono } else { Text::Body };
+        let has_detail = self.detail.is_some();
         let hover = p.hover.hsla();
         let mut row = div()
             .id(self.id)
@@ -175,7 +192,6 @@ impl RenderOnce for ListRow {
             .items_center()
             .gap(Space::S3.px())
             .w_full()
-            .h_full()
             .px(Space::S3.px())
             .rounded(Radius::Sm.px())
             .children(self.leading)
@@ -186,10 +202,11 @@ impl RenderOnce for ListRow {
                     .flex_1()
                     .min_w_0()
                     .gap(px(1.))
-                    .child(crate::primitives::text(title_style, self.title).truncate())
+                    .child(crate::primitives::text(title_style, self.title).fg(if self.dimmed { Fg::Subtle } else { Fg::Default }).truncate())
                     .children(self.detail.map(|d| crate::primitives::text(Text::Caption, d).fg(Fg::Muted).truncate())),
             )
             .children(self.trailing);
+        row = if self.compact { row.flex_none().h(px(if has_detail { 38. } else { 24. })) } else { row.h_full() };
         if self.selected {
             row = row.bg(p.accent.with_alpha(0.16).hsla());
         } else {

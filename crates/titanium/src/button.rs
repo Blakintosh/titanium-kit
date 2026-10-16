@@ -13,7 +13,7 @@ use crate::icon::Icon;
 use crate::theme::{Fg, Intent, Theme};
 use crate::tokens::{ControlSize, Radius};
 
-/// The four kinds. A dialog has exactly one `Primary`.
+/// The kinds. A dialog has exactly one `Primary`. `Link` is for names that open something (asset names: mono).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonKind {
     Primary,
@@ -21,6 +21,9 @@ pub enum ButtonKind {
     Secondary,
     Ghost,
     Danger,
+    /// Text in the accent colour that goes somewhere (the parent an asset is based on, an asset in a list):
+    /// underlined on hover, no frame.
+    Link,
 }
 
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -203,7 +206,9 @@ fn chrome(
         ButtonKind::Danger => (Some(p.danger), p.on(Intent::Danger), None, p.danger.with_alpha(0.88)),
         ButtonKind::Secondary => (Some(p.raised), p.fg(Fg::Default), Some(p.border_strong), p.hover),
         ButtonKind::Ghost => (None, p.fg(Fg::Muted), None, p.hover),
+        ButtonKind::Link => (None, p.accent, None, p.hover.with_alpha(0.)),
     };
+    let link = kind == ButtonKind::Link;
     let (text_size, line, _, face) = size.text().metrics();
     let height = size.height();
     let inert = disabled.is_some() || busy;
@@ -223,13 +228,13 @@ fn chrome(
         .rounded(Radius::Sm.px())
         .text_size(text_size)
         .line_height(line)
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
-        .font_family(face.family())
+        .font_weight(if link { gpui_kit::FontWeight::NORMAL } else { gpui_kit::FontWeight::MEDIUM })
+        .font_family(if link { crate::tokens::Text::Mono.family() } else { face.family() })
         .whitespace_nowrap()
         .text_color(Theme::hsla(fg))
                 .child(content);
 
-    el = if square { el.w(height) } else { el.px(size.pad_x()) };
+    el = if square { el.w(height) } else if link { el.px(px(2.)) } else { el.px(size.pad_x()) };
     el = if grow { el.flex_1() } else { el.flex_none() };
     if let Some(bg) = bg {
         el = el.bg(Theme::hsla(bg));
@@ -247,7 +252,7 @@ fn chrome(
         el = el.opacity(0.45);
     } else {
         let hover = Theme::hsla(hover);
-        el = el.cursor_pointer().hover(move |s| s.bg(hover));
+        el = if link { el.cursor_pointer().hover(|s| s.underline()) } else { el.cursor_pointer().hover(move |s| s.bg(hover)) };
         if !inert && let Some(handler) = on_click {
             let keyboard = handler.clone();
             el = el.on_click(move |event, window, cx| handler(event, window, cx)).on_key_down(move |event, window, cx| {

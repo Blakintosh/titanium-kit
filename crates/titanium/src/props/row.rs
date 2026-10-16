@@ -16,6 +16,64 @@ use crate::tokens::{ControlSize, Space, Text, Width};
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 type FocusOf = Rc<dyn Fn(&App) -> FocusHandle>;
 
+/// The label column of a form: as wide as its widest label plus 12 px, between 140 and 300 px. In a narrow pane a
+/// row gives it at most 42 % of its width, and never less than 96 px, so the value keeps room.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LabelColumn(f32);
+
+impl LabelColumn {
+    pub const MIN: f32 = 140.;
+    pub const MAX: f32 = 300.;
+    /// Room after the widest label.
+    pub const PAD: f32 = 12.;
+    /// The most of a narrow row the label takes.
+    pub const NARROW_SHARE: f32 = 0.42;
+    /// The least it takes, however narrow the row.
+    pub const NARROW_MIN: f32 = 96.;
+
+    /// The column for a widest label `widest` px wide.
+    pub fn fit(widest: f32) -> Self {
+        LabelColumn((widest + Self::PAD).clamp(Self::MIN, Self::MAX))
+    }
+
+    /// The column for `labels`, measured in the label face. Stops measuring once one reaches the maximum.
+    pub fn measure<'a>(labels: impl IntoIterator<Item = &'a str>, window: &Window) -> Self {
+        let (size, _, weight, face) = Text::Body.metrics();
+        let mut font = gpui_kit::font(face.family());
+        font.weight = weight;
+        let mut widest = 0f32;
+        for label in labels {
+            if label.is_empty() {
+                continue;
+            }
+            let run = gpui_kit::TextRun {
+                len: label.len(),
+                font: font.clone(),
+                color: gpui_kit::Hsla::default(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let line = window.text_system().layout_line(label, size, &[run], None);
+            widest = widest.max(f32::from(line.width));
+            if widest + Self::PAD >= Self::MAX {
+                break;
+            }
+        }
+        Self::fit(widest)
+    }
+
+    pub fn px(self) -> f32 {
+        self.0
+    }
+}
+
+impl From<Width> for LabelColumn {
+    fn from(width: Width) -> Self {
+        LabelColumn(width.px())
+    }
+}
+
 /// One property: a state bar on the left edge, the label, the value editor, the old value struck through after a
 /// change, a mark slot (⚠ problem, ⊘ disabled) and the row's two actions, ↶ (undo this row's change) and ↑ (use the
 /// parent's value). Everything that comes and goes keeps its space, so rows never shift as they change.
@@ -39,8 +97,11 @@ type FocusOf = Rc<dyn Fn(&App) -> FocusHandle>;
 pub struct PropertyRow {
     id: ElementId,
     label: SharedString,
-    label_width: Width,
+    label_width: LabelColumn,
     tip: Option<SharedString>,
+    inherited: bool,
+    tall: bool,
+    parent_value: Option<SharedString>,
     editor: Option<(AnyElement, Option<FocusOf>)>,
     was: Option<SharedString>,
     strike: bool,
@@ -53,13 +114,17 @@ pub struct PropertyRow {
 }
 
 impl PropertyRow {
-    /// `label_width` is the label column's width, the same for every row of a form.
-    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, label_width: Width) -> Self {
+    /// `label_width` is the label column's width, the same for every row of a form (a `Width`, or a fitted
+    /// [`LabelColumn`]).
+    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, label_width: impl Into<LabelColumn>) -> Self {
         PropertyRow {
             id: id.into(),
             label: label.into(),
-            label_width,
+            label_width: label_width.into(),
             tip: None,
+            inherited: false,
+            tall: false,
+            parent_value: None,
             editor: None,
             was: None,
             strike: true,
@@ -123,6 +188,25 @@ impl PropertyRow {
         self
     }
 
+    /// The value isn't the asset's own: it comes from its parent chain. The editor shows it quietly (its own
+    /// `set_inherited`), and the label's tooltip says where it comes from.
+    pub fn inherited(mut self, inherited: bool) -> Self {
+        self.inherited = inherited;
+        self
+    }
+
+    /// The editor is taller than one line (a list editor): the row grows to fit it, label and marks at the top.
+    pub fn tall(mut self) -> Self {
+        self.tall = true;
+        self
+    }
+
+    /// What the parent holds, for ↑'s tooltip ("Overrides parent value: X").
+    pub fn parent_value(mut self, value: impl Into<SharedString>) -> Self {
+        self.parent_value = Some(value.into());
+        self
+    }
+
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -167,7 +251,9 @@ impl RenderOnce for PropertyRow {
             .test_support()
             .flex_none()
             .w(px(self.label_width.px()))
-            .h_full()
+            .max_w(gpui_kit::relative(LabelColumn::NARROW_SHARE))
+            .min_w(px(LabelColumn::NARROW_MIN))
+            .h(px(32.))
             .flex()
             .items_center()
             .pl(Space::S3.px())
@@ -182,7 +268,12 @@ impl RenderOnce for PropertyRow {
                     focus(cx).focus(window, cx);
                 }
             });
-        if let Some(tip) = self.tip.clone() {
+        let tip = match (self.tip.clone(), self.inherited) {
+            (Some(tip), true) => Some(SharedString::from(format!("{tip}\n\n{INHERITED}"))),
+            (None, true) => Some(SharedString::from(INHERITED)),
+            (tip, false) => tip,
+        };
+        if let Some(tip) = tip {
             label = label.tooltip(super::tip(tip));
         }
 
@@ -205,12 +296,17 @@ impl RenderOnce for PropertyRow {
                 .size(ControlSize::Compact)
                 .on_click(move |_, window, cx| undo(window, cx))
         });
+        let parent_tip = match &self.parent_value {
+            Some(v) if v.is_empty() => SharedString::from("Overrides parent value: (empty)\nClick to revert to the inherited value."),
+            Some(v) => SharedString::from(format!("Overrides parent value: {v}\nClick to revert to the inherited value.")),
+            None => SharedString::from("Use the parent's value"),
+        };
         let use_parent = self.on_use_parent.filter(|_| !changed).map(|use_parent| {
-            IconButton::new("use-parent", Icon::ArrowUp, "Use the parent's value")
+            IconButton::new("use-parent", Icon::ArrowUp, parent_tip)
                 .size(ControlSize::Compact)
                 .on_click(move |_, window, cx| use_parent(window, cx))
         });
-        let slot = |button: Option<IconButton>| div().flex_none().w(px(24.)).flex().justify_center().children(button);
+        let slot = |button: Option<IconButton>| div().flex_none().w(px(24.)).h(px(32.)).flex().items_center().justify_center().children(button);
 
         let select = self.on_select;
         let mut row = div()
@@ -221,9 +317,8 @@ impl RenderOnce for PropertyRow {
             .test_support()
             .relative()
             .w_full()
-            .h(px(32.))
+            .min_h(px(32.))
             .flex()
-            .items_center()
             .pr(Space::S1.px())
             .gap(Space::S1.px())
             .text_size(size)
@@ -235,6 +330,7 @@ impl RenderOnce for PropertyRow {
             .child(mark_slot)
             .child(slot(undo))
             .child(slot(use_parent));
+        row = if self.tall { row.items_start().py(px(2.)) } else { row.h(px(32.)).items_center() };
         row = if self.selected { row.bg(p.accent.with_alpha(0.15).hsla()) } else { row.hover(move |s| s.bg(p.hover.with_alpha(0.5).hsla())) };
         if let Some(select) = select {
             row = row.on_mouse_down(MouseButton::Left, move |_, window, cx| select(window, cx));
@@ -242,6 +338,9 @@ impl RenderOnce for PropertyRow {
         row
     }
 }
+
+/// The label's tooltip line for a value that comes from the parent chain.
+const INHERITED: &str = "Inherited — matches the parent chain value.";
 
 /// The value before this session's change, struck through.
 fn struck(was: SharedString, cx: &App) -> impl IntoElement + use<> {
@@ -297,3 +396,16 @@ trait WhenSomeBg: gpui_kit::Styled + Sized {
 }
 
 impl<E: gpui_kit::Styled> WhenSomeBg for E {}
+
+#[cfg(test)]
+mod tests {
+    use super::LabelColumn;
+
+    #[test]
+    fn the_label_column_fits_the_widest_label_plus_12_between_140_and_300() {
+        assert_eq!(LabelColumn::fit(100.).px(), 140.);
+        assert_eq!(LabelColumn::fit(200.).px(), 212.);
+        assert_eq!(LabelColumn::fit(400.).px(), 300.);
+        assert_eq!(LabelColumn::from(crate::tokens::Width::FieldShort).px(), 160.);
+    }
+}

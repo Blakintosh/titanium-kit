@@ -391,5 +391,55 @@ pub fn stories() -> Stories {
         Story { name: "props/ref-field", render: |window, cx| demo(Show::Reference, "props-ref", window, cx) },
         Story { name: "props/color", render: |window, cx| demo(Show::Colour, "props-color", window, cx) },
         Story { name: "props/line-list", render: |window, cx| demo(Show::Lines, "props-lines", window, cx) },
+        Story { name: "props/key-matrix", render: |window, cx| window.use_keyed_state("props-matrix", cx, |_, _| MatrixDemo { at: (0, 1), cleared: Vec::new() }).into_any_element() },
     ]
+}
+
+/// A damage-by-location grid: values, a changed square, a problem, and squares with no property.
+struct MatrixDemo {
+    at: (usize, usize),
+    cleared: Vec<(usize, usize)>,
+}
+
+impl Render for MatrixDemo {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use crate::props::{KeyMatrix, MatrixCell, MatrixCellState};
+        let rows: Vec<SharedString> = ["Zombie", "Dog", "Boss"].into_iter().map(Into::into).collect();
+        let columns: Vec<SharedString> = ["Head", "Torso", "Arm", "Leg", "Model"].into_iter().map(Into::into).collect();
+        let mut cells = Vec::new();
+        for (r, row) in rows.iter().enumerate() {
+            for (c, column) in columns.iter().enumerate() {
+                let (text, state) = match (r, c) {
+                    _ if self.cleared.contains(&(r, c)) => ("", MatrixCellState::Value),
+                    (1, 4) => ("", MatrixCellState::None),
+                    (0, 1) => ("2.5", MatrixCellState::Changed),
+                    (2, 0) => ("abc", MatrixCellState::Problem),
+                    (_, 4) => ("c_zom_body", MatrixCellState::Value),
+                    _ => ("1", MatrixCellState::Value),
+                };
+                let tip = if state == MatrixCellState::None { "No such property".to_owned() } else { format!("{}{column}\n{text}", row.to_lowercase()) };
+                cells.push(MatrixCell { text: text.into(), tip: tip.into(), state });
+            }
+        }
+        let me = cx.entity();
+        let clear = cx.entity();
+        let (r, c) = self.at;
+        vstack()
+            .gap(Space::S3)
+            .width(Width::Picker430)
+            .child(
+                KeyMatrix::new("damage", "Damage by location", rows.clone(), columns.clone(), cells)
+                    .selected(Some(self.at))
+                    .on_select(move |r, c, _, cx| me.update(cx, |d, cx| {
+                        d.at = (r, c);
+                        cx.notify();
+                    }))
+                    .on_clear(move |_, cx| clear.update(cx, |d, cx| {
+                        let at = d.at;
+                        d.cleared.push(at);
+                        cx.notify();
+                    })),
+            )
+            .child(text(Text::Caption, format!("{} · {}", rows[r], columns[c])).fg(Fg::Muted))
+    }
 }

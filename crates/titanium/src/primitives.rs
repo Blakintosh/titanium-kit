@@ -2,7 +2,8 @@
 //! don't expose GPUI's `Styled` surface.
 
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString, Styled,
+    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
+    StatefulInteractiveElement as _, Styled,
     TestSupportExt, Window, div,
 };
 
@@ -50,6 +51,7 @@ pub struct Stack {
     radius: Option<Radius>,
     width: Option<crate::tokens::Width>,
     id: Option<ElementId>,
+    scroll: bool,
     children: Vec<AnyElement>,
 }
 
@@ -84,6 +86,7 @@ impl Stack {
             radius: None,
             width: None,
             id: None,
+            scroll: false,
             children: Vec::new(),
         }
     }
@@ -141,6 +144,12 @@ impl Stack {
         self.id = Some(id.into());
         self
     }
+    /// Scrolls vertically when the children don't fit (a side column of details). The id names it for Chase.
+    pub fn scroll(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = Some(id.into());
+        self.scroll = true;
+        self
+    }
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.children.push(child.into_any_element());
         self
@@ -190,8 +199,10 @@ impl Stack {
 
 impl RenderOnce for Stack {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let scroll = self.scroll;
         let (d, id, children) = self.styled(cx);
         match id {
+            Some(id) if scroll => d.id(id).test_support().overflow_y_scroll().min_h_0().children(children).into_any_element(),
             Some(id) => d.id(id).test_support().children(children).into_any_element(),
             None => d.children(children).into_any_element(),
         }
@@ -205,10 +216,12 @@ pub struct Label {
     fg: Fg,
     content: SharedString,
     truncate: bool,
+    tooltip: Option<SharedString>,
+    intent: Option<crate::theme::Intent>,
 }
 
 pub fn text(style: Text, content: impl Into<SharedString>) -> Label {
-    Label { style, fg: Fg::Default, content: content.into(), truncate: false }
+    Label { style, fg: Fg::Default, content: content.into(), truncate: false, tooltip: None, intent: None }
 }
 
 impl Label {
@@ -216,9 +229,20 @@ impl Label {
         self.fg = fg;
         self
     }
+    /// Text that carries a state: rose for a problem ("which isn't in any loaded GDT"), amber for a warning. Never
+    /// for decoration.
+    pub fn intent(mut self, intent: crate::theme::Intent) -> Self {
+        self.intent = Some(intent);
+        self
+    }
     /// One line, ending in an ellipsis when it doesn't fit.
     pub fn truncate(mut self) -> Self {
         self.truncate = true;
+        self
+    }
+    /// A tooltip: the whole text of a truncated label, or what a terse one means ("bulletweapon in zm_weapons.gdt").
+    pub fn tooltip(mut self, tip: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(tip.into());
         self
     }
 }
@@ -232,11 +256,21 @@ impl RenderOnce for Label {
             .line_height(line)
             .font_weight(weight)
             .font_family(face.family())
-            .text_color(Theme::hsla(palette.fg(self.fg)));
+            .text_color(match self.intent {
+                Some(i) => palette.intent(i).hsla(),
+                None => Theme::hsla(palette.fg(self.fg)),
+            });
         if self.truncate {
             d = d.truncate();
         }
-        d.child(self.content)
+        match self.tooltip {
+            Some(tip) => d
+                .id(SharedString::from(format!("tip:{}", self.content)))
+                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+                .child(self.content)
+                .into_any_element(),
+            None => d.child(self.content).into_any_element(),
+        }
     }
 }
 
@@ -295,4 +329,15 @@ impl RenderOnce for KeyScope {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         self.inner
     }
+}
+
+/// A child view of a fixed width that stretches to its row's height, drawn from the last frame's layout until the view notifies: for a side
+/// column (an Inspector) beside something that redraws every frame while it scrolls.
+///
+/// # Use when
+/// A heavy, self-contained side view whose content changes rarely next to a busy one.
+/// # Don't use when
+/// The view's size depends on its content: a cached view is laid out from its style, never measured.
+pub fn cached_view<V: gpui_kit::Render>(view: &gpui_kit::Entity<V>, width: crate::tokens::Width) -> AnyElement {
+    view.clone().cached(gpui_kit::StyleRefinement::default().w(gpui_kit::px(width.px())).min_h_0().flex_none().flex().flex_col()).into_any_element()
 }

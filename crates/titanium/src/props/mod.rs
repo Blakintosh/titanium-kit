@@ -1,5 +1,6 @@
 //! The asset editor's property editing: [`PropertyRow`] and the value editors that go in its slot
-//! ([`ScrubNumber`], [`ChoiceField`], [`RefField`], [`ColorSwatch`], [`LineListEditor`]).
+//! ([`ScrubNumber`], [`ChoiceField`], [`RefField`], [`ColorSwatch`], [`LineListEditor`]), and [`KeyMatrix`] for a
+//! section whose keys are a grid.
 //!
 //! The editors are entities the app owns (`cx.new(|cx| ScrubNumber::new(…))`), because they keep state between
 //! frames (typing, a scrub in progress, an open list). They never write a value themselves: they emit events, the
@@ -8,6 +9,7 @@
 mod choice;
 mod color;
 mod line_list;
+mod matrix;
 mod popup;
 mod reference;
 mod row;
@@ -16,8 +18,9 @@ mod scrub;
 pub use choice::{ChoiceEvent, ChoiceField, ChoiceOption};
 pub use color::{ColorEvent, ColorSwatch, Hsv};
 pub use line_list::{LineItem, LineListEditor, LineListEvent};
+pub use matrix::{KeyMatrix, MatrixCell, MatrixCellState};
 pub use reference::{RefEvent, RefField, RefQuery, RefSource, RefSuggestion};
-pub use row::PropertyRow;
+pub use row::{LabelColumn, PropertyRow};
 pub use scrub::{Scrub, ScrubEvent, ScrubNumber, ScrubSpeed};
 
 use gpui_kit::{AnyView, App, SharedString, Window};

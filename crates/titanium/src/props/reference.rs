@@ -90,6 +90,7 @@ pub struct RefField {
     source: RefSource,
     can_follow: bool,
     disabled: Option<SharedString>,
+    inherited: bool,
     list: Option<Suggestions>,
     /// Bumped by every question, so only the newest answer lands.
     asked: u64,
@@ -159,6 +160,7 @@ impl RefField {
             source,
             can_follow: false,
             disabled: None,
+            inherited: false,
             list: None,
             asked: 0,
             waiting: false,
@@ -168,6 +170,15 @@ impl RefField {
             bounds: Bounds::default(),
             opened_at: None,
             _subscriptions: subscriptions,
+        }
+    }
+
+    /// The value comes from the asset's parent chain, not the asset: it's drawn quietly (subtle text) so the asset's
+    /// own values stand out.
+    pub fn set_inherited(&mut self, inherited: bool, cx: &mut Context<Self>) {
+        if self.inherited != inherited {
+            self.inherited = inherited;
+            cx.notify();
         }
     }
 
@@ -563,6 +574,10 @@ impl Render for RefField {
             input = input.suffix(buttons);
         }
         input = super::mono_input(input, super::field_height());
+        if self.inherited {
+            use gpui_kit::Styled as _;
+            input = input.text_color(p.subtle.hsla());
+        }
         let mut wrap = Self::keys(div().id("reference"), cx)
             .relative()
             .w_full()

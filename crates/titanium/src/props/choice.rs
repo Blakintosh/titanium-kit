@@ -70,6 +70,7 @@ pub struct ChoiceField {
     typed: String,
     typed_at: Option<Instant>,
     disabled: Option<SharedString>,
+    inherited: bool,
     focus: FocusHandle,
     bounds: Bounds<Pixels>,
     _subscriptions: Vec<Subscription>,
@@ -114,9 +115,19 @@ impl ChoiceField {
             typed: String::new(),
             typed_at: None,
             disabled: None,
+            inherited: false,
             focus,
             bounds: Bounds::default(),
             _subscriptions: subscriptions,
+        }
+    }
+
+    /// The value comes from the asset's parent chain, not the asset: it's drawn quietly (subtle text) so the asset's
+    /// own values stand out.
+    pub fn set_inherited(&mut self, inherited: bool, cx: &mut Context<Self>) {
+        if self.inherited != inherited {
+            self.inherited = inherited;
+            cx.notify();
         }
     }
 
@@ -377,7 +388,7 @@ impl Render for ChoiceField {
             .text_size(size)
             .line_height(line)
             .font_family(face.family())
-            .text_color(p.fg.hsla())
+            .text_color(if self.inherited { p.subtle.hsla() } else { p.fg.hsla() })
             .on_prepaint(move |bounds, _, cx| {
                 entity.update(cx, |this, _| this.bounds = bounds);
             })

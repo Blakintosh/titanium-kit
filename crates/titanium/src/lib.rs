@@ -7,6 +7,7 @@ pub mod color;
 pub mod controls;
 pub mod dialog;
 pub mod field;
+pub mod flow_list;
 pub(crate) mod focus;
 pub mod icon;
 pub mod list;
@@ -57,6 +58,9 @@ pub mod actions {
     /// The `Action` derive expands to `gpui::` paths; keys.rs imports this alias. The clippy tier still bans
     /// GPUI's styling and element constructors wherever it's used.
     pub use gpui_kit::gpui;
+    /// A text field's own keys, which reach the field's ancestors as actions when the field doesn't use them (a
+    /// filter's Esc and ↓, a form walking its rows): catch them with `KeyScope::on_action`.
+    pub use gpui_kit::component::input::{Enter as InputEnter, Escape as InputEscape, MoveDown as InputMoveDown, MoveUp as InputMoveUp};
 }
 
 /// Opening dialogs and the palette over a window.
@@ -68,18 +72,19 @@ pub mod overlay {
 
 pub mod prelude {
     pub use crate::button::{Button, ButtonKind, IconButton};
-    pub use crate::controls::{Badge, Checkbox, EmptyState, FilterChip, Kbd, ProgressLine, Segmented, StatusPill};
+    pub use crate::controls::{Badge, Checkbox, Dot, EmptyState, FilterChip, Kbd, ProgressLine, Segmented, StatusPill};
     pub use crate::dialog::{DialogSpec, Field, Verb};
     pub use crate::lists::{Banner, CheckRow, CheckStatus, Glyph, ListRow};
     pub use crate::media::{AreaHeight, DropZone, TextArea, TextAreaState, ThumbSize, Thumbnail, pick_files, pick_save_path, text_area};
     pub use crate::tool_window::ToolShell;
     pub use crate::field::{SearchField, TextField, TextInput, TextInputEvent, text_input};
     pub use crate::icon::Icon;
+    pub use crate::flow_list::{FlowList, FlowListState};
     pub use crate::list::{ListHeight, RowHeight, VirtualList, rows_per_page};
     pub use crate::logview::{LogSource, LogTone, LogView};
     pub use crate::menu::{MenuBar, MenuBarState, MenuButton, MenuEntry, SplitButton};
     pub use crate::palette::{PaletteItem, PaletteSource};
-    pub use crate::primitives::{Align, Justify, KeyScope, Stack, divider, hstack, key_scope, panel, spacer, text, vstack};
+    pub use crate::primitives::{Align, Justify, KeyScope, Stack, cached_view, divider, hstack, key_scope, panel, spacer, text, vstack};
     pub use crate::shell::{Card, StatusBar, TitleBar, Toolbar, VerticalSplit, WindowPlacement, placement, window_options};
     pub use crate::titlebar_parts::{DropOverlay, ToolButton, UpdateChip};
     pub use crate::theme::{Border, Fg, Intent, Surface, Theme, ThemeId};
@@ -89,8 +94,8 @@ pub mod prelude {
     pub use crate::tabs::{Tab, TabEvent, TabStrip, middle_trim};
     pub use crate::theme::Kind;
     pub use crate::props::{
-        ChoiceEvent, ChoiceField, ChoiceOption, ColorEvent, ColorSwatch, Hsv, LineItem, LineListEditor, LineListEvent, PropertyRow,
-        RefEvent, RefField, RefQuery, RefSource, RefSuggestion, Scrub, ScrubEvent, ScrubNumber, ScrubSpeed,
+        ChoiceEvent, ChoiceField, ChoiceOption, ColorEvent, ColorSwatch, Hsv, KeyMatrix, LabelColumn, LineItem, LineListEditor,
+        LineListEvent, MatrixCell, MatrixCellState, PropertyRow, RefEvent, RefField, RefQuery, RefSource, RefSuggestion, Scrub, ScrubEvent, ScrubNumber, ScrubSpeed,
     };
     pub use gpui_kit::{
         AnyElement, App, AppContext, ClipboardItem, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render, SharedString,
