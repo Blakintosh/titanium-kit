@@ -361,6 +361,11 @@ impl KeyScope {
         self.inner = self.inner.on_key_down(handler);
         self
     }
+    /// A modifier key went down or up while focus is inside (Ctrl released ends a Ctrl+Tab walk).
+    pub fn on_modifiers_changed(mut self, handler: impl Fn(&gpui_kit::ModifiersChangedEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.inner = self.inner.on_modifiers_changed(handler);
+        self
+    }
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.inner = self.inner.child(child);
         self
