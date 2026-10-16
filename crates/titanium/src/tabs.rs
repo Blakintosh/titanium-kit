@@ -43,6 +43,7 @@ pub fn middle_trim(title: &str) -> String {
 pub struct Tab {
     title: SharedString,
     kind: Option<Kind>,
+    glyph: Option<SharedString>,
     preview: bool,
     /// A shipped asset (Apex's stock assets): its title is italic and the tab is never replaced by a preview.
     stock: bool,
@@ -53,11 +54,16 @@ pub struct Tab {
 
 impl Tab {
     pub fn new(title: impl Into<SharedString>) -> Self {
-        Tab { title: title.into(), kind: None, preview: false, stock: false, changed: false, problems: 0, menu: Vec::new() }
+        Tab { title: title.into(), kind: None, glyph: None, preview: false, stock: false, changed: false, problems: 0, menu: Vec::new() }
     }
     /// The category dot before the title (an asset's kind).
     pub fn kind(mut self, kind: Kind) -> Self {
         self.kind = Some(kind);
+        self
+    }
+    /// A 13 px type glyph before the title, in the kind's colour; it replaces the kind's dot.
+    pub fn glyph(mut self, glyph: impl Into<SharedString>) -> Self {
+        self.glyph = Some(glyph.into());
         self
     }
     /// A preview tab: its title is italic, and the next preview replaces it.
@@ -239,12 +245,15 @@ const PAD_RIGHT: f32 = 4.0;
 const GAP: f32 = 6.0;
 const DOT: f32 = 6.0;
 const GLYPH: f32 = 14.0;
+const TYPE_GLYPH: f32 = 13.0;
 const CLOSE: f32 = 18.0;
 
 /// A tab's width: its parts plus the title as drawn, never more than 180.
 fn tab_width(window: &Window, tab: &Tab, shown: &str) -> f32 {
     let mut w = PAD_LEFT + PAD_RIGHT + 1.0 + GAP + CLOSE;
-    if tab.kind.is_some() {
+    if tab.glyph.is_some() {
+        w += TYPE_GLYPH + GAP;
+    } else if tab.kind.is_some() {
         w += DOT + GAP;
     }
     if tab.changed {
@@ -472,7 +481,8 @@ fn changed_dot(i: usize, p: &Palette) -> impl IntoElement + use<> {
 }
 
 fn problems_glyph(i: usize, problems: usize, p: &Palette) -> impl IntoElement + use<> {
-    let what = SharedString::from(if problems == 1 { "1 problem".to_string() } else { format!("{problems} problems") });
+    let _ = problems;
+    let what = SharedString::from("This asset has validation problems");
     div()
         .id(("tab-problems", i))
         .role(Role::Image)
@@ -505,7 +515,7 @@ fn draw_tab(d: DrawTab<'_>, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &m
             .justify_center()
             .cursor_pointer()
             .text_color(muted)
-            .opacity(if selected { 1.0 } else { 0.0 })
+            .opacity(0.0)
             .group_hover(group.clone(), |s| s.opacity(1.0))
             .hover(move |s| s.bg(hover.hsla()).text_color(fg))
             .tooltip(tooltip("Close".into()))
@@ -546,7 +556,20 @@ fn draw_tab(d: DrawTab<'_>, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &m
         .text_size(px(13.))
         .cursor_pointer()
         .tooltip(tooltip(tab.title.clone()))
-        .children(tab.kind.map(|k| div().flex_none().size(px(DOT)).rounded_full().bg(p.kind(k).hsla())))
+        .children(match (&tab.glyph, tab.kind) {
+            (Some(g), kind) => Some(
+                div()
+                    .flex_none()
+                    .w(px(TYPE_GLYPH))
+                    .text_size(px(13.))
+                    .text_center()
+                    .text_color(kind.map_or(muted, |k| p.kind(k).hsla()))
+                    .child(g.clone())
+                    .into_any_element(),
+            ),
+            (None, Some(k)) => Some(div().flex_none().size(px(DOT)).rounded_full().bg(p.kind(k).hsla()).into_any_element()),
+            (None, None) => None,
+        })
         .child(title)
         .children(tab.changed.then(|| changed_dot(i, p)))
         .children((tab.problems > 0).then(|| problems_glyph(i, tab.problems, p)))
