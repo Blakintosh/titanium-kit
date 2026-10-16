@@ -8,6 +8,7 @@ The parts Blackbird and Apex share, kept out of both apps' repos:
 | `titanium-story` | The component gallery (`chase launch story:<name>`). |
 | `chase` | The harness: the in-app probe, the `chase` CLI, scenarios, screenshot diffs, and the runner (`check`, `golden`, `hot`). |
 | `winx` | Small safe wrappers over the Win32 calls both apps need. |
+| `viewport` | Native D3D11 viewports under GPUI: a render thread, DirectComposition layers below the UI, seen through Titanium's holes (`titanium::holes`). |
 
 ## Using it from an app
 
