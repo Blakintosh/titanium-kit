@@ -119,12 +119,13 @@ fn run(args: &[String]) -> anyhow::Result<String> {
         "hot" => runner::hot(&runner::Project::find()?, first().as_deref(), flag("--theme").as_deref(), rest.iter().any(|a| a == "--watch")),
         "clean" => runner::clean(&runner::Project::find()?, rest.iter().any(|a| a == "--apply")),
         "window" => runner::window(flag("--move").as_deref()),
+        "capture" => runner::capture(flag("--out").as_deref()),
         "kit-index" => kit_index::run(&std::env::current_dir()?),
         "diff" => match positional.as_slice() {
             [baseline, actual] => diff::run(baseline.as_ref(), actual.as_ref(), flag("--out").as_deref().map(std::path::Path::new)),
             _ => bail!("usage: chase diff <baseline-dir> <actual-dir> [--out dir]"),
         },
-        _ => Ok("usage: chase launch|tree|shot|click|right|hover|drag|key|type|set|wait|scroll|perf|pointer|query|run|diff|quit|check|golden|hot|clean|window|kit-index (see docs/rust/chase.md)".into()),
+        _ => Ok("usage: chase launch|tree|shot|click|right|hover|drag|key|type|set|wait|scroll|perf|pointer|query|run|diff|quit|check|golden|hot|clean|window|capture|kit-index (see docs/rust/chase.md)".into()),
     }
 }
 

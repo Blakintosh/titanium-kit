@@ -51,6 +51,78 @@ pub struct WindowRect {
     pub maximized: bool,
 }
 
+/// A picture of `pid`'s window as the screen shows it, in physical pixels: what GPUI draws *and* any
+/// DirectComposition layers under or over it (a 3D viewport), cropped to the visible frame. Covered or off-screen
+/// windows capture fine (`PrintWindow` with full-content rendering asks DWM, not the screen). Width, height and
+/// RGBA rows, top down.
+pub fn capture(pid: u32) -> Option<(u32, u32, Vec<u8>)> {
+    use windows::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject,
+        SelectObject,
+    };
+    use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
+    const PW_RENDERFULLCONTENT: u32 = 2;
+
+    let hwnd = main_window(pid)?;
+    let mut outer = RECT::default();
+    // SAFETY: `hwnd` is live and `outer` is a valid out-parameter.
+    unsafe { GetWindowRect(hwnd, &raw mut outer) }.ok()?;
+    let frame = frame_bounds(hwnd).unwrap_or(outer);
+    let (w, h) = (outer.right - outer.left, outer.bottom - outer.top);
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>()).ok()?,
+            biWidth: w,
+            biHeight: -h, // top down
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut bits = std::ptr::null_mut();
+    // SAFETY: a memory DC and a DIB section we own and free below; `bits` receives the DIB's pixel pointer.
+    let (dc, dib) = unsafe {
+        let dc = CreateCompatibleDC(None);
+        let Ok(dib) = CreateDIBSection(Some(dc), &raw const info, DIB_RGB_COLORS, &raw mut bits, None, 0) else {
+            let _ = DeleteDC(dc);
+            return None;
+        };
+        (dc, dib)
+    };
+    // SAFETY: `dib` is selected into `dc` for the PrintWindow call, then both are released.
+    let printed = unsafe {
+        let old = SelectObject(dc, dib.into());
+        let ok = PrintWindow(hwnd, dc, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool();
+        SelectObject(dc, old);
+        ok
+    };
+    let out = printed.then(|| {
+        let (fx, fy) = ((frame.left - outer.left).max(0), (frame.top - outer.top).max(0));
+        let (fw, fh) = ((frame.right - frame.left).min(w - fx), (frame.bottom - frame.top).min(h - fy));
+        // SAFETY: the DIB holds w × h BGRA pixels at `bits` until it's deleted below.
+        let src = unsafe { std::slice::from_raw_parts(bits.cast::<u8>(), (w * h * 4) as usize) };
+        let mut rgba = Vec::with_capacity((fw * fh * 4) as usize);
+        for y in fy..fy + fh {
+            let row = &src[((y * w + fx) * 4) as usize..((y * w + fx + fw) * 4) as usize];
+            for px in row.chunks_exact(4) {
+                rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
+            }
+        }
+        (fw as u32, fh as u32, rgba)
+    });
+    // SAFETY: both were created above and aren't used again.
+    unsafe {
+        let _ = DeleteObject(dib.into());
+        let _ = DeleteDC(dc);
+    }
+    out
+}
+
 /// The visible frame of `pid`'s first visible top-level window. DWM's extended frame bounds leave out the
 /// invisible resize border, so this is the window as the user sees it.
 pub fn window_rect(pid: u32) -> Option<WindowRect> {

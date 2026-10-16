@@ -131,6 +131,16 @@ fn step(
             send(Request::Shot { selector: None, out: out.to_string_lossy().into_owned() })?;
             Ok(())
         }
+        "capture" => {
+            if rest.is_empty() || !rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+                bail!("capture <name>, letters, digits, - and _");
+            }
+            let dir = shots.map_or_else(|| PathBuf::from("target/chase/shots"), Path::to_path_buf);
+            // Let the viewport's latest frame reach the compositor first.
+            send(Request::Wait)?;
+            crate::runner::capture_to(&dir.join(format!("{rest}.png")))?;
+            Ok(())
+        }
         _ => bail!("unknown step `{verb}`"),
     }
 }

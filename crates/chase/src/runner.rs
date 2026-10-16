@@ -377,6 +377,32 @@ pub fn window(move_to: Option<&str>) -> anyhow::Result<String> {
     }
 }
 
+/// `chase capture [--out file]`: the app's window as the screen shows it, 3D viewports included (`chase shot` renders
+/// GPUI's scene alone, so a viewport is a hole there). Works while the window is covered.
+pub fn capture(out: Option<&str>) -> anyhow::Result<String> {
+    let out = out.map_or_else(|| PathBuf::from("target/chase/shots/capture.png"), PathBuf::from);
+    capture_to(&out)
+}
+
+pub fn capture_to(out: &Path) -> anyhow::Result<String> {
+    let pid: u32 = std::fs::read_to_string(sessions_dir().join("current")).context("no chase session")?.trim().parse()?;
+    #[cfg(windows)]
+    {
+        let started = Instant::now();
+        let (w, h, rgba) = winx::app_window::capture(pid).context("the app has no window to capture")?;
+        if let Some(dir) = out.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        image::RgbaImage::from_raw(w, h, rgba).context("capture size")?.save(out)?;
+        Ok(format!("captured {w}×{h} to {} in {} ms", out.display(), started.elapsed().as_millis()))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (pid, out);
+        bail!("chase capture is Windows-only")
+    }
+}
+
 /// `chase clean [--apply]`: what build output is using the disk, and (with `--apply`) removing what's rebuildable:
 /// incremental caches, and agent worktrees' target folders.
 pub fn clean(project: &Project, apply: bool) -> anyhow::Result<String> {
