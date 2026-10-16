@@ -75,6 +75,10 @@ pub enum ListHeight {
 }
 
 impl ListHeight {
+    pub(crate) fn px_or_none(self) -> Option<f32> {
+        self.px()
+    }
+
     fn px(self) -> Option<f32> {
         match self {
             ListHeight::Fill => None,

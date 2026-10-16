@@ -52,6 +52,7 @@ pub struct Stack {
     width: Option<crate::tokens::Width>,
     id: Option<ElementId>,
     scroll: bool,
+    max_height: Option<f32>,
     children: Vec<AnyElement>,
 }
 
@@ -87,6 +88,7 @@ impl Stack {
             width: None,
             id: None,
             scroll: false,
+            max_height: None,
             children: Vec::new(),
         }
     }
@@ -150,6 +152,11 @@ impl Stack {
         self.scroll = true;
         self
     }
+    /// The most the stack grows before it scrolls (with [`Stack::scroll`]): the long middle of a dialog.
+    pub fn max_height(mut self, height: crate::list::ListHeight) -> Self {
+        self.max_height = height.px_or_none();
+        self
+    }
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.children.push(child.into_any_element());
         self
@@ -192,6 +199,9 @@ impl Stack {
         }
         if let Some(radius) = self.radius {
             d = d.rounded(radius.px());
+        }
+        if let Some(h) = self.max_height {
+            d = d.max_h(gpui_kit::px(h));
         }
         (d, self.id, self.children)
     }
