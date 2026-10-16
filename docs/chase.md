@@ -70,9 +70,9 @@ context.
 Ambiguous selectors return the candidates instead of failing, so the agent can narrow its query without a second
 round trip.
 
-## As built: scenarios and `xtask/check.sh`
+## As built: scenarios and the runner
 
-A check made once is kept as a **scenario** in `rust/scenarios/*.chase`, one step per line:
+A check made once is kept as a **scenario** in the app's `scenarios/*.chase`, one step per line:
 
 ```
 # Opening a menu, then pointing at its neighbour, opens the neighbour.
@@ -95,12 +95,13 @@ expect #log/scrollbar | not value = fits
 - **Checks retry** until they hold or the timeout (3 s by default) runs out, so scenarios never sleep.
 - **`expect named <sel>`** passes when every visible match has an accessible name: `expect named role:button`.
 - **Script scenarios** (`scenarios/*.sh`) cover what a scenario can't: restarting the app, or the real window
-  (`xtask/winrect.ps1` reads and moves it through Win32). `check.sh` runs them with `$C`, `$DATA` and `$APP_EXE`
+  (`chase window [--move x,y]` reads and moves it through Win32). `chase check` runs them with `$C`, `$DATA` and `$APP_EXE`
   set, and they launch and quit the app themselves; `window.sh` is the example.
 - **Selectors:** `#id` matches the last path segment, and `#log/scrollbar` matches the last two.
 
-`rust/xtask/check.sh [scenario…]` builds the app with the probe and runs each scenario in a fresh app on a fresh copy
-of the fake install's data. The copy is made by `xtask/fake-bo3/make.ps1 -Data`. A failure names the line, what was
+`chase check [scenario…]` builds the app with the probe and runs each scenario in a fresh app on a fresh copy of the
+app's fixture data. The app's `chase.toml` says how: the build command, the exe, the fixture command, the env
+(`crates/chase/src/runner.rs` has the format). A failure names the line, what was
 wanted and what was there:
 
 ```
@@ -116,26 +117,26 @@ Titanium exposes what scenarios need, as real accessibility:
 - the status bar is a `Status` valued at its message;
 - dialogs are named by their title.
 
-### The fast loop: `xtask/hot.sh`
+### The fast loop: `chase hot`
 
-`rust/xtask/hot.sh scenarios/to/file-menu.chase` rebuilds, restarts the app on fresh fake data, replays the scenario
+`chase hot scenarios/to/file-menu.chase` rebuilds, restarts the app on fresh fake data, replays the scenario
 to the screen being worked on and screenshots it to `target/chase/hot/now.png`. The app stays open afterwards for
 `chase` to poke at. After a one-line edit that takes about 4 s: 3 s to build, 0.5 to start, 0.4 to replay.
 `--watch` repeats it on every save under `crates/*/src`, and `--theme` picks a theme.
 
-- **Theme colours reload live.** `hot.sh` starts the app with `TITANIUM_THEMES` pointing at
-  `crates/titanium/tokens/themes.json`. Saving that file repaints the open window in under a second, with no rebuild.
+- **Theme colours reload live.** `chase hot` starts the app with `TITANIUM_THEMES` pointing at the
+  `tokens/themes.json` of the titanium it builds against (a local checkout when patched). Saving that file repaints the open window in under a second, with no rebuild.
   A file that doesn't parse keeps the last good colours and says why.
 - **Rust code isn't hot-patched.** It's a hot restart; the scenario puts you back where you were.
 - **`scenarios/to/`** holds the short "get me to this screen" scenarios.
-- **Finding GPUI Kit APIs.** `cargo xtask kit-index` writes a grep-able index of the locked versions' public API to
-  `target/kit-index/`: `rg -i escape rust/target/kit-index/`. `docs/rust/kit-notes.md` has the behaviour the index
+- **Finding GPUI Kit APIs.** `chase kit-index` writes a grep-able index of the locked versions' public API to
+  `target/kit-index/`: `rg -i escape target/kit-index/`. `docs/kit-notes.md` has the behaviour the index
   can't show.
 
-### Screens: `xtask/golden.sh`
+### Screens: `chase golden`
 
 `scenarios/golden/screens.chase` walks through the main screens and every dialog with a `shot <name>` after each,
-20 frames. `rust/xtask/golden.sh` runs it in Graphite, Slate, Midnight and Light (about a minute) and runs
+20 frames. `chase golden` runs it in Graphite, Slate, Midnight and Light (about a minute) and runs
 `chase diff` against the accepted frames:
 
 ```
@@ -150,8 +151,8 @@ SAME    graphite-run-target-menu.png is identical to graphite-batch.png: the s
   changed pixels in red. Only those need a look.
 - **No-op steps fail.** Two consecutive identical frames mean the steps between did nothing, as when the old sweep's
   "update chip" frame silently matched the one before it.
-- **Accepting.** `golden.sh --accept` makes a run the accepted frames, and `--compare` re-checks the last run.
-- **Baselines are local.** They live in `rust/.golden/` (git-ignored), because fonts, scaling and ClearType make
+- **Accepting.** `chase golden --accept` makes a run the accepted frames, and `--compare` re-checks the last run.
+- **Baselines are local.** They live in the app's `.golden/` (git-ignored), because fonts, scaling and ClearType make
   frames machine-specific.
 - **Proven.** Two independent runs matched on all 80 frames. A deliberate 2 px padding change was caught in every
   frame, at the status bar.

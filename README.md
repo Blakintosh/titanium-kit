@@ -39,7 +39,6 @@ example `J:\Github\.cargo\config.toml`):
 ```toml
 [patch."https://github.com/Blakintosh/titanium-kit"]
 titanium = { path = "J:/Github/titanium-kit/crates/titanium" }
-titanium-story = { path = "J:/Github/titanium-kit/crates/titanium-story" }
 chase = { path = "J:/Github/titanium-kit/crates/chase" }
 winx = { path = "J:/Github/titanium-kit/crates/winx" }
 ```

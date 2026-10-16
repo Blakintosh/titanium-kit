@@ -203,7 +203,13 @@ impl Project {
     }
 
     fn launch(&self, theme: Option<&str>) -> anyhow::Result<()> {
-        crate::launch_app(&self.app_exe()?, &self.env())?;
+        self.launch_with(theme, &[])
+    }
+
+    fn launch_with(&self, theme: Option<&str>, extra: &[(String, String)]) -> anyhow::Result<()> {
+        let mut env = self.env();
+        env.extend(extra.iter().cloned());
+        crate::launch_app(&self.app_exe()?, &env)?;
         if let Some(theme) = theme {
             crate::send(Request::Set { key: "theme".into(), value: theme.into() })?;
         }
@@ -304,13 +310,16 @@ pub fn hot(project: &Project, to: Option<&str>, theme: Option<&str>, watch: bool
         project.make_template(true)?;
         std::fs::write(project.template_dir().join(".chase-hot"), "")?;
     }
+    // Theme colours reload live from whichever titanium the app builds against (the pinned one, or a local checkout).
+    let tokens: Vec<(String, String)> =
+        titanium_tokens(&project.root).map(|p| ("TITANIUM_THEMES".to_string(), p.to_string_lossy().into_owned())).into_iter().collect();
     let once = || -> anyhow::Result<String> {
         let t0 = Instant::now();
         project.quit().ok();
         project.build()?;
         let built = t0.elapsed();
         project.fresh_data()?;
-        project.launch(theme)?;
+        project.launch_with(theme, &tokens)?;
         let launched = t0.elapsed();
         let out = project.target().join("chase/hot");
         if let Some(to) = to {
@@ -398,6 +407,16 @@ pub fn clean(project: &Project, apply: bool) -> anyhow::Result<String> {
         report.push("chase clean --apply removes the lines above the last; all of it rebuilds".into());
     }
     Ok(report.join("\n"))
+}
+
+/// `tokens/themes.json` of the titanium the app at `root` resolves to.
+fn titanium_tokens(root: &Path) -> Option<PathBuf> {
+    let output = Command::new("cargo").args(["metadata", "--format-version", "1", "--offline"]).current_dir(root).output().ok()?;
+    let meta: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
+    meta["packages"].as_array()?.iter().find(|p| p["name"] == "titanium").and_then(|p| {
+        let manifest = PathBuf::from(p["manifest_path"].as_str()?);
+        Some(manifest.parent()?.join("tokens/themes.json")).filter(|t| t.is_file())
+    })
 }
 
 fn scenario_files(dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
