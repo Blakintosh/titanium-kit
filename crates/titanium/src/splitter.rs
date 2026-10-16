@@ -9,7 +9,10 @@ use gpui_kit::{
     px,
 };
 
+use crate::focus::FocusRing as _;
+use crate::icon::Icon;
 use crate::theme::Theme;
+use crate::tokens::Radius;
 
 /// How far either side of its line the handle can be caught (the strip is twice this wide).
 const REACH: f32 = 4.;
@@ -76,7 +79,8 @@ impl RenderOnce for SizedPane {
 type Resize = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 type Reset = Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// A drag handle: lights in the accent colour while hovered or dragged. Double-click resets to the default width.
+/// A drag handle: its line lights in the accent colour while the strip is hovered, and stays lit for the whole drag
+/// wherever the pointer goes (AP-WIN-10). Double-click resets to the default width.
 ///
 /// # Use when
 /// Two panes side by side where the user decides how much room each gets.
@@ -135,8 +139,10 @@ impl RenderOnce for Splitter {
         let down = pressed.clone();
         let resize = self.on_resize.clone();
         let reset = self.on_reset.clone();
+        let accent = p.accent.hsla();
         let mut handle = div()
             .id(self.id)
+            .group(key.clone())
             .test_support()
             .role(Role::Splitter)
             .aria_label("Resize the panes")
@@ -158,12 +164,16 @@ impl RenderOnce for Splitter {
             .on_drag(HandleDrag, |_, _, _, cx| cx.new(|_| NoPreview))
             .child(
                 div()
+                    .id("line")
                     .absolute()
                     .top_0()
                     .bottom_0()
                     .left(px(REACH - 0.5))
                     .w(px(1.))
-                    .hover(|s| s.bg(p.accent.hsla())),
+                    // The whole strip lights the line; a press keeps it lit until the release, however far the
+                    // pointer strays from the strip while it drags.
+                    .group_hover(key.clone(), move |s| s.bg(accent))
+                    .group_active(key, move |s| s.bg(accent)),
             );
         if let Some(resize) = resize {
             handle = handle.on_drag_move(move |e: &DragMoveEvent<HandleDrag>, window, cx| {
@@ -177,5 +187,82 @@ impl RenderOnce for Splitter {
             });
         }
         handle
+    }
+}
+
+/// How wide a side pane is while it's folded away (Apex's collapsed Explorer).
+pub const COLLAPSED_WIDTH: f32 = 44.;
+
+/// A side pane folded to a 44 px rail: one strip, the pane's height, that brings it back. It is a button (a tab stop
+/// with the focus ring; Enter, Space or a click unfold the pane) named by `label`, which is also its tooltip.
+///
+/// # Use when
+/// A side pane the user hid (Show Explorer off) should stay one click away, where it was.
+/// # Don't use when
+/// The pane is gone for a layout that doesn't want it at all (a maximized preview): draw nothing.
+/// # Example
+/// ```ignore
+/// CollapsedPane::new("explorer-strip", "Show Explorer", "Show Explorer (Ctrl+B)").on_expand(|window, cx| show(window, cx))
+/// ```
+#[derive(IntoElement)]
+pub struct CollapsedPane {
+    id: ElementId,
+    label: SharedString,
+    tooltip: SharedString,
+    on_expand: Option<Reset>,
+}
+
+impl CollapsedPane {
+    /// `label` names the strip ("Show Explorer"); `tooltip` says it with its key ("Show Explorer (Ctrl+B)").
+    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, tooltip: impl Into<SharedString>) -> Self {
+        CollapsedPane { id: id.into(), label: label.into(), tooltip: tooltip.into(), on_expand: None }
+    }
+    /// Called on a click, Enter or Space: the app shows the pane again.
+    pub fn on_expand(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_expand = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl RenderOnce for CollapsedPane {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = Theme::get(cx).palette;
+        let focus = crate::focus::handle(&self.id, true, window, cx);
+        let (hover, muted, fg) = (p.hover.hsla(), p.muted.hsla(), p.fg.hsla());
+        let tip = self.tooltip;
+        let (click, keys) = (self.on_expand.clone(), self.on_expand);
+        div()
+            .id(self.id)
+            .role(Role::Button)
+            .aria_label(self.label)
+            .test_support()
+            .track_focus(&focus)
+            .focus_ring(cx)
+            .flex_none()
+            .h_full()
+            .w(px(COLLAPSED_WIDTH))
+            .flex()
+            .flex_col()
+            .items_center()
+            .pt(px(10.))
+            .rounded(Radius::Md.px())
+            .text_color(muted)
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover).text_color(fg))
+            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+            .on_click(move |_, window, cx| {
+                if let Some(expand) = &click {
+                    expand(window, cx);
+                }
+            })
+            .on_key_down(move |event, window, cx| {
+                if crate::focus::is_press(event, &["enter", "space"])
+                    && let Some(expand) = &keys
+                {
+                    cx.stop_propagation();
+                    expand(window, cx);
+                }
+            })
+            .child(Icon::PanelOpen.small())
     }
 }

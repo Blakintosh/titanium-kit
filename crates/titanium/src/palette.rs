@@ -79,6 +79,8 @@ struct PaletteState {
     query: String,
     items: Vec<PaletteItem>,
     selected: Option<usize>,
+    /// Keeps the selected row on screen as the keys move it.
+    scroll: gpui_kit::UniformListScrollHandle,
     _sub: Subscription,
 }
 
@@ -95,11 +97,22 @@ impl PaletteState {
             i = next;
             if self.items[i].selectable() {
                 self.selected = Some(i);
+                self.scroll.scroll_to_item(i, gpui_kit::ScrollStrategy::Top);
                 return;
             }
         }
     }
+
+    /// Page Up / Page Down: a page of rows (the seven the list shows) at a time, stopping at either end.
+    fn page(&mut self, down: bool) {
+        for _ in 0..PAGE {
+            self.step(down);
+        }
+    }
 }
+
+/// Rows the list shows at once, and how far Page Up / Page Down move.
+const PAGE: usize = 7;
 
 /// Opens the palette over the window.
 pub fn open<S: PaletteSource>(source: Entity<S>, window: &mut Window, cx: &mut App) {
@@ -125,7 +138,7 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
         });
         let items = source.update(cx, |s, cx| s.items(&initial, cx));
         let selected = source.read(cx).initial(&initial, &items);
-        PaletteState { input: input.clone(), query: initial.to_string(), items, selected, _sub: sub }
+        PaletteState { input: input.clone(), query: initial.to_string(), items, selected, scroll: gpui_kit::UniformListScrollHandle::new(), _sub: sub }
     });
     // The dialog takes focus as it opens; hand it to the search field once it has.
     let focus_input = input.clone();
@@ -144,6 +157,7 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
         let count = st.items.len();
         let footer = source.read(cx).footer(&st.query, &st.items);
         let list_state = state.clone();
+        let scroll = st.scroll.clone();
         let click_source = source.clone();
         let state_keys = state.clone();
         let list = uniform_list("palette-items", count, move |range, _, cx| {
@@ -160,7 +174,8 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
                 })
                 .collect::<Vec<AnyElement>>()
         })
-        .h(px(46. * (count.min(7) as f32).max(1.)));
+        .track_scroll(&scroll)
+        .h(px(46. * (count.min(PAGE) as f32).max(1.)));
         let content = div()
             .id("palette")
             .role(Role::Dialog)
@@ -168,16 +183,7 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
             .test_support()
             .flex()
             .flex_col()
-            .capture_key_down(move |event: &KeyDownEvent, _, cx| {
-                let key = event.keystroke.key.as_str();
-                if key == "down" || key == "up" {
-                    state_keys.update(cx, |s, cx| {
-                        s.step(key == "down");
-                        cx.notify();
-                    });
-                    cx.stop_propagation();
-                }
-            })
+            .capture_key_down(move |event: &KeyDownEvent, _, cx| list_keys(&state_keys, event, cx))
             .child(crate::field::SearchField::new(&st.input))
             .child(div().mt(px(6.)).child(list))
             .child(
@@ -212,6 +218,20 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
             })
             .child(content)
     });
+}
+
+/// ↑↓ move a row and Page Up/Down a page; Home and End stay the search box's caret keys.
+fn list_keys(state: &Entity<PaletteState>, event: &KeyDownEvent, cx: &mut App) {
+    let key = event.keystroke.key.as_str();
+    let page = key == "pagedown" || key == "pageup";
+    if key == "down" || key == "up" || page {
+        state.update(cx, |s, cx| {
+            let down = key == "down" || key == "pagedown";
+            if page { s.page(down) } else { s.step(down) }
+            cx.notify();
+        });
+        cx.stop_propagation();
+    }
 }
 
 fn render_item(

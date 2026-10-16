@@ -25,6 +25,8 @@ pub enum MenuEntry {
     Item {
         label: SharedString,
         checked: bool,
+        /// One of a group where exactly one is chosen (themes): the chosen one shows a dot, not a tick.
+        radio: bool,
         /// Disabled entries say why (shown in the menu as a dimmed second line is not supported by Kit, so the
         /// reason becomes the item's label suffix: "Publish… — Fix 1 blocker").
         disabled: Option<SharedString>,
@@ -44,7 +46,17 @@ pub enum MenuEntry {
 
 impl MenuEntry {
     pub fn item(label: impl Into<SharedString>, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        MenuEntry::Item { label: label.into(), checked: false, disabled: None, keys: None, handler: Rc::new(handler) }
+        MenuEntry::Item { label: label.into(), checked: false, radio: false, disabled: None, keys: None, handler: Rc::new(handler) }
+    }
+
+    /// Makes this item one of a radio group: when `chosen` it shows a dot, as Windows marks the current choice of a
+    /// group (a theme), where [`MenuEntry::checked`] shows a tick.
+    pub fn radio(mut self, chosen: bool) -> Self {
+        if let MenuEntry::Item { checked, radio, .. } = &mut self {
+            *checked = chosen;
+            *radio = true;
+        }
+        self
     }
 
     pub fn checked(mut self, value: bool) -> Self {
@@ -84,7 +96,7 @@ pub(crate) fn fill_menu(
 ) -> PopupMenu {
     for entry in entries {
         menu = match entry {
-            MenuEntry::Item { label, checked, disabled, keys, handler } => {
+            MenuEntry::Item { label, checked, radio, disabled, keys, handler } => {
                 let handler = handler.clone();
                 let label = match disabled {
                     Some(reason) => SharedString::from(format!("{label} — {reason}")),
@@ -95,8 +107,12 @@ pub(crate) fn fill_menu(
                     // Kit draws the action's binding; the handler below still runs on click instead of the action.
                     item = item.action(action.boxed_clone());
                 }
+                // A radio item's mark is a dot in the icon column; Kit's `checked` would draw a tick there.
+                if *radio && *checked {
+                    item = item.icon(crate::icon::Icon::Dot.kit());
+                }
                 menu.item(
-                    item.checked(*checked)
+                    item.checked(*checked && !*radio)
                         .disabled(disabled.is_some())
                         .on_click(move |_: &ClickEvent, window, cx| handler(window, cx)),
                 )

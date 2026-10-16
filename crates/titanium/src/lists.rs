@@ -10,7 +10,7 @@ use gpui_kit::{
 
 use crate::button::Button;
 use crate::icon::Icon;
-use crate::theme::{Fg, Intent, Theme};
+use crate::theme::{Fg, Intent, Kind, Theme};
 use crate::tokens::{Radius, Space, Text};
 
 type RowClick = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -113,6 +113,7 @@ pub struct ListRow {
     title: SharedString,
     mono: bool,
     detail: Option<SharedString>,
+    kind: Option<Kind>,
     leading: Option<AnyElement>,
     trailing: Vec<AnyElement>,
     selected: bool,
@@ -128,6 +129,7 @@ impl ListRow {
             title: title.into(),
             mono: false,
             detail: None,
+            kind: None,
             leading: None,
             trailing: Vec::new(),
             selected: false,
@@ -155,6 +157,11 @@ impl ListRow {
     }
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
         self.detail = Some(detail.into());
+        self
+    }
+    /// The category dot before the title (an asset's kind), as tabs and the Explorer's rows show it.
+    pub fn kind(mut self, kind: Kind) -> Self {
+        self.kind = Some(kind);
         self
     }
     pub fn leading(mut self, leading: impl IntoElement) -> Self {
@@ -194,6 +201,7 @@ impl RenderOnce for ListRow {
             .w_full()
             .px(Space::S3.px())
             .rounded(Radius::Sm.px())
+            .children(self.kind.map(|k| div().flex_none().size(px(6.)).rounded_full().bg(p.kind(k).hsla())))
             .children(self.leading)
             .child(
                 div()
