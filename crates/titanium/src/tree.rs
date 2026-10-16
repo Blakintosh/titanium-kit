@@ -207,6 +207,9 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
         let anchor: Entity<Option<Bounds<Pixels>>> =
             window.use_keyed_state(ElementId::from(SharedString::from(format!("{}-anchor", self.id))), cx, |_, _| None);
         let anchor_for_rows = anchor.clone();
+        // The keyboard's position: a row index, set by clicks and the keys. Groups can hold it too.
+        let cursor: Entity<Option<usize>> =
+            window.use_keyed_state(ElementId::from(SharedString::from(format!("{}-cursor", self.id))), cx, |_, _| None);
         let p = Theme::get(cx).palette;
         let (size, line, _, face) = Text::Body.metrics();
         let count = self.source.read(cx).row_count();
@@ -226,6 +229,86 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
             .children(self.columns.rest.iter().map(|(name, width)| div().flex_none().w(px(*width)).child(name.clone())));
         let entity = self.source.clone();
         let handler = self.on_event.clone();
+        let keys = {
+            let (source, handler, cursor, scroll) = (self.source.clone(), self.on_event.clone(), cursor.clone(), self.scroll.clone());
+            move |event: &gpui_kit::KeyDownEvent, window: &mut Window, cx: &mut App| {
+                let k = &event.keystroke;
+                if k.modifiers.control || k.modifiers.alt || k.modifiers.platform {
+                    return;
+                }
+                let step = |e: TreeEvent, window: &mut Window, cx: &mut App| {
+                    if let Some(h) = &handler {
+                        h(e, window, cx);
+                    }
+                };
+                let count = source.read(cx).row_count();
+                if count == 0 {
+                    return;
+                }
+                let at = cursor.read(cx).filter(|&c| c < count).or_else(|| {
+                    let src = source.read(cx);
+                    (0..count).find(|&i| matches!(src.row(i, cx), Some(TreeRow::Node(n)) if n.selected)
+                        || matches!(src.row(i, cx), Some(TreeRow::Item { selected: true, .. })))
+                });
+                let page = crate::list::rows_per_page(&scroll, ROW_HEIGHT).max(1);
+                let target = match k.key.as_str() {
+                    "down" => Some(at.map_or(0, |a| (a + 1).min(count - 1))),
+                    "up" => Some(at.map_or(0, |a| a.saturating_sub(1))),
+                    "home" => Some(0),
+                    "end" => Some(count - 1),
+                    "pagedown" => Some(at.map_or(0, |a| (a + page).min(count - 1))),
+                    "pageup" => Some(at.map_or(0, |a| a.saturating_sub(page))),
+                    "right" | "left" | "enter" => {
+                        let Some(a) = at else { return };
+                        let row = source.read(cx).row(a, cx);
+                        let (is_group, collapsed) = match &row {
+                            Some(TreeRow::Group(g)) => (true, g.collapsed),
+                            Some(TreeRow::Header { collapsed, .. }) => (true, *collapsed),
+                            _ => (false, false),
+                        };
+                        match k.key.as_str() {
+                            "enter" if is_group => {
+                                step(TreeEvent::ToggleGroup { index: a }, window, cx);
+                                None
+                            }
+                            "enter" => {
+                                step(TreeEvent::Activate { index: a }, window, cx);
+                                None
+                            }
+                            "right" if is_group && collapsed => {
+                                step(TreeEvent::ToggleGroup { index: a }, window, cx);
+                                None
+                            }
+                            "right" => Some((a + 1).min(count - 1)),
+                            "left" if is_group && !collapsed => {
+                                step(TreeEvent::ToggleGroup { index: a }, window, cx);
+                                None
+                            }
+                            _ => {
+                                // Left on a row: step out to the group it sits in.
+                                let depth = row.as_ref().map_or(0, row_depth);
+                                let src = source.read(cx);
+                                (0..a).rev().find(|&i| {
+                                    src.row(i, cx).is_some_and(|r| is_group_row(&r) && (depth == 0 || row_depth(&r) < depth))
+                                })
+                            }
+                        }
+                    }
+                    _ => return,
+                };
+                cx.stop_propagation();
+                let Some(t) = target else { return };
+                cursor.update(cx, |c, _| *c = Some(t));
+                scroll.scroll_to_item(t, gpui_kit::ScrollStrategy::Center);
+                let is_item = source.read(cx).row(t, cx).is_some_and(|r| !is_group_row(&r) && !matches!(r, TreeRow::Check { .. }));
+                if is_item {
+                    step(TreeEvent::Select { index: t, toggle: false, range: k.modifiers.shift }, window, cx);
+                }
+                window.refresh();
+            }
+        };
+        let cursor_for_rows = cursor.clone();
+        let focused = focus.is_focused(window);
         let widths: Rc<Vec<f32>> = Rc::new(self.columns.rest.iter().map(|(_, w)| *w).collect());
         let list_id = SharedString::from(format!("{}-rows", self.id));
         div()
@@ -237,6 +320,7 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
             .track_focus(&focus)
             .focus_ring(cx)
             // The keyboard's right-click (BB-WIN-07): the selected row's menu opens where a right-click on it would.
+            .on_key_down(keys)
             .on_key_down(move |event, window, cx| {
                 let k = &event.keystroke;
                 let menu_key = (k.key == "f10" && k.modifiers.shift && !k.modifiers.control && !k.modifiers.alt)
@@ -276,8 +360,12 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
                             })
                             .collect()
                     };
+                    let at = *cursor_for_rows.read(cx);
                     rows.into_iter()
-                        .map(|(i, row, menu)| render_row(i, row, menu, &widths, handler.clone(), &anchor_for_rows, cx))
+                        .map(|(i, row, menu)| {
+                            let on_cursor = focused && at == Some(i);
+                            render_row(i, row, menu, &widths, handler.clone(), &anchor_for_rows, &cursor_for_rows, on_cursor, cx)
+                        })
                         .collect::<Vec<AnyElement>>()
                 })
                 .size_full()
@@ -288,7 +376,7 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
 }
 
 /// A group's heading row ("Maps 3"), which folds the group.
-fn header_row(index: usize, group: TreeGroup, p: &Palette) -> impl StatefulInteractiveElement + IntoElement + use<> {
+fn header_row(index: usize, group: TreeGroup, on_cursor: bool, p: &Palette) -> impl StatefulInteractiveElement + IntoElement + use<> {
     let TreeGroup { label, count, collapsed, depth, tooltip } = group;
     let mut el = div()
         .id(("header", index))
@@ -298,6 +386,10 @@ fn header_row(index: usize, group: TreeGroup, p: &Palette) -> impl StatefulInter
         .test_support()
         .w_full()
         .h(px(28.))
+        // Where the keyboard is: the same ring a focused control gets.
+        .border_1()
+        .rounded(px(4.))
+        .border_color(if on_cursor { p.accent.hsla() } else { gpui_kit::transparent_black() })
         .pl(px(10. + INDENT * f32::from(depth)))
         .pr(px(10.))
         .flex()
@@ -323,22 +415,28 @@ fn render_row(
     widths: &[f32],
     handler: Option<TreeHandler>,
     anchor: &Entity<Option<Bounds<Pixels>>>,
+    cursor: &Entity<Option<usize>>,
+    on_cursor: bool,
     cx: &App,
 ) -> AnyElement {
     let p = Theme::get(cx).palette;
+    let cursor = cursor.clone();
     let emit = move |event: TreeEvent| {
         let handler = handler.clone();
+        let cursor = cursor.clone();
         move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            // A click moves the keyboard's position too.
+            cursor.update(cx, |c, _| *c = Some(index));
             if let Some(h) = &handler {
                 h(event, window, cx);
             }
         }
     };
     match row {
-        TreeRow::Header { label, count, collapsed } => header_row(index, TreeGroup::new(label, collapsed).count(count), &p)
+        TreeRow::Header { label, count, collapsed } => header_row(index, TreeGroup::new(label, collapsed).count(count), on_cursor, &p)
             .on_click(emit(TreeEvent::ToggleGroup { index }))
             .into_any_element(),
-        TreeRow::Group(group) => header_row(index, group, &p).on_click(emit(TreeEvent::ToggleGroup { index })).into_any_element(),
+        TreeRow::Group(group) => header_row(index, group, on_cursor, &p).on_click(emit(TreeEvent::ToggleGroup { index })).into_any_element(),
         row @ (TreeRow::Item { .. } | TreeRow::Node(_)) => {
             let TreeNode { key, title, subtitle, suffix, favourite, selected, kind, depth, match_range, cells } = match row {
                 TreeRow::Item { key, title, subtitle, favourite, selected, cells } => {
@@ -490,4 +588,18 @@ fn render_cell(cell: Cell, cx: &App) -> AnyElement {
                 .into_any_element()
         }
     }
+}
+
+/// How deep a row sits: a group's or node's own depth; the old item and check rows sit one level in.
+fn row_depth(row: &TreeRow) -> u8 {
+    match row {
+        TreeRow::Group(g) => g.depth,
+        TreeRow::Node(n) => n.depth,
+        TreeRow::Header { .. } => 0,
+        TreeRow::Item { .. } | TreeRow::Check { .. } => 1,
+    }
+}
+
+fn is_group_row(row: &TreeRow) -> bool {
+    matches!(row, TreeRow::Group(_) | TreeRow::Header { .. })
 }
