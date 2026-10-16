@@ -32,6 +32,7 @@ pub mod chips;
 pub mod stories_shell;
 pub mod tabs;
 pub mod props;
+pub mod holes;
 pub mod stories_props;
 
 use gpui_kit::App;
