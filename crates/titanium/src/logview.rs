@@ -45,12 +45,15 @@ impl LogTone {
     }
 }
 
+/// A shown row: its 1-based line number, its text, and its coloured runs (byte ranges).
+pub type LogRow = (usize, SharedString, Vec<(Range<usize>, LogTone)>);
+
 /// What the log view reads. Implemented by the app over its log store.
 pub trait LogSource: 'static {
     /// Rows to show (after filtering), including a provisional partial line.
     fn row_count(&self) -> usize;
     /// The text of a shown row, its 1-based line number, and its coloured runs (byte ranges).
-    fn row(&self, row: usize) -> Option<(usize, SharedString, Vec<(Range<usize>, LogTone)>)>;
+    fn row(&self, row: usize) -> Option<LogRow>;
     /// One line shown when there are no rows ("No build output yet…").
     fn placeholder(&self) -> Option<SharedString>;
 }

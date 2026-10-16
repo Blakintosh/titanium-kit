@@ -15,6 +15,7 @@ use crate::tokens::{Radius, Space, Text};
 
 type ToggleHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 type PickHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+type ActionHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// A labelled checkbox.
 ///
@@ -255,7 +256,7 @@ pub struct FilterChip {
     intent: Intent,
     active: bool,
     enabled: bool,
-    on_toggle: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    on_toggle: Option<ActionHandler>,
 }
 
 impl FilterChip {
