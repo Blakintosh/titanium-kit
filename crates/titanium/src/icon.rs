@@ -65,7 +65,7 @@ pub enum Icon {
     EyeOff,
     /// A material.
     Material,
-    /// ● The chosen one of a group (a radio menu item).
+    /// ◉ The chosen one of a group (a radio menu item).
     Dot,
     /// Bring a tucked-away side pane back.
     PanelOpen,
@@ -115,7 +115,7 @@ impl Icon {
             Icon::PopOut => IconName::PictureInPicture2,
             Icon::EyeOff => IconName::EyeOff,
             Icon::Material => IconName::Palette,
-            Icon::Dot => IconName::Dot,
+            Icon::Dot => IconName::CircleDot,
             Icon::PanelOpen => IconName::PanelLeftOpen,
         }
     }
