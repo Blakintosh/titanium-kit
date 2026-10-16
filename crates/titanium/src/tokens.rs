@@ -55,6 +55,11 @@ pub enum Radius {
 }
 
 impl Radius {
+    /// The radius in px, for an app's own checks of the scale.
+    pub fn value(self) -> f32 {
+        self.px().into()
+    }
+
     pub(crate) fn px(self) -> Pixels {
         px(match self {
             Radius::Xs => 3.,
@@ -77,6 +82,11 @@ pub enum ControlSize {
 }
 
 impl ControlSize {
+    /// The control's height in px.
+    pub fn height_px(self) -> f32 {
+        self.height().into()
+    }
+
     pub(crate) fn height(self) -> Pixels {
         px(match self {
             ControlSize::Compact => 24.,
@@ -145,6 +155,16 @@ impl Text {
     /// The font family this style uses.
     pub fn family(self) -> &'static str {
         self.metrics().3.family()
+    }
+
+    /// The font size in px.
+    pub fn size_px(self) -> f32 {
+        self.metrics().0.into()
+    }
+
+    /// The line height in px.
+    pub fn line_px(self) -> f32 {
+        self.metrics().1.into()
     }
 }
 
