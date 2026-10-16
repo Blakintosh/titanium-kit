@@ -113,7 +113,8 @@ pub struct ListRow {
     title: SharedString,
     mono: bool,
     detail: Option<SharedString>,
-    kind: Option<Kind>,
+    /// The category dot's column, reserved when set (`Some(None)`: a row of a kindless type keeps its title aligned).
+    kind: Option<Option<Kind>>,
     leading: Option<AnyElement>,
     trailing: Vec<AnyElement>,
     selected: bool,
@@ -159,8 +160,9 @@ impl ListRow {
         self.detail = Some(detail.into());
         self
     }
-    /// The category dot before the title (an asset's kind), as tabs and the Explorer's rows show it.
-    pub fn kind(mut self, kind: Kind) -> Self {
+    /// The category dot before the title (an asset's kind), as tabs and the Explorer's rows show it. `None` keeps the
+    /// dot's column empty, so a list mixing kinds and kindless rows lines its titles up.
+    pub fn kind(mut self, kind: Option<Kind>) -> Self {
         self.kind = Some(kind);
         self
     }
@@ -201,7 +203,13 @@ impl RenderOnce for ListRow {
             .w_full()
             .px(Space::S3.px())
             .rounded(Radius::Sm.px())
-            .children(self.kind.map(|k| div().flex_none().size(px(6.)).rounded_full().bg(p.kind(k).hsla())))
+            .children(self.kind.map(|k| {
+                let dot = div().flex_none().size(px(6.)).rounded_full();
+                match k {
+                    Some(k) => dot.bg(p.kind(k).hsla()),
+                    None => dot,
+                }
+            }))
             .children(self.leading)
             .child(
                 div()
