@@ -62,6 +62,10 @@ pub struct Palette {
     pub danger: Oklch,
     pub positive: Oklch,
     pub on_intent: Oklch,
+    pub kind_a: Oklch,
+    pub kind_b: Oklch,
+    pub kind_c: Oklch,
+    pub kind_d: Oklch,
 }
 
 /// Surfaces, back to front.
@@ -105,7 +109,26 @@ pub enum Intent {
     Positive,
 }
 
+/// Four category hues, for telling an app's kinds of thing apart (Apex's asset kinds). They are only ever drawn
+/// as a 6 px dot or bar beside a name, never as text, and they carry no status meaning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kind {
+    A,
+    B,
+    C,
+    D,
+}
+
 impl Palette {
+    pub fn kind(&self, k: Kind) -> Oklch {
+        match k {
+            Kind::A => self.kind_a,
+            Kind::B => self.kind_b,
+            Kind::C => self.kind_c,
+            Kind::D => self.kind_d,
+        }
+    }
+
     pub fn surface(&self, s: Surface) -> Oklch {
         match s {
             Surface::Base => self.base,

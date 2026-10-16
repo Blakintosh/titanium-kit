@@ -28,6 +28,9 @@ pub mod tool_window;
 pub mod titlebar_parts;
 pub mod tokens;
 pub mod tree;
+pub mod chips;
+pub mod stories_shell;
+pub mod tabs;
 
 use gpui_kit::App;
 
@@ -78,7 +81,10 @@ pub mod prelude {
     pub use crate::titlebar_parts::{DropOverlay, ToolButton, UpdateChip};
     pub use crate::theme::{Border, Fg, Intent, Surface, Theme, ThemeId};
     pub use crate::tokens::{ControlSize, Radius, Space, Text, Width};
-    pub use crate::tree::{Cell, Columns, TreeEvent, TreeRow, TreeSource, TreeTable};
+    pub use crate::tree::{Cell, Columns, INDENT, TreeEvent, TreeGroup, TreeNode, TreeRow, TreeSource, TreeTable};
+    pub use crate::chips::{Chip, ChipEvent, ChipSearchField};
+    pub use crate::tabs::{Tab, TabEvent, TabStrip, middle_trim};
+    pub use crate::theme::Kind;
     pub use gpui_kit::{
         AnyElement, App, AppContext, ClipboardItem, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render, SharedString,
         ScrollStrategy, Subscription, Task,

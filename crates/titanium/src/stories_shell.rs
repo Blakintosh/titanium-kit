@@ -1,0 +1,400 @@
+//! Stories for the Apex shell parts: the editor tab strip, the chip search field, and the nested Explorer tree.
+
+use std::collections::BTreeSet;
+
+use gpui_kit::{AnyElement, App, AppContext as _, Context, Entity, IntoElement as _, SharedString, UniformListScrollHandle, Window};
+
+use crate::button::Button;
+use crate::chips::{Chip, ChipEvent, ChipSearchField};
+use crate::field::{TextInput, TextInputEvent, text_input};
+use crate::icon::Icon;
+use crate::menu::{MenuButton, MenuEntry};
+use crate::primitives::{hstack, panel, text, vstack};
+use crate::story::{Stories, Story};
+use crate::tabs::{Tab, TabEvent, TabStrip};
+use crate::theme::{Fg, Intent, Kind, Surface};
+use crate::tokens::{ControlSize, Space, Text, Width};
+use crate::tree::{Cell, Columns, TreeEvent, TreeGroup, TreeNode, TreeRow, TreeSource, TreeTable};
+
+pub fn stories() -> Stories {
+    vec![
+        Story { name: "shell/tab-strip", render: |window, cx| tab_strip(window, cx, 14) },
+        Story { name: "shell/tab-strip-few", render: |window, cx| tab_strip(window, cx, 3) },
+        Story { name: "shell/chip-search", render: chip_search },
+        Story { name: "shell/tree-nested", render: tree_nested },
+    ]
+}
+
+// --- Tab strip ---------------------------------------------------------------------------------------------
+
+struct DemoTab {
+    title: &'static str,
+    kind: Kind,
+    preview: bool,
+    changed: bool,
+    problems: usize,
+}
+
+struct TabsDemo {
+    tabs: Vec<DemoTab>,
+    selected: usize,
+    opened: usize,
+    last: String,
+}
+
+const NAMES: [(&str, Kind); 14] = [
+    ("zm_castle_banner", Kind::A),
+    ("p7_zm_der_banner_torn_xmodel_lod0_final", Kind::B),
+    ("ar_standard_t7", Kind::C),
+    ("t7_weapon_vmp_base", Kind::D),
+    ("fx_zm_castle_ambient_smoke", Kind::A),
+    ("i_castle_banner_c", Kind::B),
+    ("mp_vm_arms_base", Kind::C),
+    ("sniper_fastbolt_t8", Kind::D),
+    ("zm_castle_crate", Kind::A),
+    ("lmg_standard", Kind::C),
+    ("ai_zombie_base", Kind::D),
+    ("p7_fxanim_banner_torn", Kind::B),
+    ("camo_gold_diamond", Kind::A),
+    ("smg_fastfire_t7", Kind::C),
+];
+
+impl TabsDemo {
+    fn new(count: usize) -> Self {
+        let tabs = NAMES
+            .iter()
+            .take(count)
+            .enumerate()
+            .map(|(i, (title, kind))| DemoTab {
+                title,
+                kind: *kind,
+                preview: i == 2,
+                changed: i == 0 || i == 4,
+                problems: if i == 1 { 3 } else { usize::from(i == 4) },
+            })
+            .collect();
+        TabsDemo { tabs, selected: 0, opened: count, last: "Nothing yet".into() }
+    }
+
+    fn close(&mut self, i: usize) {
+        if i >= self.tabs.len() {
+            return;
+        }
+        self.tabs.remove(i);
+        if self.selected > i || (self.selected == i && self.selected >= self.tabs.len()) {
+            self.selected = self.selected.saturating_sub(1);
+        }
+    }
+
+    fn apply(&mut self, event: TabEvent) {
+        self.last = format!("{event:?}");
+        match event {
+            TabEvent::Select(i) => self.selected = i.min(self.tabs.len().saturating_sub(1)),
+            TabEvent::Close(i) => self.close(i),
+            TabEvent::Menu(_) => {}
+        }
+    }
+
+    fn open(&mut self) {
+        let (title, kind) = NAMES[self.opened % NAMES.len()];
+        self.opened += 1;
+        self.tabs.push(DemoTab { title, kind, preview: false, changed: false, problems: 0 });
+        self.selected = self.tabs.len() - 1;
+        self.last = format!("Opened {title}");
+    }
+}
+
+fn tab_strip(window: &mut Window, cx: &mut App, count: usize) -> AnyElement {
+    let key = if count > 5 { "story-tabs" } else { "story-tabs-few" };
+    let state = window.use_keyed_state(key, cx, move |_, _| TabsDemo::new(count));
+    let demo = state.read(cx);
+    let menu_for = |i: usize| {
+        let (close, others) = (state.clone(), state.clone());
+        vec![
+            MenuEntry::item("Close", move |_, cx| {
+                close.update(cx, |s, cx| {
+                    s.close(i);
+                    cx.notify();
+                })
+            }),
+            MenuEntry::item("Close other tabs", move |_, cx| {
+                others.update(cx, |s, cx| {
+                    let keep = s.tabs.remove(i);
+                    s.tabs.clear();
+                    s.tabs.push(keep);
+                    s.selected = 0;
+                    cx.notify();
+                })
+            }),
+            MenuEntry::item("Reveal in Explorer", |_, _| {}),
+        ]
+    };
+    let tabs: Vec<Tab> = demo
+        .tabs
+        .iter()
+        .enumerate()
+        .map(|(i, t)| Tab::new(t.title).kind(t.kind).preview(t.preview).changed(t.changed).problems(t.problems).menu(menu_for(i)))
+        .collect();
+    let (selected, last) = (demo.selected, demo.last.clone());
+    let on_event = state.clone();
+    let add = state.clone();
+    vstack()
+        .gap(Space::S3)
+        .child(
+            TabStrip::new("tabs", "Open assets", tabs, selected).on_event(move |event, _, cx| {
+                on_event.update(cx, |s, cx| {
+                    s.apply(event);
+                    cx.notify();
+                });
+            }),
+        )
+        .child(
+            hstack()
+                .gap(Space::S3)
+                .child(Button::new("open-tab", "Open another asset").on_click(move |_, _, cx| {
+                    add.update(cx, |s, cx| {
+                        s.open();
+                        cx.notify();
+                    });
+                }))
+                .child(text(Text::Caption, format!("Last event: {last}")).fg(Fg::Muted)),
+        )
+        .into_any_element()
+}
+
+// --- Chip search field -------------------------------------------------------------------------------------
+
+struct ChipDemo {
+    input: Entity<TextInput>,
+    raw: Vec<String>,
+    last: String,
+}
+
+impl ChipDemo {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let input = cx.new(|cx| text_input("Name, or type: gdt: prop: is:", window, cx));
+        cx.subscribe_in(&input, window, |this: &mut ChipDemo, input, event: &TextInputEvent, window, cx| {
+            if let TextInputEvent::PressEnter { .. } = event {
+                let value = input.read(cx).value().trim().to_string();
+                if value.contains(':') {
+                    this.raw.push(value);
+                    input.update(cx, |s, cx| s.replace_all("", window, cx));
+                    cx.notify();
+                }
+            }
+        })
+        .detach(); // detach: the subscription lives as long as the demo's input.
+        ChipDemo { input, raw: vec!["type:weapon".into(), "gdt:zm_castle".into()], last: "Nothing yet".into() }
+    }
+
+    fn chips(&self) -> Vec<Chip> {
+        self.raw.iter().map(|r| Chip::new(r.replace(':', ": "), format!("Remove {r}"))).collect()
+    }
+}
+
+fn filter_menu() -> MenuButton {
+    MenuButton::new(
+        "filters",
+        "Filters",
+        vec![
+            MenuEntry::item("Changed", |_, _| {}).checked(true),
+            MenuEntry::item("Off default", |_, _| {}),
+            MenuEntry::item("Problems", |_, _| {}),
+            MenuEntry::Separator,
+            MenuEntry::item("Clear all filters", |_, _| {}),
+        ],
+    )
+    .icon(Icon::Filter)
+    .size(ControlSize::Compact)
+}
+
+fn chip_search(window: &mut Window, cx: &mut App) -> AnyElement {
+    let state = window.use_keyed_state("story-chips", cx, ChipDemo::new);
+    let wrapped = window.use_keyed_state("story-chips-wrapped", cx, |window, cx| {
+        let input = cx.new(|cx| text_input("Name, or type: gdt: prop: is:", window, cx));
+        ChipDemo { input, raw: ["type:weapon", "gdt:zm_castle", "gdt:mp_common", "prop:damage>=40", "is:changed", "type:\"weapon camo\"", "prop:=reload"].map(String::from).to_vec(), last: String::new() }
+    });
+    let empty = window.use_keyed_state("story-chips-empty", cx, |window, cx| ChipDemo {
+        input: cx.new(|cx| text_input("Name, or type: gdt: prop: is:", window, cx)),
+        raw: Vec::new(),
+        last: String::new(),
+    });
+    let demo = state.read(cx);
+    let (input, chips, last) = (demo.input.clone(), demo.chips(), demo.last.clone());
+    let on_event = state.clone();
+    let wrapped_input = wrapped.read(cx).input.clone();
+    let wrapped_chips = wrapped.read(cx).chips();
+    let empty_input = empty.read(cx).input.clone();
+    vstack()
+        .gap(Space::S4)
+        .child(text(Text::Caption, "Type type:rifle and press Enter to make a chip. Backspace at the start removes the last chip.").fg(Fg::Muted))
+        .child(
+            ChipSearchField::new("search", "Search assets", &input, chips)
+                .placeholder("Name, or type: gdt: prop: is:")
+                .trailing(filter_menu())
+                .width(Width::Dialog560)
+                .on_event(move |event, _, cx| {
+                    on_event.update(cx, |s, cx| {
+                        s.last = format!("{event:?}");
+                        match event {
+                            ChipEvent::Remove(i) if i < s.raw.len() => {
+                                s.raw.remove(i);
+                            }
+                            ChipEvent::Clear => s.raw.clear(),
+                            _ => {}
+                        }
+                        cx.notify();
+                    });
+                }),
+        )
+        .child(text(Text::Caption, format!("Last event: {last}")).fg(Fg::Muted))
+        .child(text(Text::Caption, "Chips outgrow the row and wrap").fg(Fg::Subtle))
+        .child(
+            ChipSearchField::new("search-wrapped", "Search assets, many filters", &wrapped_input, wrapped_chips)
+                .placeholder("Name, or type: gdt: prop: is:")
+                .trailing(filter_menu())
+                .width(Width::Dialog480),
+        )
+        .child(text(Text::Caption, "Empty, with its placeholder").fg(Fg::Subtle))
+        .child(
+            ChipSearchField::new("search-empty", "Search assets, empty", &empty_input, Vec::new())
+                .placeholder("Name, or type: gdt: prop: is:")
+                .trailing(filter_menu())
+                .width(Width::Dialog480),
+        )
+        .into_any_element()
+}
+
+// --- Nested tree -------------------------------------------------------------------------------------------
+
+#[derive(Clone)]
+enum Entry {
+    Group { label: &'static str, tip: Option<&'static str>, depth: u8, count: usize },
+    Asset { title: &'static str, suffix: Option<&'static str>, kind: Kind, depth: u8, matched: Option<std::ops::Range<usize>>, cells: bool },
+}
+
+struct TreeDemo {
+    entries: Vec<Entry>,
+    closed: BTreeSet<usize>,
+    selected: Option<usize>,
+    visible: Vec<usize>,
+}
+
+impl TreeDemo {
+    fn new() -> Self {
+        let a = |title, suffix, kind, depth, matched, cells| Entry::Asset { title, suffix, kind, depth, matched, cells };
+        let entries = vec![
+            Entry::Group { label: "zm_castle", tip: Some("usermaps/zm_castle.gdt"), depth: 0, count: 5 },
+            Entry::Group { label: "weapon", tip: None, depth: 1, count: 3 },
+            a("ar_standard_t7", None, Kind::C, 2, Some(3..11), false),
+            a("ar_damage_t7_with_a_very_long_asset_name_that_cannot_fit_in_the_row_even_at_this_width_because_it_keeps_going", None, Kind::C, 2, Some(3..9), true),
+            a("smg_fastfire_t7", None, Kind::C, 2, None, true),
+            Entry::Group { label: "xmodel", tip: None, depth: 1, count: 2 },
+            a("p7_zm_der_banner_torn", None, Kind::B, 2, None, false),
+            a("p7_zm_der_banner", None, Kind::B, 2, Some(0..2), false),
+            Entry::Group { label: "mp_common", tip: Some("source_data/mp_common.gdt"), depth: 0, count: 3 },
+            a("lmg_standard", Some("mp_common"), Kind::C, 1, None, false),
+            a("camo_gold_diamond", Some("mp_common"), Kind::A, 1, Some(5..9), false),
+            a("t7_weapon_vmp_base", Some("mp_common"), Kind::D, 1, None, false),
+        ];
+        let mut demo = TreeDemo { entries, closed: BTreeSet::new(), selected: Some(3), visible: Vec::new() };
+        demo.refresh();
+        demo
+    }
+
+    fn depth(entry: &Entry) -> u8 {
+        match entry {
+            Entry::Group { depth, .. } | Entry::Asset { depth, .. } => *depth,
+        }
+    }
+
+    fn refresh(&mut self) {
+        self.visible.clear();
+        let mut hidden_below: Option<u8> = None;
+        for (i, entry) in self.entries.iter().enumerate() {
+            let depth = Self::depth(entry);
+            if let Some(limit) = hidden_below {
+                if depth > limit {
+                    continue;
+                }
+                hidden_below = None;
+            }
+            self.visible.push(i);
+            if matches!(entry, Entry::Group { .. }) && self.closed.contains(&i) {
+                hidden_below = Some(depth);
+            }
+        }
+    }
+}
+
+impl TreeSource for TreeDemo {
+    fn row_count(&self) -> usize {
+        self.visible.len()
+    }
+
+    fn row(&self, index: usize, _: &App) -> Option<TreeRow> {
+        let i = *self.visible.get(index)?;
+        Some(match self.entries.get(i)?.clone() {
+            Entry::Group { label, tip, depth, count } => {
+                let mut group = TreeGroup::new(label, self.closed.contains(&i)).depth(depth).count(count);
+                if let Some(tip) = tip {
+                    group = group.tooltip(tip);
+                }
+                TreeRow::Group(group)
+            }
+            Entry::Asset { title, suffix, kind, depth, matched, cells } => {
+                let mut node = TreeNode::new(title, title).kind(kind).depth(depth).selected(self.selected == Some(i));
+                if let Some(s) = suffix {
+                    node = node.suffix(s);
+                }
+                if let Some(m) = matched {
+                    node = node.matched(m);
+                }
+                if cells {
+                    node = node.cells(vec![
+                        Cell::Badge { text: "weapon".into(), intent: None },
+                        Cell::Status { text: "2 problems".into(), intent: Some(Intent::Danger) },
+                    ]);
+                }
+                TreeRow::Node(node)
+            }
+        })
+    }
+
+    fn context_menu(&self, _: usize, _: &App) -> Vec<MenuEntry> {
+        vec![MenuEntry::item("Open", |_, _| {}), MenuEntry::item("Copy name", |_, _| {})]
+    }
+}
+
+fn tree_nested(window: &mut Window, cx: &mut App) -> AnyElement {
+    let source = window.use_keyed_state("story-tree", cx, |_, _| TreeDemo::new());
+    let scroll = window.use_keyed_state("story-tree-scroll", cx, |_, _| UniformListScrollHandle::new()).read(cx).clone();
+    let on_event = source.clone();
+    let columns = Columns { first: "Name".into(), rest: vec![("Type".into(), 80.), ("Problems".into(), 110.)] };
+    panel(Surface::Card)
+        .id("tree-card")
+        .fill()
+        .child(TreeTable::new("tree", "Assets", &source, &scroll, columns).on_event(move |event, _, cx| {
+            on_event.update(cx, |s, cx| {
+                match event {
+                    TreeEvent::Select { index, .. } | TreeEvent::Activate { index } => s.selected = s.visible.get(index).copied(),
+                    TreeEvent::ToggleGroup { index } => {
+                        if let Some(&i) = s.visible.get(index)
+                            && !s.closed.remove(&i)
+                        {
+                            s.closed.insert(i);
+                        }
+                        s.refresh();
+                    }
+                    TreeEvent::Check { .. } => {}
+                }
+                cx.notify();
+            });
+        }))
+        .into_any_element()
+}
+
+#[allow(dead_code)]
+fn _label(s: &str) -> SharedString {
+    SharedString::from(s.to_string())
+}
