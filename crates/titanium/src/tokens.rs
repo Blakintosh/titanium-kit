@@ -179,6 +179,10 @@ pub enum Width {
     Aside,
     /// 300: a window's side pane at its default width (Apex's Explorer, Inspector). Resizable panes persist their own.
     Sidebar,
+    /// 72: a narrow value column of a list row (a count, a storage word).
+    Column72,
+    /// 96: a value column of a list row (a length, a zone count).
+    Column96,
 }
 
 impl Width {
@@ -195,6 +199,8 @@ impl Width {
             Width::IconSlot => 28.,
             Width::Aside => 320.,
             Width::Sidebar => 300.,
+            Width::Column72 => 72.,
+            Width::Column96 => 96.,
         }
     }
 }

@@ -44,7 +44,7 @@ literal. It sees `Space::S3`, `Fg::Muted` and `Intent::Danger`.
 | `ControlSize` | `Compact`=24, `Default`=28, `Large`=32 px height. The hit area is never below 24×24. |
 | `Text` | `Micro` 11/14, `Caption` 12/16, `Body` 13/18 (default), `BodyStrong` 13/18 600, `Subhead` 15/20 500, `Title` 20/26 600 (dialogs), `Display` 24/30 600 (empty states), `Mono` 13/20, `MonoSmall` 12/16 |
 | `Weight` | 400, 500, 600 only |
-| `Width` | `Dialog480`, `Dialog560`, `Picker380`, `Picker430`, `FieldShort`=160, `FieldMedium`=260, `Sidebar`=260–420 (persisted) |
+| `Width` | `Dialog480`, `Dialog560`, `Picker380`, `Picker430`, `FieldShort`=160, `FieldMedium`=260, `Column72`/`Column96` (a value column of a list row), `Sidebar`=260–420 (persisted) |
 | `Motion` | `Enter` 120 ms ease-out, `Exit` 80 ms ease-in, `None`. Windows "Animation effects" off forces `None`. |
 | `Delay` | `Spinner`=150 ms, `Debounce`=150 ms, `Tooltip`=500 ms (instant once one tooltip is open) |
 
@@ -259,10 +259,10 @@ row with a ✓ in its column. Apex adds the rest.
 | `DropZone` | Own | ✓ | ✓ | Export2Rust queue, pin an exe on the title bar |
 | `StatusBar` | Kit StatusBar | ✓ | ✓ | Left: outcome glyph plus the live status line. Right: last-result summary. A reserved 2 px progress line on top. |
 | `DataTable` | Kit DataTable | ✓ | ✓ | Sort, resize, fixed-left columns, virtual rows and columns. Cells draw a resting display and swap in an editor on focus (the Apex `CellDisplay` model). Launch-config dvar grid in Blackbird. |
-| `Tree` | Kit Tree | ✓ | ✓ | Blackbird project tree (as `DataTable` tree mode), Apex Explorer, Create local copy |
+| `Tree` | Kit Tree | ✓ | ✓ | Blackbird project tree (as `DataTable` tree mode), Apex Explorer, Create local copy. A `TreeNode` can be `italic` (a thing that isn't yours: Apex's stock assets) and carry a `tag` badge after its title ("overrides stock"). |
 | `PropertyGrid` / `PropertyRow` | Own on VirtualList | | ✓ | `PropertyRow`: state bar · label · editor · old value struck through · problem/disabled mark · ↶ undo · ↑ parent. Editors by `FieldKind`. Rows pooled per kind. |
 | `LineListEditor` / `RecordTable` / `KeyMatrix` | Own | | ✓ | Apex's structured editors. `LineListEditor`: lines or titled pairs, an Add field, ✕ on press, grows then scrolls |
-| `DocTabs` | Kit TabBar | | ✓ | Sliding run that always shows the selected tab, "‹ 2 · 3 ›" overflow, MRU Ctrl+Tab |
+| `DocTabs` | Kit TabBar | | ✓ | Sliding run that always shows the selected tab, "‹ 2 · 3 ›" overflow, MRU Ctrl+Tab. A `Tab` can be `stock` (a shipped, read-only asset: italic title, styled apart from a preview tab). |
 | `SplitLayout` | Kit Resizable | ✓ | ✓ | Hairline gutters, persisted, double-click resets. Blackbird uses one vertical split (top area / log). Apex uses sidebar, main and aside. |
 | `Viewport` | Own (patched GPUI) | | ✓ | Draws a shared D3D11 texture. Renders on demand. Orbit, pan and zoom inputs are forwarded. |
 | `Timeline` | Own canvas | | ✓ | Notetrack lanes, ruler, clustered ticks |

@@ -107,6 +107,8 @@ pub struct PropertyRow {
     strike: bool,
     problem: Option<SharedString>,
     disabled: Option<SharedString>,
+    /// The row is disabled because the whole asset is read-only: no ⊘ mark, the reason is the editor's tooltip.
+    read_only: bool,
     selected: bool,
     on_undo: Option<Handler>,
     on_use_parent: Option<Handler>,
@@ -130,6 +132,7 @@ impl PropertyRow {
             strike: true,
             problem: None,
             disabled: None,
+            read_only: false,
             selected: false,
             on_undo: None,
             on_use_parent: None,
@@ -185,6 +188,14 @@ impl PropertyRow {
     /// with the same reason.
     pub fn disabled(mut self, reason: impl Into<SharedString>) -> Self {
         self.disabled = Some(reason.into());
+        self
+    }
+
+    /// The whole asset is read-only (a shipped stock asset), and why: the row is disabled like `disabled`, but it draws
+    /// no ⊘ on every row; the reason is the tooltip of the value.
+    pub fn read_only(mut self, reason: impl Into<SharedString>) -> Self {
+        self.disabled = Some(reason.into());
+        self.read_only = true;
         self
     }
 
@@ -284,10 +295,16 @@ impl RenderOnce for PropertyRow {
             .flex()
             .items_center()
             .gap(Space::S2.px())
-            .children(self.editor.map(|(editor, _)| div().flex_1().min_w_0().child(editor)))
+            .children(self.editor.map(|(editor, _)| {
+                let slot = div().id("value").flex_1().min_w_0().child(editor);
+                match self.disabled.clone().filter(|_| self.read_only) {
+                    Some(reason) => slot.tooltip(super::tip(reason)).into_any_element(),
+                    None => slot.into_any_element(),
+                }
+            }))
             .children(was);
 
-        let mark_slot = mark(self.problem.clone(), self.disabled.clone(), cx);
+        let mark_slot = mark(self.problem.clone(), self.disabled.clone().filter(|_| !self.read_only), cx);
 
         let undo = self.on_undo.filter(|_| changed).map(|undo| {
             let was = self.was.clone().unwrap_or_default();

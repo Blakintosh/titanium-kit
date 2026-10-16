@@ -44,6 +44,8 @@ pub struct Tab {
     title: SharedString,
     kind: Option<Kind>,
     preview: bool,
+    /// A shipped asset (Apex's stock assets): its title is italic and the tab is never replaced by a preview.
+    stock: bool,
     changed: bool,
     problems: usize,
     menu: Vec<MenuEntry>,
@@ -51,7 +53,7 @@ pub struct Tab {
 
 impl Tab {
     pub fn new(title: impl Into<SharedString>) -> Self {
-        Tab { title: title.into(), kind: None, preview: false, changed: false, problems: 0, menu: Vec::new() }
+        Tab { title: title.into(), kind: None, preview: false, stock: false, changed: false, problems: 0, menu: Vec::new() }
     }
     /// The category dot before the title (an asset's kind).
     pub fn kind(mut self, kind: Kind) -> Self {
@@ -61,6 +63,11 @@ impl Tab {
     /// A preview tab: its title is italic, and the next preview replaces it.
     pub fn preview(mut self, preview: bool) -> Self {
         self.preview = preview;
+        self
+    }
+    /// A shipped, read-only asset: an italic title, styled apart from a preview tab.
+    pub fn stock(mut self, stock: bool) -> Self {
+        self.stock = stock;
         self
     }
     /// Edited this session: shows the amber dot.
@@ -230,7 +237,7 @@ fn tab_width(window: &Window, tab: &Tab, shown: &str) -> f32 {
     if tab.problems > 0 {
         w += GAP + GLYPH;
     }
-    (w + measure(window, shown, 13.0, FontWeight::NORMAL, tab.preview) + 1.0).min(MAX_TAB)
+    (w + measure(window, shown, 13.0, FontWeight::NORMAL, tab.preview || tab.stock) + 1.0).min(MAX_TAB)
 }
 
 impl RenderOnce for TabStrip {
@@ -459,7 +466,7 @@ fn draw_tab(d: DrawTab<'_>, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &m
 
     let title = {
         let mut t = div().min_w_0().truncate().child(SharedString::from(shown.to_string()));
-        if tab.preview {
+        if tab.preview || tab.stock {
             t = t.italic();
         }
         t

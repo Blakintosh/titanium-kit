@@ -71,6 +71,10 @@ pub struct TreeNode {
     /// The part of `title` (a byte range) that matched the search, drawn bold and underlined.
     pub match_range: Option<Range<usize>>,
     pub cells: Vec<Cell>,
+    /// The title in italics: a thing that is not yours (Apex's stock assets, which ship with the game).
+    pub italic: bool,
+    /// A small badge after the title: "overrides stock".
+    pub tag: Option<SharedString>,
 }
 
 impl TreeNode {
@@ -108,6 +112,16 @@ impl TreeNode {
     }
     pub fn cells(mut self, cells: Vec<Cell>) -> Self {
         self.cells = cells;
+        self
+    }
+    /// Draw the title in italics.
+    pub fn italic(mut self, italic: bool) -> Self {
+        self.italic = italic;
+        self
+    }
+    /// A neutral badge after the title.
+    pub fn tag(mut self, tag: impl Into<SharedString>) -> Self {
+        self.tag = Some(tag.into());
         self
     }
 }
@@ -403,14 +417,14 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
             with_menu(header_row(index, group, on_cursor, &p).on_click(emit(TreeEvent::ToggleGroup { index })), menu)
         }
         row @ (TreeRow::Item { .. } | TreeRow::Node(_)) => {
-            let TreeNode { key, title, subtitle, suffix, favourite, selected, kind, depth, match_range, cells } = match row {
+            let TreeNode { key, title, subtitle, suffix, favourite, selected, kind, depth, match_range, cells, italic, tag } = match row {
                 TreeRow::Item { key, title, subtitle, favourite, selected, cells } => {
                     TreeNode { key, title, subtitle, favourite, selected, cells, ..Default::default() }
                 }
                 TreeRow::Node(node) => node,
                 _ => return div().into_any_element(),
             };
-            let first = first_column(&title, match_range, favourite, kind, suffix, subtitle, &p);
+            let first = first_column(&title, match_range, favourite, kind, suffix, subtitle, italic, tag, &p);
             let mut el = div()
                 .id(SharedString::from(format!("p:{key}")))
                 .role(Role::TreeItem)
@@ -507,6 +521,8 @@ fn first_column(
     kind: Option<Kind>,
     suffix: Option<SharedString>,
     subtitle: Option<SharedString>,
+    italic: bool,
+    tag: Option<SharedString>,
     p: &Palette,
 ) -> gpui_kit::Div {
     div()
@@ -518,15 +534,19 @@ fn first_column(
         .overflow_hidden()
         .children(favourite.then(|| div().flex_none().text_color(p.caution.hsla()).child(Icon::Star.xsmall())))
         .children(kind.map(|k| div().flex_none().size(px(6.)).rounded_full().bg(p.kind(k).hsla())))
-        .child(title_element(title.clone(), match_range))
+        .child(title_element(title.clone(), match_range, italic))
+        .children(tag.map(|t| div().flex_none().child(Badge::new(t))))
         .children(suffix.map(|s| div().flex_none().max_w(px(140.)).truncate().text_size(px(12.)).text_color(p.subtle.hsla()).child(s)))
         .children(subtitle.map(|s| div().min_w_0().truncate().text_color(p.subtle.hsla()).child(s)))
 }
 
 /// An item's title in the data face. It gives way first (an ellipsis), so the cells to its right always stay on
 /// screen; the matched part, when there is one, is drawn bold and underlined.
-fn title_element(title: SharedString, match_range: Option<Range<usize>>) -> gpui_kit::Div {
-    let el = div().min_w_0().truncate().font_family(Text::Mono.family()).text_size(px(12.5));
+fn title_element(title: SharedString, match_range: Option<Range<usize>>, italic: bool) -> gpui_kit::Div {
+    let mut el = div().min_w_0().truncate().font_family(Text::Mono.family()).text_size(px(12.5));
+    if italic {
+        el = el.italic();
+    }
     let matched = match_range.filter(|r| r.start < r.end && title.get(r.clone()).is_some());
     match matched {
         Some(range) => el.font_weight(gpui_kit::FontWeight::NORMAL).child(StyledText::new(title).with_highlights([(
