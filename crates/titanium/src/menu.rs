@@ -107,12 +107,12 @@ pub(crate) fn fill_menu(
                     // Kit draws the action's binding; the handler below still runs on click instead of the action.
                     item = item.action(action.boxed_clone());
                 }
-                // A radio item's mark is a dot in the icon column; Kit's `checked` would draw a tick there.
+                // A radio item's mark is a dot in the icon column: Kit draws an icon in place of its tick.
                 if *radio && *checked {
                     item = item.icon(crate::icon::Icon::Dot.kit());
                 }
                 menu.item(
-                    item.checked(*checked && !*radio)
+                    item.checked(*checked)
                         .disabled(disabled.is_some())
                         .on_click(move |_: &ClickEvent, window, cx| handler(window, cx)),
                 )
