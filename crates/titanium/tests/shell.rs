@@ -262,3 +262,50 @@ fn the_caption_buttons_have_names(cx: &mut TestAppContext) {
     })
     .expect("window");
 }
+
+struct Lanes {
+    focus: gpui_kit::FocusHandle,
+    events: Rc<RefCell<Vec<titanium::notes::LanesPointer>>>,
+}
+
+impl Render for Lanes {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use titanium::notes::{LanePill, LanesScene, NoteLanes};
+        let pill = |key: &str, x: f32, selected: bool| LanePill { key: key.to_string().into(), x, y: 30., w: 60., h: 16., selected, ..Default::default() };
+        let scene = LanesScene { width: 600., height: 80., pills: vec![pill("start", 100., false), pill("end", 300., true)], ..Default::default() };
+        let events = self.events.clone();
+        div().w(px(600.)).child(
+            NoteLanes::new("lanes", "Notetracks timeline", "", scene, &self.focus)
+                .on_pointer(move |e, _, _| events.borrow_mut().push(e))
+                .menu(|_, _, _, _| Vec::new()),
+        )
+    }
+}
+
+/// 0.4.4's lanes only opened a note's menu for a right-click: the menu key's request had no point, so it found no
+/// marker. Shift+F10 now opens the selected note's menu, as a right press on its pill would (Apex's AP-NOTE-18).
+#[gpui_kit::test]
+fn ap_note_fix_the_menu_key_opens_the_selected_notes_menu(cx: &mut TestAppContext) {
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let (sink, handle) = (events.clone(), Rc::new(RefCell::new(None)));
+    let keep = handle.clone();
+    let window = open(cx, move |_, cx| {
+        let focus = cx.focus_handle();
+        *keep.borrow_mut() = Some(focus.clone());
+        cx.new(|_| Lanes { focus, events: sink })
+    });
+    let focus = handle.borrow().clone().expect("focus");
+    cx.update_window(window, |_, window, cx| {
+        focus.focus(window, cx);
+        window.render_frame(cx);
+        window.within("lanes").press("shift-f10", cx);
+    })
+    .expect("window");
+    cx.run_until_parked();
+    let events = events.borrow();
+    let context = events.iter().find_map(|e| match e {
+        titanium::notes::LanesPointer::Context { x, y } => Some((*x, *y)),
+        _ => None,
+    });
+    assert_eq!(context, Some((320., 38.)), "a right press 20 px into the selected pill, at its middle");
+}
