@@ -10,6 +10,8 @@ gpui-kit.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# RenderImage frames (preview_parts::bgra_image): the version GPUI itself uses.
+image = { version = "0.25", default-features = false }
 
 [dev-dependencies]
 # The headless window the shell tests drive (tests/shell.rs).

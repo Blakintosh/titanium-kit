@@ -6859,6 +6859,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "gpui-kit",
+ "image",
  "serde",
  "serde_json",
 ]

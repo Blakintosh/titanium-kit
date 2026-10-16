@@ -38,6 +38,7 @@ pub mod chips;
 pub mod stories_shell;
 pub mod tabs;
 pub mod props;
+pub mod preview_parts;
 pub mod holes;
 pub mod slider;
 pub mod splitter;
