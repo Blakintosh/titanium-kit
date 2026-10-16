@@ -620,3 +620,9 @@ fn keyboard<S: TreeSource>(
         window.refresh();
     }
 }
+
+/// Moves keyboard focus into the tree `id` (a search box's Down, AP-BRW). Its next arrow key starts from the top.
+pub fn focus_tree(id: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
+    let id: SharedString = id.into();
+    crate::focus::handle(&ElementId::from(id), true, window, cx).focus(window, cx);
+}

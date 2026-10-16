@@ -89,7 +89,7 @@ pub mod prelude {
     pub use crate::titlebar_parts::{DropOverlay, ToolButton, UpdateChip};
     pub use crate::theme::{Border, Fg, Intent, Surface, Theme, ThemeId};
     pub use crate::tokens::{ControlSize, Radius, Space, Text, Width};
-    pub use crate::tree::{Cell, Columns, INDENT, TreeEvent, TreeGroup, TreeNode, TreeRow, TreeSource, TreeTable};
+    pub use crate::tree::{Cell, Columns, INDENT, TreeEvent, TreeGroup, TreeNode, TreeRow, TreeSource, TreeTable, focus_tree};
     pub use crate::chips::{Chip, ChipEvent, ChipSearchField};
     pub use crate::tabs::{Tab, TabEvent, TabStrip, middle_trim};
     pub use crate::theme::Kind;
