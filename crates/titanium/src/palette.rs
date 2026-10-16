@@ -115,6 +115,7 @@ struct PaletteState {
     scroll: gpui_kit::UniformListScrollHandle,
     _sub: Subscription,
     _ready: Subscription,
+    _typed: Subscription,
 }
 
 impl PaletteState {
@@ -169,6 +170,17 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
                 cx.notify();
             }
         });
+        // A value a side panel wrote into the field (no typing event) is searched for all the same.
+        let source_for_value = source.clone();
+        let typed = cx.observe(&input, move |state: &mut PaletteState, input, cx| {
+            let query = input.read(cx).value().to_string();
+            if query != state.query {
+                state.items = source_for_value.update(cx, |s, cx| s.items(&query, cx));
+                state.selected = source_for_value.read(cx).initial(&query, &state.items);
+                state.query = query;
+                cx.notify();
+            }
+        });
         let ready = cx.observe(&source, |state: &mut PaletteState, source, cx| {
             let query = state.query.clone();
             if let Some(items) = source.update(cx, |s, cx| s.ready(&query, cx)) {
@@ -188,6 +200,7 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
             scroll: gpui_kit::UniformListScrollHandle::new(),
             _sub: sub,
             _ready: ready,
+            _typed: typed,
         }
     });
     source.update(cx, |s, cx| s.attach(input.clone(), cx));
