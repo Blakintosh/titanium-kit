@@ -1,0 +1,127 @@
+//! Another process's exe path, its top-level window, and stopping it: what a test harness needs to manage the app
+//! under test from outside (Chase's `check`, `hot` and `window`).
+
+use std::path::PathBuf;
+
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
+use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW,
+    TerminateProcess,
+};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, IsZoomed, SWP_NOACTIVATE, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowPos,
+};
+use windows::core::{BOOL, PWSTR};
+
+/// The full path of `pid`'s executable, or `None` when it can't be read (gone, or not ours to query).
+pub fn exe_path(pid: u32) -> Option<PathBuf> {
+    // SAFETY: a plain query; the handle is closed below whatever happens.
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let mut buffer = vec![0u16; 32_768];
+    let mut len = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
+    // SAFETY: `buffer` holds `len` UTF-16 units and outlives the call.
+    let ok = unsafe { QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &raw mut len) };
+    // SAFETY: `process` came from OpenProcess above and isn't used again.
+    unsafe { CloseHandle(process).ok() };
+    ok.ok()?;
+    Some(PathBuf::from(String::from_utf16_lossy(&buffer[..len as usize])))
+}
+
+/// Ends `pid` at once, as Task Manager's End task does. False when it couldn't (already gone, or not allowed).
+pub fn terminate(pid: u32) -> bool {
+    // SAFETY: the handle is used for one call and closed.
+    let Ok(process) = (unsafe { OpenProcess(PROCESS_TERMINATE, false, pid) }) else { return false };
+    // SAFETY: as above.
+    let ended = unsafe { TerminateProcess(process, 1) }.is_ok();
+    // SAFETY: `process` came from OpenProcess above and isn't used again.
+    unsafe { CloseHandle(process).ok() };
+    ended
+}
+
+/// A window's visible frame in logical (96 dpi) pixels, and whether it's maximized.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub maximized: bool,
+}
+
+/// The visible frame of `pid`'s first visible top-level window. DWM's extended frame bounds leave out the
+/// invisible resize border, so this is the window as the user sees it.
+pub fn window_rect(pid: u32) -> Option<WindowRect> {
+    let hwnd = main_window(pid)?;
+    let scale = dpi_scale(hwnd);
+    let frame = frame_bounds(hwnd)?;
+    let logical = |v: i32| (f64::from(v) / scale).round() as i32;
+    // SAFETY: `hwnd` is a live top-level window found just now.
+    let maximized = unsafe { IsZoomed(hwnd) }.as_bool();
+    Some(WindowRect {
+        x: logical(frame.left),
+        y: logical(frame.top),
+        width: logical(frame.right - frame.left),
+        height: logical(frame.bottom - frame.top),
+        maximized,
+    })
+}
+
+/// Moves `pid`'s main window so its visible frame's top-left is at (`x`, `y`) logical pixels, as dragging its
+/// title bar would. False when it has no window.
+pub fn move_window(pid: u32, x: i32, y: i32) -> bool {
+    let Some(hwnd) = main_window(pid) else { return false };
+    let scale = dpi_scale(hwnd);
+    let mut outer = RECT::default();
+    // SAFETY: `hwnd` is live and `outer` is a valid out-parameter.
+    if unsafe { GetWindowRect(hwnd, &raw mut outer) }.is_err() {
+        return false;
+    }
+    // SetWindowPos places the outer rect, which includes the invisible border; offset by it.
+    let frame = frame_bounds(hwnd).unwrap_or(outer);
+    let (dx, dy) = (frame.left - outer.left, frame.top - outer.top);
+    let physical = |v: i32| (f64::from(v) * scale).round() as i32;
+    // SAFETY: moving a window we found; size, z-order and activation are left alone.
+    unsafe { SetWindowPos(hwnd, None, physical(x) - dx, physical(y) - dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) }
+        .is_ok()
+}
+
+fn dpi_scale(hwnd: HWND) -> f64 {
+    // SAFETY: `hwnd` is a live window.
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    if dpi == 0 { 1.0 } else { f64::from(dpi) / 96.0 }
+}
+
+fn frame_bounds(hwnd: HWND) -> Option<RECT> {
+    let mut rect = RECT::default();
+    let size = u32::try_from(std::mem::size_of::<RECT>()).ok()?;
+    // SAFETY: `rect` is a RECT-sized out-parameter, as DWMWA_EXTENDED_FRAME_BOUNDS requires.
+    unsafe { DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, (&raw mut rect).cast(), size) }.ok()?;
+    Some(rect)
+}
+
+fn main_window(pid: u32) -> Option<HWND> {
+    struct Search {
+        pid: u32,
+        found: Option<HWND>,
+    }
+    unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: `lparam` is the `&mut Search` passed to EnumWindows below, alive for the whole enumeration.
+        let search = unsafe { &mut *(lparam.0 as *mut Search) };
+        let mut owner = 0u32;
+        // SAFETY: `hwnd` comes from EnumWindows; `owner` is a valid out-parameter.
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut owner)) };
+        // SAFETY: as above.
+        if owner == search.pid && unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            search.found = Some(hwnd);
+            return BOOL(0);
+        }
+        BOOL(1)
+    }
+    let mut search = Search { pid, found: None };
+    // SAFETY: `visit` only reads `search` through the pointer, during this call.
+    let _ = unsafe { EnumWindows(Some(visit), LPARAM((&raw mut search) as isize)) };
+    search.found
+}
