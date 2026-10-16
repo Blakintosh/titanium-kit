@@ -18,6 +18,7 @@ pub mod media;
 pub mod menu;
 pub mod message;
 pub mod palette;
+pub mod picklist;
 pub mod primitives;
 pub mod shell;
 pub mod stories_controls;
@@ -66,7 +67,7 @@ pub mod actions {
 /// Opening dialogs and the palette over a window.
 pub mod overlay {
     pub use crate::dialog::{close as close_dialog, confirm, is_open as is_dialog_open, message, open as open_dialog};
-    pub use crate::palette::open as open_palette;
+    pub use crate::palette::{open as open_palette, open_with as open_palette_with};
     pub use crate::tool_window::open_tool_window;
 }
 
@@ -84,12 +85,14 @@ pub mod prelude {
     pub use crate::logview::{LogSource, LogTone, LogView};
     pub use crate::menu::{MenuBar, MenuBarState, MenuButton, MenuEntry, SplitButton};
     pub use crate::palette::{PaletteItem, PaletteSource};
+    pub use crate::picklist::{PickItem, PickList, PickListEvent};
     pub use crate::primitives::{Align, Justify, KeyScope, Stack, cached_view, divider, hstack, key_scope, panel, spacer, text, vstack};
     pub use crate::shell::{Card, StatusBar, TitleBar, Toolbar, VerticalSplit, WindowPlacement, placement, window_options};
     pub use crate::titlebar_parts::{DropOverlay, ToolButton, UpdateChip};
     pub use crate::theme::{Border, Fg, Intent, Surface, Theme, ThemeId};
     pub use crate::tokens::{ControlSize, Radius, Space, Text, Width};
     pub use crate::tree::{Cell, Columns, INDENT, TreeEvent, TreeGroup, TreeNode, TreeRow, TreeSource, TreeTable, focus_tree};
+    pub use crate::tree::has_focus as tree_has_focus;
     pub use crate::chips::{Chip, ChipEvent, ChipSearchField};
     pub use crate::tabs::{Tab, TabEvent, TabStrip, middle_trim};
     pub use crate::theme::Kind;

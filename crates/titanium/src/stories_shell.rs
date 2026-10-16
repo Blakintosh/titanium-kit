@@ -386,7 +386,7 @@ fn tree_nested(window: &mut Window, cx: &mut App) -> AnyElement {
                         }
                         s.refresh();
                     }
-                    TreeEvent::Check { .. } => {}
+                    TreeEvent::Check { .. } | TreeEvent::Context { .. } => {}
                 }
                 cx.notify();
             });

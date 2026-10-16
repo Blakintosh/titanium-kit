@@ -99,6 +99,12 @@ impl PaletteState {
 
 /// Opens the palette over the window.
 pub fn open<S: PaletteSource>(source: Entity<S>, window: &mut Window, cx: &mut App) {
+    open_with(source, "", window, cx);
+}
+
+/// Opens the palette with `initial` already typed (a mode prefix such as ">"), the caret after it, and the list for it.
+pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
+    let initial: SharedString = initial.into();
     let placeholder = source.read(cx).placeholder();
     let label = source.read(cx).label();
     let input = cx.new(|cx| crate::field::text_input(placeholder, window, cx));
@@ -113,13 +119,21 @@ pub fn open<S: PaletteSource>(source: Entity<S>, window: &mut Window, cx: &mut A
                 cx.notify();
             }
         });
-        let items = source.update(cx, |s, cx| s.items("", cx));
-        let selected = source.read(cx).initial("", &items);
-        PaletteState { input: input.clone(), query: String::new(), items, selected, _sub: sub }
+        let items = source.update(cx, |s, cx| s.items(&initial, cx));
+        let selected = source.read(cx).initial(&initial, &items);
+        PaletteState { input: input.clone(), query: initial.to_string(), items, selected, _sub: sub }
     });
     // The dialog takes focus as it opens; hand it to the search field once it has.
     let focus_input = input.clone();
-    window.defer(cx, move |window, cx| focus_input.update(cx, |i, cx| i.focus(window, cx)));
+    let typed = initial.clone();
+    window.defer(cx, move |window, cx| {
+        focus_input.update(cx, |i, cx| {
+            if !typed.is_empty() {
+                i.set_value(typed, window, cx);
+            }
+            i.focus(window, cx);
+        })
+    });
     window.open_dialog(cx, move |dialog: KitDialog, _window, cx| {
         let p = Theme::get(cx).palette;
         let st = state.read(cx);

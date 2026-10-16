@@ -160,6 +160,8 @@ pub enum TreeEvent {
     ToggleGroup { index: usize },
     /// A checkbox row.
     Check { index: usize, checked: bool },
+    /// A right-click on an item, before its menu opens: the app can select the row first, as a Windows tree does.
+    Context { index: usize },
 }
 
 pub type TreeHandler = Rc<dyn Fn(TreeEvent, &mut Window, &mut App)>;
@@ -179,6 +181,7 @@ pub struct TreeTable<S: TreeSource> {
     scroll: UniformListScrollHandle,
     columns: Columns,
     on_event: Option<TreeHandler>,
+    key_context: &'static str,
 }
 
 impl<S: TreeSource> TreeTable<S> {
@@ -189,7 +192,21 @@ impl<S: TreeSource> TreeTable<S> {
         scroll: &UniformListScrollHandle,
         columns: Columns,
     ) -> Self {
-        TreeTable { id: id.into(), label: label.into(), source: source.clone(), scroll: scroll.clone(), columns, on_event: None }
+        TreeTable {
+            id: id.into(),
+            label: label.into(),
+            source: source.clone(),
+            scroll: scroll.clone(),
+            columns,
+            on_event: None,
+            key_context: "TreeTable",
+        }
+    }
+
+    /// The key context the tree sets, so an app can bind keys that work only while the tree has focus.
+    pub fn key_context(mut self, context: &'static str) -> Self {
+        self.key_context = context;
+        self
     }
 
     pub fn on_event(mut self, handler: impl Fn(TreeEvent, &mut Window, &mut App) + 'static) -> Self {
@@ -239,6 +256,7 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
             .role(Role::Tree)
             .aria_label(self.label)
             .test_support()
+            .key_context(self.key_context)
             // One tab stop for the whole tree; the arrows, Home, End and the page keys move within it.
             .track_focus(&focus)
             .focus_ring(cx)
@@ -278,7 +296,12 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
                         range
                             .filter_map(|i| {
                                 let row = source.row(i, cx)?;
-                                let menu = matches!(row, TreeRow::Item { .. } | TreeRow::Node(_)).then(|| source.context_menu(i, cx)).unwrap_or_default();
+                                let menu = matches!(
+                                    row,
+                                    TreeRow::Item { .. } | TreeRow::Node(_) | TreeRow::Group(_) | TreeRow::Header { .. }
+                                )
+                                .then(|| source.context_menu(i, cx))
+                                .unwrap_or_default();
                                 Some((i, row, menu))
                             })
                             .collect()
@@ -306,7 +329,12 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
 }
 
 /// A group's heading row ("Maps 3"), which folds the group.
-fn header_row(index: usize, group: TreeGroup, on_cursor: bool, p: &Palette) -> impl StatefulInteractiveElement + IntoElement + use<> {
+fn header_row(
+    index: usize,
+    group: TreeGroup,
+    on_cursor: bool,
+    p: &Palette,
+) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + use<> {
     let TreeGroup { label, count, collapsed, depth, tooltip } = group;
     let mut el = div()
         .id(("header", index))
@@ -364,10 +392,14 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
         }
     };
     match row {
-        TreeRow::Header { label, count, collapsed } => header_row(index, TreeGroup::new(label, collapsed).count(count), on_cursor, &p)
-            .on_click(emit(TreeEvent::ToggleGroup { index }))
-            .into_any_element(),
-        TreeRow::Group(group) => header_row(index, group, on_cursor, &p).on_click(emit(TreeEvent::ToggleGroup { index })).into_any_element(),
+        TreeRow::Header { label, count, collapsed } => with_menu(
+            header_row(index, TreeGroup::new(label, collapsed).count(count), on_cursor, &p)
+                .on_click(emit(TreeEvent::ToggleGroup { index })),
+            menu,
+        ),
+        TreeRow::Group(group) => {
+            with_menu(header_row(index, group, on_cursor, &p).on_click(emit(TreeEvent::ToggleGroup { index })), menu)
+        }
         row @ (TreeRow::Item { .. } | TreeRow::Node(_)) => {
             let TreeNode { key, title, subtitle, suffix, favourite, selected, kind, depth, match_range, cells } = match row {
                 TreeRow::Item { key, title, subtitle, favourite, selected, cells } => {
@@ -409,7 +441,17 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
             let toggle = emit(TreeEvent::Select { index, toggle: true, range: false });
             let range = emit(TreeEvent::Select { index, toggle: false, range: true });
             let activate = emit(TreeEvent::Activate { index });
-            let el = el.on_click(move |event, window, cx| {
+            let context = {
+                let handler = ctx.handler.clone();
+                let cursor = ctx.cursor.clone();
+                move |_: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+                    cursor.update(cx, |c, _| *c = Some(index));
+                    if let Some(h) = &handler {
+                        h(TreeEvent::Context { index }, window, cx);
+                    }
+                }
+            };
+            let el = el.on_mouse_down(MouseButton::Right, context).on_click(move |event, window, cx| {
                 let modifiers: Modifiers = event.modifiers();
                 if event.click_count() >= 2 {
                     activate(event, window, cx);
@@ -421,12 +463,7 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
                     handler_for_click(event, window, cx);
                 }
             });
-            if menu.is_empty() {
-                el.into_any_element()
-            } else {
-                let menu = Rc::new(menu);
-                el.context_menu(move |m: PopupMenu, window, cx| crate::menu::fill_menu(m, &menu, window, cx)).into_any_element()
-            }
+            with_menu(el, menu)
         }
         TreeRow::Check { key, label, checked } => div()
             .id(SharedString::from(format!("z:{key}")))
@@ -444,6 +481,19 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
                     }),
             )
             .into_any_element(),
+    }
+}
+
+/// `el`, with `menu` as its right-click menu when there is one.
+fn with_menu(
+    el: impl InteractiveElement + ParentElement + Styled + IntoElement + 'static,
+    menu: Vec<MenuEntry>,
+) -> AnyElement {
+    if menu.is_empty() {
+        el.into_any_element()
+    } else {
+        let menu = Rc::new(menu);
+        el.context_menu(move |m: PopupMenu, window, cx| crate::menu::fill_menu(m, &menu, window, cx)).into_any_element()
     }
 }
 
@@ -619,6 +669,12 @@ fn keyboard<S: TreeSource>(
         }
         window.refresh();
     }
+}
+
+/// Whether keyboard focus is in the tree `id`: an app routes keys that act on the tree's selection by it.
+pub fn has_focus(id: impl Into<SharedString>, window: &mut Window, cx: &mut App) -> bool {
+    let id: SharedString = id.into();
+    crate::focus::handle(&ElementId::from(id), true, window, cx).contains_focused(window, cx)
 }
 
 /// Moves keyboard focus into the tree `id` (a search box's Down, AP-BRW). Its next arrow key starts from the top.
