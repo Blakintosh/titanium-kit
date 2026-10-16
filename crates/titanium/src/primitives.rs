@@ -218,10 +218,11 @@ pub struct Label {
     truncate: bool,
     tooltip: Option<SharedString>,
     intent: Option<crate::theme::Intent>,
+    strike: bool,
 }
 
 pub fn text(style: Text, content: impl Into<SharedString>) -> Label {
-    Label { style, fg: Fg::Default, content: content.into(), truncate: false, tooltip: None, intent: None }
+    Label { style, fg: Fg::Default, content: content.into(), truncate: false, tooltip: None, intent: None, strike: false }
 }
 
 impl Label {
@@ -238,6 +239,11 @@ impl Label {
     /// One line, ending in an ellipsis when it doesn't fit.
     pub fn truncate(mut self) -> Self {
         self.truncate = true;
+        self
+    }
+    /// A line through the text: the value a choice had before it was replaced.
+    pub fn strike(mut self) -> Self {
+        self.strike = true;
         self
     }
     /// A tooltip: the whole text of a truncated label, or what a terse one means ("bulletweapon in zm_weapons.gdt").
@@ -262,6 +268,9 @@ impl RenderOnce for Label {
             });
         if self.truncate {
             d = d.truncate();
+        }
+        if self.strike {
+            d = d.line_through();
         }
         match self.tooltip {
             Some(tip) => d

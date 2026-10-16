@@ -220,6 +220,8 @@ const ROW_HEIGHT: f32 = 30.0;
 impl<S: TreeSource> RenderOnce for TreeTable<S> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focus = crate::focus::handle(&ElementId::from(self.id.clone()), true, window, cx);
+        // Kept where an event handler (outside paint) can ask whether the tree has the keyboard: see `has_focus`.
+        cx.default_global::<TreeFocus>().0.insert(self.id.clone(), focus.clone());
         // Where the selected row was last drawn, for Shift+F10 and the Menu key.
         let anchor: Entity<Option<Bounds<Pixels>>> =
             window.use_keyed_state(ElementId::from(SharedString::from(format!("{}-anchor", self.id))), cx, |_, _| None);
@@ -671,10 +673,17 @@ fn keyboard<S: TreeSource>(
     }
 }
 
-/// Whether keyboard focus is in the tree `id`: an app routes keys that act on the tree's selection by it.
-pub fn has_focus(id: impl Into<SharedString>, window: &mut Window, cx: &mut App) -> bool {
+/// Each drawn tree's focus handle by id, so `has_focus` works from an action handler, where keyed state can't be read.
+#[derive(Default)]
+struct TreeFocus(std::collections::HashMap<SharedString, gpui_kit::FocusHandle>);
+
+impl gpui_kit::Global for TreeFocus {}
+
+/// Whether keyboard focus is in the tree `id` (once it has been drawn): an app routes keys that act on the tree's
+/// selection by it.
+pub fn has_focus(id: impl Into<SharedString>, window: &Window, cx: &App) -> bool {
     let id: SharedString = id.into();
-    crate::focus::handle(&ElementId::from(id), true, window, cx).contains_focused(window, cx)
+    cx.try_global::<TreeFocus>().and_then(|g| g.0.get(&id)).is_some_and(|h| h.contains_focused(window, cx))
 }
 
 /// Moves keyboard focus into the tree `id` (a search box's Down, AP-BRW). Its next arrow key starts from the top.
