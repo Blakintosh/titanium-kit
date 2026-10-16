@@ -63,6 +63,10 @@ pub trait PaletteSource: 'static {
         let _ = query;
         if items.is_empty() { "No commands or projects match".into() } else { "Enter or click to run · ↑/↓ to move · Esc to close".into() }
     }
+    /// The palette closed, by Esc or after a pick: the app gives the keyboard back to where it was.
+    fn closed(&mut self, window: &mut Window, cx: &mut App) {
+        let _ = (window, cx);
+    }
     /// The row highlighted after the list is rebuilt.
     fn initial(&self, query: &str, items: &[PaletteItem]) -> Option<usize> {
         let _ = query;
@@ -189,9 +193,14 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
         // Enter is the dialog's own confirm key, so the selected item runs from on_ok.
         let ok_state = state.clone();
         let ok_source = source.clone();
+        let close_source = source.clone();
         dialog
             .w(px(600.))
             .close_button(false)
+            .on_close(move |_, window, cx| {
+                let source = close_source.clone();
+                window.defer(cx, move |window, cx| source.update(cx, |s, cx| s.closed(window, cx)));
+            })
             .on_ok(move |_, window, cx| {
                 let Some(index) = ok_state.read(cx).selected else { return false };
                 if !ok_state.read(cx).items.get(index).is_some_and(PaletteItem::selectable) {
