@@ -220,13 +220,13 @@ row with a ✓ in its column. Apex adds the rest.
 | `TextField` | Kit Input | ✓ | ✓ | `.select_all_on_focus()` for rename-style fields; prefix and suffix slots |
 | `TextArea` | Kit Textarea | ✓ | ✓ | Notes, Workshop description and changelog (with a byte-limit counter) |
 | `SearchField` | Kit Input | ✓ | ✓ | Built-in 150 ms debounce, clear button, result-count slot ("3 of 120 lines"), Esc clears. Ctrl+F only ever focuses it. |
-| `NumberField` | Own (on Kit Input) | | ✓ | Apex `ScrubNumberBox`: drag to scrub (Shift ×10, Alt ×0.1), ↑↓ to step, a drag counts as one undo step |
-| `Select` | Kit Select | ✓ | ✓ | Writes only on a user pick (the Apex `ChoiceBox` rule) |
+| `ScrubNumber` | Own (on Kit Input) | | ✓ | Apex `ScrubNumberBox`: drag to scrub (Shift ×10, Alt ×0.1), click or a digit to type, Ctrl+↑↓ to step. Emits steps and commits; the app does the decimal arithmetic. A drag counts as one undo step |
+| `Select` / `ChoiceField` | Kit Select / Own | ✓ | ✓ | Writes only on a user pick (the Apex `ChoiceBox` rule). `ChoiceField` is the asset editor's: ↑↓ pick while closed, type-ahead, the wheel never writes |
 | `Combobox` | Kit Combobox | ✓ | ✓ | Free text plus suggestions. The list never takes focus. Alt+↓/F4 opens it. |
-| `RefField` | Own | | ✓ | Asset reference: fuzzy matches ranked like Quick Open, Tab-accept rules, Esc twice to revert, F12 to go to the asset |
+| `RefField` | Own | | ✓ | Asset reference: suggestions from the app's `RefSource` (sync or async, newest wins, "Loading…" after 150 ms), Tab-accept rules, Esc twice to revert, F12 or Ctrl+click to go to the asset |
 | `PathField` | Own | ✓ | ✓ | Text plus Browse…, validated against a predicate with the reason inline |
 | `Checkbox` / `Switch` / `Radio` | Kit | ✓ | ✓ | `Switch` is for settings that apply immediately; `Checkbox` is for choices inside forms |
-| `ColorField` + `ColorPanel` | Kit ColorPicker, extended | | ✓ | Old/new swatch, HSV plane, hue/alpha strips, RGBA scrub fields, hex. A drag counts as one undo step. |
+| `ColorSwatch` (+ picker) | Own | | ✓ | Swatch over a checkerboard; the 232 px picker has the HSV square, hue/alpha strips, was/now, RGBA `ScrubNumber`s, hex. A drag counts as one undo step. |
 | `TagInput` | Own | ✓ | | Workshop tags from a fixed set |
 | `Tooltip` | Kit Tooltip | ✓ | ✓ | Text only, never interactive |
 | `Badge` | Own | ✓ | ✓ | `MAP`/`MOD`, `Active`. Neutral or one `Intent`. |
@@ -260,8 +260,8 @@ row with a ✓ in its column. Apex adds the rest.
 | `StatusBar` | Kit StatusBar | ✓ | ✓ | Left: outcome glyph plus the live status line. Right: last-result summary. A reserved 2 px progress line on top. |
 | `DataTable` | Kit DataTable | ✓ | ✓ | Sort, resize, fixed-left columns, virtual rows and columns. Cells draw a resting display and swap in an editor on focus (the Apex `CellDisplay` model). Launch-config dvar grid in Blackbird. |
 | `Tree` | Kit Tree | ✓ | ✓ | Blackbird project tree (as `DataTable` tree mode), Apex Explorer, Create local copy |
-| `PropertyGrid` | Own on VirtualList | | ✓ | Rows: state bar · label · editor · problem/disabled glyph · revert. Editors by `FieldKind`. Rows pooled per kind. |
-| `LineList` / `RecordTable` / `KeyMatrix` | Own | | ✓ | Apex's structured editors |
+| `PropertyGrid` / `PropertyRow` | Own on VirtualList | | ✓ | `PropertyRow`: state bar · label · editor · old value struck through · problem/disabled mark · ↶ undo · ↑ parent. Editors by `FieldKind`. Rows pooled per kind. |
+| `LineListEditor` / `RecordTable` / `KeyMatrix` | Own | | ✓ | Apex's structured editors. `LineListEditor`: lines or titled pairs, an Add field, ✕ on press, grows then scrolls |
 | `DocTabs` | Kit TabBar | | ✓ | Sliding run that always shows the selected tab, "‹ 2 · 3 ›" overflow, MRU Ctrl+Tab |
 | `SplitLayout` | Kit Resizable | ✓ | ✓ | Hairline gutters, persisted, double-click resets. Blackbird uses one vertical split (top area / log). Apex uses sidebar, main and aside. |
 | `Viewport` | Own (patched GPUI) | | ✓ | Draws a shared D3D11 texture. Renders on demand. Orbit, pan and zoom inputs are forwarded. |

@@ -1,0 +1,602 @@
+//! `RefField`: a reference to another asset, typed with suggestions from the app's index.
+
+use std::rc::Rc;
+use std::time::Duration;
+
+use gpui_kit::base::ElementExt as _;
+use gpui_kit::component::input::{Enter, Escape, IndentInline, Input, MoveDown, MovePageDown, MovePageUp, MoveUp};
+use gpui_kit::{
+    App, AppContext as _, Bounds, Context, EventEmitter, FocusHandle, Focusable, FontWeight, HighlightStyle,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Task, TestSupportExt as _,
+    UnderlineStyle, Window, div, px,
+};
+
+use super::popup::{self, LINE, LINES, ListScroll};
+use crate::field::{TextInput, TextInputEvent};
+use crate::icon::Icon;
+use crate::theme::{Kind, Theme};
+use crate::tokens::Text;
+
+/// One suggestion: the asset's name, and a second column (the GDT it lives in).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefSuggestion {
+    pub name: SharedString,
+    pub detail: SharedString,
+}
+
+impl RefSuggestion {
+    pub fn new(name: impl Into<SharedString>, detail: impl Into<SharedString>) -> Self {
+        RefSuggestion { name: name.into(), detail: detail.into() }
+    }
+}
+
+/// What the field asks its source for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RefQuery {
+    /// Assets matching what was typed, best first (at most 50).
+    Typed(SharedString),
+    /// Every asset of the type, in name order (Alt+↓, F4, ▾).
+    All,
+}
+
+/// The app's index, asked for suggestions. Answer at once with `Task::ready(…)`, or later from a background task: a
+/// newer question cancels an older one, and "Loading…" shows if the answer takes more than 150 ms. An empty answer
+/// closes the list.
+pub type RefSource = Rc<dyn Fn(RefQuery, &mut Window, &mut App) -> Task<Vec<RefSuggestion>>>;
+
+/// What a [`RefField`] asks the app to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RefEvent {
+    /// The user committed a name: Enter, Tab or a click on a suggestion, or leaving the field after typing.
+    Commit(SharedString),
+    /// Go to the named asset: F12, the → button, or Ctrl+click on the name.
+    Follow(SharedString),
+}
+
+struct Suggestions {
+    items: Vec<RefSuggestion>,
+    highlight: Option<usize>,
+    scroll: ListScroll,
+    /// What was typed when the list was asked for, for marking the match.
+    query: SharedString,
+    all: bool,
+}
+
+/// A reference to another asset: a text field with the kind's dot, ▾ to list every asset of the type and → to open
+/// the one named. Typing lists matches from the app's [`RefSource`].
+///
+/// Keys: typing opens matches; Alt+↓ or F4 lists every asset (centred on the current name); with the list open ↓/↑
+/// move the highlight (↑ above the first clears it), Page Up/Down move 9 lines, Enter accepts the highlight or
+/// commits what was typed, Tab accepts the highlight (or the exact name typed) and otherwise moves on, Esc closes the
+/// list and a second Esc puts back the committed name. F12 or Ctrl+click follows the reference. The list closes on a
+/// click outside, when the window loses focus, when the field moves, or when the field loses the keyboard.
+///
+/// # Use when
+/// A property that names another asset (a model, a material, a weapon).
+/// # Don't use when
+/// The value is one of a fixed set: use `ChoiceField`. A file on disk: use `PathField`.
+/// # Example
+/// ```ignore
+/// let source: RefSource = Rc::new(|query, _, cx| Task::ready(index.read(cx).suggest("xmodel", &query)));
+/// let model = cx.new(|cx| RefField::new("World model", Kind::A, "xmodel", "p7_banner", source, window, cx));
+/// ```
+pub struct RefField {
+    label: SharedString,
+    kind: Kind,
+    type_name: SharedString,
+    value: SharedString,
+    input: gpui_kit::Entity<TextInput>,
+    source: RefSource,
+    can_follow: bool,
+    disabled: Option<SharedString>,
+    list: Option<Suggestions>,
+    /// Bumped by every question, so only the newest answer lands.
+    asked: u64,
+    waiting: bool,
+    loading: bool,
+    fetch: Option<Task<()>>,
+    loading_timer: Option<Task<()>>,
+    bounds: Bounds<Pixels>,
+    opened_at: Option<gpui_kit::Point<Pixels>>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<RefEvent> for RefField {}
+
+impl Focusable for RefField {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.input.read(cx).focus_handle(cx)
+    }
+}
+
+impl RefField {
+    /// `label` is the accessible name; `type_name` is the asset type as users know it ("xmodel"), used in the
+    /// buttons' tooltips.
+    pub fn new(
+        label: impl Into<SharedString>,
+        kind: Kind,
+        type_name: impl Into<SharedString>,
+        value: impl Into<SharedString>,
+        source: RefSource,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let value = value.into();
+        let input = cx.new(|cx| {
+            let mut input = TextInput::new(window, cx);
+            input.set_value(value.clone(), window, cx);
+            input
+        });
+        let subscriptions = vec![
+            cx.subscribe_in(&input, window, |this: &mut Self, _, event: &TextInputEvent, window, cx| match event {
+                TextInputEvent::Change => {
+                    let text = this.input.read(cx).value();
+                    if text.is_empty() {
+                        this.close(cx);
+                    } else {
+                        this.ask(RefQuery::Typed(text), window, cx);
+                    }
+                }
+                TextInputEvent::Blur => {
+                    this.close(cx);
+                    this.commit_typed(cx);
+                }
+                _ => {}
+            }),
+            cx.observe_window_activation(window, |this: &mut Self, window, cx| {
+                if !window.is_window_active() {
+                    this.close(cx);
+                }
+            }),
+        ];
+        RefField {
+            label: label.into(),
+            kind,
+            type_name: type_name.into(),
+            value,
+            input,
+            source,
+            can_follow: false,
+            disabled: None,
+            list: None,
+            asked: 0,
+            waiting: false,
+            loading: false,
+            fetch: None,
+            loading_timer: None,
+            bounds: Bounds::default(),
+            opened_at: None,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// The committed name. Typing in progress is dropped.
+    pub fn set_value(&mut self, value: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
+        let value = value.into();
+        if value == self.value && self.input.read(cx).value() == value {
+            return;
+        }
+        self.value = value.clone();
+        self.input.update(cx, |input, cx| input.set_value(value, window, cx));
+        self.close(cx);
+    }
+
+    pub fn value(&self) -> &SharedString {
+        &self.value
+    }
+
+    /// Whether the name resolves to an asset that can be opened (→ shows, F12 and Ctrl+click work).
+    pub fn set_can_follow(&mut self, can_follow: bool, cx: &mut Context<Self>) {
+        self.can_follow = can_follow;
+        cx.notify();
+    }
+
+    pub fn set_disabled(&mut self, reason: Option<SharedString>, cx: &mut Context<Self>) {
+        self.disabled = reason;
+        self.close(cx);
+    }
+
+    /// Ctrl+Z with typing pending throws the typing away. Returns whether there was any.
+    pub fn discard_typing(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.input.read(cx).value() == self.value {
+            return false;
+        }
+        let value = self.value.clone();
+        self.input.update(cx, |input, cx| input.set_value(value, window, cx));
+        self.close(cx);
+        true
+    }
+
+    fn ask(&mut self, query: RefQuery, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled.is_some() {
+            return;
+        }
+        self.asked += 1;
+        let asked = self.asked;
+        self.waiting = true;
+        let answer = (self.source)(query.clone(), window, cx);
+        self.fetch = Some(cx.spawn_in(window, async move |this, cx| {
+            let items = answer.await;
+            this.update(cx, |this, cx| {
+                if this.asked == asked {
+                    this.show(query, items, cx);
+                }
+            })
+            .ok();
+        }));
+        self.loading_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(150)).await;
+            this.update(cx, |this, cx| {
+                if this.asked == asked && this.waiting {
+                    this.loading = true;
+                    this.opened_at = Some(this.bounds.origin);
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
+
+    fn show(&mut self, query: RefQuery, items: Vec<RefSuggestion>, cx: &mut Context<Self>) {
+        self.waiting = false;
+        self.loading = false;
+        self.loading_timer = None;
+        if items.is_empty() {
+            self.close(cx);
+            return;
+        }
+        let (all, typed) = match &query {
+            RefQuery::All => (true, self.value.clone()),
+            RefQuery::Typed(text) => (false, text.clone()),
+        };
+        let key = typed.to_lowercase();
+        // Only an exact name is highlighted for you: Enter must never trade what was typed for a guess.
+        let highlight = items.iter().position(|i| i.name.to_lowercase() == key);
+        let mut scroll = ListScroll::default();
+        if all {
+            // The whole list opens on the current name, or where it would sort.
+            let at = highlight.unwrap_or_else(|| items.iter().position(|i| i.name.to_lowercase() > key).unwrap_or(items.len()));
+            scroll.centre(at, items.len());
+        } else if let Some(h) = highlight {
+            scroll.reveal(h, items.len());
+        }
+        self.list = Some(Suggestions { items, highlight, scroll, query: if all { SharedString::default() } else { typed }, all });
+        self.opened_at = Some(self.bounds.origin);
+        cx.notify();
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        self.asked += 1;
+        self.waiting = false;
+        self.fetch = None;
+        self.loading_timer = None;
+        if self.list.take().is_some() || self.loading {
+            self.loading = false;
+            cx.notify();
+        }
+        self.opened_at = None;
+    }
+
+    fn is_open(&self) -> bool {
+        self.list.is_some() || self.loading
+    }
+
+    fn toggle_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.list.as_ref().is_some_and(|l| l.all) {
+            self.close(cx);
+        } else {
+            self.ask(RefQuery::All, window, cx);
+        }
+    }
+
+    fn commit_typed(&mut self, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).value();
+        if text != self.value {
+            self.value = text.clone();
+            cx.emit(RefEvent::Commit(text));
+        }
+    }
+
+    fn accept(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self.list.as_ref().and_then(|l| l.items.get(index)).map(|i| i.name.clone()) else { return };
+        self.close(cx);
+        self.input.update(cx, |input, cx| {
+            input.set_value(name.clone(), window, cx);
+            input.select_all(window, cx);
+        });
+        if name != self.value {
+            self.value = name.clone();
+            cx.emit(RefEvent::Commit(name));
+        }
+    }
+
+    fn follow(&mut self, cx: &mut Context<Self>) {
+        if self.can_follow && !self.value.is_empty() {
+            cx.emit(RefEvent::Follow(self.value.clone()));
+        }
+    }
+
+    fn move_highlight(&mut self, by: isize, cx: &mut Context<Self>) {
+        let Some(list) = self.list.as_mut() else { return };
+        let len = list.items.len();
+        list.highlight = match list.highlight {
+            // ↑ above the first line clears the highlight: Enter then commits what was typed.
+            Some(0) if by < 0 => None,
+            Some(i) => Some(i.saturating_add_signed(by).min(len - 1)),
+            None if by > 0 => Some((by as usize - 1).min(len - 1)),
+            None => None,
+        };
+        if let Some(h) = list.highlight {
+            list.scroll.reveal(h, len);
+        }
+        cx.notify();
+    }
+
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let k = &event.keystroke;
+        let m = &k.modifiers;
+        match (k.key.as_str(), m.alt, m.control || m.shift || m.platform) {
+            ("down", true, false) | ("f4", false, false) => self.toggle_all(window, cx),
+            ("up", true, false) => self.close(cx),
+            ("f12", false, false) => self.follow(cx),
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
+    fn render_list(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let p = Theme::get(cx).palette;
+        let (_, _, _, mono) = Text::Mono.metrics();
+        let width = self.bounds.size.width.clamp(px(360.), px(560.));
+        let mut card = popup::card(cx)
+            .id("suggestions")
+            .role(Role::ListBox)
+            .aria_label("Suggestions")
+            .test_support()
+            .w(width)
+            .text_size(px(12.5))
+            .text_color(p.fg.hsla())
+            .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                // The field's own buttons toggle the list themselves.
+                if !this.bounds.contains(&event.position) {
+                    this.close(cx);
+                }
+            }));
+        let Some(list) = self.list.as_ref() else {
+            return card
+                .child(div().h(px(LINE)).px(px(12.)).flex().items_center().text_color(p.subtle.hsla()).child("Loading…"))
+                .into_any_element();
+        };
+        let len = list.items.len();
+        let (range, offset) = list.scroll.visible(len);
+        let query = list.query.to_lowercase();
+        let rows = range
+            .map(|i| {
+                let item = &list.items[i];
+                let highlighted = list.highlight == Some(i);
+                let name = StyledText::new(item.name.clone()).with_highlights(match_range(&item.name, &query).map(|r| {
+                    (
+                        r,
+                        HighlightStyle {
+                            font_weight: Some(FontWeight::BOLD),
+                            underline: Some(UnderlineStyle { thickness: px(1.), ..Default::default() }),
+                            ..Default::default()
+                        },
+                    )
+                }));
+                let mut row = div()
+                    .id(("suggestion", i))
+                    .role(Role::ListBoxOption)
+                    .aria_label(item.name.clone())
+                    .aria_selected(highlighted)
+                    .test_support()
+                    .h(px(LINE))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .px(px(8.))
+                    .mx(px(4.))
+                    .rounded(crate::tokens::Radius::Sm.px())
+                    .cursor_pointer()
+                    .child(div().flex_1().min_w_0().truncate().font_family(mono.family()).child(name))
+                    .child(
+                        div()
+                            .flex_none()
+                            .max_w(px(150.))
+                            .truncate()
+                            .text_color(p.subtle.hsla())
+                            .text_size(px(11.5))
+                            .child(item.detail.clone()),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            this.accept(i, window, cx);
+                        }),
+                    );
+                row = if highlighted { row.bg(p.accent.with_alpha(0.18).hsla()) } else { row.hover(move |s| s.bg(p.hover.hsla())) };
+                row.into_any_element()
+            })
+            .collect();
+        card = card.on_scroll_wheel(cx.listener(move |this, event, _, cx| {
+            if let Some(list) = this.list.as_mut() {
+                list.scroll.wheel(popup::wheel_lines(event), len);
+            }
+            cx.stop_propagation();
+            cx.notify();
+        }));
+        card.child(popup::window(rows, offset, len)).into_any_element()
+    }
+}
+
+/// Where `query` (already lower-case) sits in `name`, ignoring case.
+fn match_range(name: &str, query: &str) -> Option<std::ops::Range<usize>> {
+    if query.is_empty() {
+        return None;
+    }
+    let lower = name.to_lowercase();
+    // Lower-casing can change byte lengths outside ASCII; then there is no safe range to mark.
+    if lower.len() != name.len() {
+        return None;
+    }
+    let start = lower.find(query)?;
+    let end = start + query.len();
+    (name.is_char_boundary(start) && name.is_char_boundary(end)).then_some(start..end)
+}
+
+impl RefField {
+    /// The field's keys while it has the keyboard: the list's, then F12 and Ctrl+click to follow.
+    fn keys(el: gpui_kit::Stateful<gpui_kit::Div>, cx: &mut Context<Self>) -> gpui_kit::Stateful<gpui_kit::Div> {
+        el
+            .on_key_down(cx.listener(Self::key_down))
+            .on_action(cx.listener(|this, _: &MoveDown, _, cx| {
+                if this.list.is_some() { this.move_highlight(1, cx) } else { cx.propagate() }
+            }))
+            .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
+                if this.list.is_some() { this.move_highlight(-1, cx) } else { cx.propagate() }
+            }))
+            .on_action(cx.listener(|this, _: &MovePageDown, _, cx| match this.list.as_ref().map(|l| l.highlight.is_none()) {
+                Some(none) => this.move_highlight(if none { LINES as isize } else { LINES as isize - 1 }, cx),
+                None => cx.propagate(),
+            }))
+            .on_action(cx.listener(|this, _: &MovePageUp, _, cx| {
+                if this.list.is_some() { this.move_highlight(-(LINES as isize - 1), cx) } else { cx.propagate() }
+            }))
+            .on_action(cx.listener(|this, _: &Enter, window, cx| {
+                match this.list.as_ref().and_then(|l| l.highlight) {
+                    Some(h) => this.accept(h, window, cx),
+                    None => {
+                        this.close(cx);
+                        this.commit_typed(cx);
+                        this.input.update(cx, |input, cx| input.select_all(window, cx));
+                    }
+                }
+            }))
+            .on_action(cx.listener(|this, _: &IndentInline, window, cx| {
+                // Tab takes the highlight, or the exact name typed, and never trades the typing for a guess.
+                let text = this.input.read(cx).value().to_lowercase();
+                let pick = this.list.as_ref().and_then(|l| {
+                    l.highlight.or_else(|| l.items.first().filter(|i| i.name.to_lowercase() == text).map(|_| 0))
+                });
+                match pick {
+                    Some(i) => this.accept(i, window, cx),
+                    None => {
+                        this.close(cx);
+                        cx.propagate();
+                    }
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Escape, window, cx| {
+                if this.is_open() {
+                    this.close(cx);
+                } else if !this.discard_typing(window, cx) {
+                    cx.propagate();
+                }
+            }))
+            // Ctrl+click on the name follows it, as in a code editor.
+            .capture_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                if event.button == MouseButton::Left && event.modifiers.control && this.can_follow {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    this.follow(cx);
+                }
+            }))
+    }
+}
+
+impl Render for RefField {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = Theme::get(cx).palette;
+        let entity = cx.entity();
+        let wide = f32::from(self.bounds.size.width) >= super::BUTTONS_MIN_WIDTH || self.bounds.size.width == px(0.);
+        let enabled = self.disabled.is_none();
+        let button = |id: &'static str, icon: Icon, label: SharedString| {
+            div()
+                .id(id)
+                .role(Role::Button)
+                .aria_label(label.clone())
+                .test_support()
+                .flex_none()
+                .size(px(20.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(crate::tokens::Radius::Xs.px())
+                .cursor_pointer()
+                .text_color(p.muted.hsla())
+                .hover(move |s| s.bg(p.hover.hsla()).text_color(p.fg.hsla()))
+                .tooltip(super::tip(label))
+                .child(icon.xsmall())
+        };
+        let buttons = (wide && enabled).then(|| {
+            let all = button("all", Icon::ChevronDown, format!("All {} assets (Alt+↓)", self.type_name).into()).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    let focus = this.input.read(cx).focus_handle(cx);
+                    if !focus.is_focused(window) {
+                        focus.focus(window, cx);
+                    }
+                    this.toggle_all(window, cx);
+                }),
+            );
+            let open = (self.can_follow && !self.value.is_empty()).then(|| {
+                button("open", Icon::ArrowRight, format!("Open {} (F12, or Ctrl+click the name)", self.value).into()).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        this.follow(cx);
+                    }),
+                )
+            });
+            div().flex().items_center().gap(px(2.)).children(open).child(all)
+        });
+        let dot = div().size(px(6.)).rounded_full().bg(p.kind(self.kind).hsla());
+        let mut input = Input::new(&self.input).aria_label(self.label.clone()).disabled(!enabled).prefix(dot);
+        if let Some(buttons) = buttons {
+            input = input.suffix(buttons);
+        }
+        input = super::mono_input(input, super::field_height());
+        let mut wrap = Self::keys(div().id("reference"), cx)
+            .relative()
+            .w_full()
+            .on_prepaint(move |bounds, window, cx| {
+                entity.update(cx, |this, cx| {
+                    this.bounds = bounds;
+                    // The form scrolled under the open list: it would hang detached from the field, so it closes.
+                    if let Some(at) = this.opened_at
+                        && ((at.x - bounds.origin.x).abs() > px(0.5) || (at.y - bounds.origin.y).abs() > px(0.5))
+                    {
+                        let entity = cx.entity();
+                        window.defer(cx, move |_, cx| entity.update(cx, |this, cx| this.close(cx)));
+                    }
+                })
+            })
+            .child(input);
+        if let Some(reason) = self.disabled.clone() {
+            wrap = wrap.tooltip(super::tip(reason));
+        }
+        if self.is_open() {
+            wrap = wrap.child(popup::below(self.render_list(cx)));
+        }
+        wrap
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::match_range;
+
+    #[test]
+    fn the_match_is_found_ignoring_case() {
+        assert_eq!(match_range("P7_Zm_Banner", "banner"), Some(6..12));
+        assert_eq!(match_range("p7_banner", "x"), None);
+        assert_eq!(match_range("p7_banner", ""), None);
+    }
+}

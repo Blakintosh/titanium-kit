@@ -31,6 +31,8 @@ pub mod tree;
 pub mod chips;
 pub mod stories_shell;
 pub mod tabs;
+pub mod props;
+pub mod stories_props;
 
 use gpui_kit::App;
 
@@ -85,6 +87,10 @@ pub mod prelude {
     pub use crate::chips::{Chip, ChipEvent, ChipSearchField};
     pub use crate::tabs::{Tab, TabEvent, TabStrip, middle_trim};
     pub use crate::theme::Kind;
+    pub use crate::props::{
+        ChoiceEvent, ChoiceField, ChoiceOption, ColorEvent, ColorSwatch, Hsv, LineItem, LineListEditor, LineListEvent, PropertyRow,
+        RefEvent, RefField, RefQuery, RefSource, RefSuggestion, Scrub, ScrubEvent, ScrubNumber, ScrubSpeed,
+    };
     pub use gpui_kit::{
         AnyElement, App, AppContext, ClipboardItem, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render, SharedString,
         ScrollStrategy, Subscription, Task,

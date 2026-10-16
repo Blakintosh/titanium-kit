@@ -1,0 +1,423 @@
+//! `ChoiceField`: one of a fixed set of options, picked from a drop-down.
+
+use std::time::{Duration, Instant};
+
+use gpui_kit::base::ElementExt as _;
+use gpui_kit::{
+    App, Bounds, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, TestSupportExt as _, Window, div, px,
+};
+
+use super::popup::{self, LINE, LINES, ListScroll};
+use crate::icon::Icon;
+use crate::theme::Theme;
+use crate::tokens::{Radius, Text};
+
+/// One option: the value stored, and the label shown when it differs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChoiceOption {
+    pub value: SharedString,
+    pub label: SharedString,
+}
+
+impl ChoiceOption {
+    /// An option shown as its value (data, drawn in mono).
+    pub fn new(value: impl Into<SharedString>) -> Self {
+        let value = value.into();
+        ChoiceOption { label: value.clone(), value }
+    }
+
+    /// An option with a label of its own (prose, drawn in the UI face).
+    pub fn labelled(value: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
+        ChoiceOption { value: value.into(), label: label.into() }
+    }
+
+    fn is_data(&self) -> bool {
+        self.label == self.value
+    }
+}
+
+/// The user picked an option (by index). Only the user's actions emit it: a key, a click in the list, type-ahead.
+/// Nothing the app sets, and no wheel over the closed field, ever does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChoiceEvent {
+    Pick(usize),
+}
+
+/// A drop-down of options. Closed, ↑/↓ pick the previous or next option straight away and typing picks by the
+/// start of a label; Alt+↓ or F4 (or a click) open the list. Open, ↑/↓, Page Up/Down, Home and End move the
+/// highlight, Enter or a click picks it, and Esc, Alt+↑ or F4 close without picking. The wheel over the closed field
+/// scrolls the page, never the value.
+///
+/// # Use when
+/// A property with a fixed set of options (a deffile's combo).
+/// # Don't use when
+/// The user may type a value that isn't listed: use `RefField` (asset names). Two or three options always visible:
+/// use `Segmented`.
+/// # Example
+/// ```ignore
+/// let class = cx.new(|cx| ChoiceField::new("Weapon class", options, Some(2), window, cx));
+/// ```
+pub struct ChoiceField {
+    label: SharedString,
+    options: Vec<ChoiceOption>,
+    selected: Option<usize>,
+    unlisted: SharedString,
+    open: bool,
+    highlight: Option<usize>,
+    scroll: ListScroll,
+    typed: String,
+    typed_at: Option<Instant>,
+    disabled: Option<SharedString>,
+    focus: FocusHandle,
+    bounds: Bounds<Pixels>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<ChoiceEvent> for ChoiceField {}
+
+impl Focusable for ChoiceField {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+/// How long typed letters keep building one prefix.
+const TYPE_AHEAD: Duration = Duration::from_millis(1000);
+
+impl ChoiceField {
+    pub fn new(
+        label: impl Into<SharedString>,
+        options: Vec<ChoiceOption>,
+        selected: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let focus = cx.focus_handle().tab_index(0).tab_stop(true);
+        let subscriptions = vec![
+            cx.on_blur(&focus, window, |this: &mut Self, _, cx| this.close(cx)),
+            cx.observe_window_activation(window, |this: &mut Self, window, cx| {
+                if !window.is_window_active() {
+                    this.close(cx);
+                }
+            }),
+        ];
+        ChoiceField {
+            label: label.into(),
+            options,
+            selected,
+            unlisted: SharedString::default(),
+            open: false,
+            highlight: None,
+            scroll: ListScroll::default(),
+            typed: String::new(),
+            typed_at: None,
+            disabled: None,
+            focus,
+            bounds: Bounds::default(),
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub fn set_options(&mut self, options: Vec<ChoiceOption>, selected: Option<usize>, cx: &mut Context<Self>) {
+        self.options = options;
+        self.selected = selected.filter(|i| *i < self.options.len());
+        self.close(cx);
+    }
+
+    /// The current option. Setting it never emits [`ChoiceEvent`].
+    pub fn set_selected(&mut self, selected: Option<usize>, cx: &mut Context<Self>) {
+        self.selected = selected.filter(|i| *i < self.options.len());
+        cx.notify();
+    }
+
+    pub fn selected(&self) -> Option<usize> {
+        self.selected
+    }
+
+    /// What the field shows when no option is selected: a stored value the options don't list ("custom: x").
+    pub fn set_unlisted(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.unlisted = text.into();
+        cx.notify();
+    }
+
+    pub fn set_disabled(&mut self, reason: Option<SharedString>, cx: &mut Context<Self>) {
+        self.disabled = reason;
+        self.close(cx);
+    }
+
+    fn open(&mut self, cx: &mut Context<Self>) {
+        if self.disabled.is_some() || self.options.is_empty() {
+            return;
+        }
+        self.open = true;
+        self.highlight = self.selected;
+        self.scroll = ListScroll::default();
+        if let Some(i) = self.selected {
+            self.scroll.centre(i, self.options.len());
+        }
+        cx.notify();
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        if self.open {
+            self.open = false;
+            cx.notify();
+        }
+    }
+
+    fn pick(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index < self.options.len() {
+            self.selected = Some(index);
+            cx.emit(ChoiceEvent::Pick(index));
+        }
+        self.close(cx);
+        cx.notify();
+    }
+
+    fn move_highlight(&mut self, by: isize, cx: &mut Context<Self>) {
+        let len = self.options.len();
+        if len == 0 {
+            return;
+        }
+        let next = match self.highlight {
+            Some(i) => i.saturating_add_signed(by).min(len - 1),
+            None if by > 0 => (by as usize - 1).min(len - 1),
+            None => 0,
+        };
+        self.highlight = Some(next);
+        self.scroll.reveal(next, len);
+        cx.notify();
+    }
+
+    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled.is_some() {
+            return;
+        }
+        let k = &event.keystroke;
+        let m = &k.modifiers;
+        let len = self.options.len();
+        let page = (LINES - 1) as isize;
+        if self.open {
+            match (k.key.as_str(), m.alt) {
+                ("down", false) => self.move_highlight(1, cx),
+                ("up", false) => self.move_highlight(-1, cx),
+                ("pagedown", _) => self.move_highlight(page, cx),
+                ("pageup", _) => self.move_highlight(-page, cx),
+                ("home", _) => self.move_highlight(-(len as isize), cx),
+                ("end", _) => self.move_highlight(len as isize, cx),
+                ("enter", _) | ("space", _) => match self.highlight {
+                    Some(i) => self.pick(i, cx),
+                    None => self.close(cx),
+                },
+                ("escape", _) | ("f4", _) | ("up" | "down", true) => self.close(cx),
+                ("tab", _) => {
+                    self.close(cx);
+                    return;
+                }
+                _ => return,
+            }
+            cx.stop_propagation();
+            return;
+        }
+        match (k.key.as_str(), m.alt) {
+            ("down", true) | ("f4", false) => self.open(cx),
+            ("down", false) if !m.modified() => self.pick(self.selected.map_or(0, |i| (i + 1).min(len.saturating_sub(1))), cx),
+            ("up", false) if !m.modified() => self.pick(self.selected.map_or(0, |i| i.saturating_sub(1)), cx),
+            ("home", false) if !m.modified() && len > 0 => self.pick(0, cx),
+            ("end", false) if !m.modified() && len > 0 => self.pick(len - 1, cx),
+            _ if !m.control && !m.alt && !m.platform => {
+                let Some(ch) = k.key_char.as_deref().and_then(|s| s.chars().next()).filter(|c| !c.is_control() && *c != ' ') else {
+                    return;
+                };
+                let now = Instant::now();
+                if self.typed_at.is_none_or(|at| now.duration_since(at) > TYPE_AHEAD) {
+                    self.typed.clear();
+                }
+                self.typed_at = Some(now);
+                self.typed.extend(ch.to_lowercase());
+                let labels: Vec<&str> = self.options.iter().map(|o| o.label.as_ref()).collect();
+                if let Some(i) = find_typed(&labels, self.selected, &self.typed) {
+                    self.pick(i, cx);
+                }
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
+    fn press(&mut self, _: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled.is_some() {
+            return;
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+        self.focus.focus(window, cx);
+        if self.open { self.close(cx) } else { self.open(cx) }
+    }
+
+    fn render_list(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let p = Theme::get(cx).palette;
+        let len = self.options.len();
+        let (range, offset) = self.scroll.visible(len);
+        let rows = range
+            .map(|i| {
+                let option = &self.options[i];
+                let highlighted = self.highlight == Some(i);
+                let mut row = div()
+                    .id(("option", i))
+                    .role(Role::ListBoxOption)
+                    .aria_label(option.label.clone())
+                    .aria_selected(self.selected == Some(i))
+                    .test_support()
+                    .h(px(LINE))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .px(px(8.))
+                    .mx(px(4.))
+                    .rounded(Radius::Sm.px())
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .w(px(14.))
+                            .flex_none()
+                            .text_color(p.accent.hsla())
+                            .children((self.selected == Some(i)).then(|| Icon::Check.xsmall())),
+                    )
+                    .child(div().truncate().child(option.label.clone()))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            this.pick(i, cx);
+                        }),
+                    );
+                if option.is_data() {
+                    row = row.font_family(Text::Mono.family());
+                }
+                row = if highlighted { row.bg(p.accent.with_alpha(0.18).hsla()) } else { row.hover(move |s| s.bg(p.hover.hsla())) };
+                row.into_any_element()
+            })
+            .collect();
+        let width = self.bounds.size.width.max(px(180.));
+        popup::card(cx)
+            .id("choice-list")
+            .role(Role::ListBox)
+            .aria_label(self.label.clone())
+            .test_support()
+            .w(width)
+            .text_color(p.fg.hsla())
+            .on_scroll_wheel(cx.listener(move |this, event, _, cx| {
+                this.scroll.wheel(popup::wheel_lines(event), len);
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                // A press on the field itself toggles it; anything else outside closes the list.
+                if !this.bounds.contains(&event.position) {
+                    this.close(cx);
+                }
+            }))
+            .child(popup::window(rows, offset, len))
+    }
+}
+
+/// The option a typed prefix picks: the next one after `current` whose label starts with it. Typing one letter
+/// over and over walks the options starting with that letter.
+fn find_typed(labels: &[&str], current: Option<usize>, typed: &str) -> Option<usize> {
+    let len = labels.len();
+    let mut chars = typed.chars();
+    let first = chars.next()?;
+    let repeating = chars.all(|c| c == first);
+    let prefix: String = if repeating { first.to_string() } else { typed.to_string() };
+    // A growing prefix may still match the current option; a repeated letter moves on.
+    let start = match current {
+        Some(i) if repeating => i + 1,
+        Some(i) => i,
+        None => 0,
+    };
+    (0..len).map(|n| (start + n) % len).find(|&i| labels[i].to_lowercase().starts_with(&prefix))
+}
+
+impl Render for ChoiceField {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = Theme::get(cx).palette;
+        let enabled = self.disabled.is_none();
+        let focus = self.focus.clone().tab_stop(enabled);
+        let shown = self.selected.and_then(|i| self.options.get(i));
+        let mono = shown.is_none_or(ChoiceOption::is_data);
+        let text = shown.map(|o| o.label.clone()).unwrap_or_else(|| self.unlisted.clone());
+        let (size, line, _, face) = if mono { Text::Mono.metrics() } else { Text::Body.metrics() };
+        let entity = cx.entity();
+        let mut field = div()
+            .id("choice")
+            .role(Role::ComboBox)
+            .aria_label(self.label.clone())
+            .aria_value(text.clone())
+            .aria_expanded(self.open)
+            .test_support()
+            .track_focus(&focus)
+            .relative()
+            .w_full()
+            .h(super::field_height())
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .pl(px(8.))
+            .pr(px(6.))
+            .rounded(Radius::Sm.px())
+            .border_1()
+            .border_color(if self.open { p.accent.hsla() } else { p.border_strong.hsla() })
+            .focus_visible(move |s| s.border_color(p.accent.hsla()))
+            .bg(p.raised.hsla())
+            .text_size(size)
+            .line_height(line)
+            .font_family(face.family())
+            .text_color(p.fg.hsla())
+            .on_prepaint(move |bounds, _, cx| {
+                entity.update(cx, |this, _| this.bounds = bounds);
+            })
+            .child(div().flex_1().min_w_0().truncate().child(text))
+            .child(div().flex_none().text_color(p.muted.hsla()).child(Icon::ChevronDown.xsmall()));
+        if let Some(reason) = self.disabled.clone() {
+            field = field.opacity(0.45).tooltip(super::tip(reason));
+        } else {
+            field = field
+                .cursor_pointer()
+                .hover(move |s| s.bg(p.hover.hsla()))
+                .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
+                .on_key_down(cx.listener(Self::key_down));
+        }
+        if self.open {
+            field = field.child(popup::below(self.render_list(cx)));
+        }
+        field
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::find_typed;
+
+    const LABELS: [&str; 5] = ["Pistol", "Rifle", "Rocket launcher", "Shotgun", "SMG"];
+
+    #[test]
+    fn a_prefix_picks_the_first_match_from_the_current_option() {
+        assert_eq!(find_typed(&LABELS, None, "r"), Some(1));
+        assert_eq!(find_typed(&LABELS, Some(1), "ro"), Some(2));
+        assert_eq!(find_typed(&LABELS, Some(0), "sm"), Some(4));
+        assert_eq!(find_typed(&LABELS, Some(0), "x"), None);
+    }
+
+    #[test]
+    fn repeating_a_letter_walks_its_options_and_wraps() {
+        assert_eq!(find_typed(&LABELS, Some(1), "r"), Some(2));
+        assert_eq!(find_typed(&LABELS, Some(2), "rr"), Some(1));
+        assert_eq!(find_typed(&LABELS, Some(3), "s"), Some(4));
+        assert_eq!(find_typed(&LABELS, Some(4), "ss"), Some(3));
+    }
+}

@@ -1,0 +1,45 @@
+//! The asset editor's property editing: [`PropertyRow`] and the value editors that go in its slot
+//! ([`ScrubNumber`], [`ChoiceField`], [`RefField`], [`ColorSwatch`], [`LineListEditor`]).
+//!
+//! The editors are entities the app owns (`cx.new(|cx| ScrubNumber::new(…))`), because they keep state between
+//! frames (typing, a scrub in progress, an open list). They never write a value themselves: they emit events, the
+//! app applies them to the record (undo, validation, formatting) and sets the result back.
+
+mod choice;
+mod color;
+mod line_list;
+mod popup;
+mod reference;
+mod row;
+mod scrub;
+
+pub use choice::{ChoiceEvent, ChoiceField, ChoiceOption};
+pub use color::{ColorEvent, ColorSwatch, Hsv};
+pub use line_list::{LineItem, LineListEditor, LineListEvent};
+pub use reference::{RefEvent, RefField, RefQuery, RefSource, RefSuggestion};
+pub use row::PropertyRow;
+pub use scrub::{Scrub, ScrubEvent, ScrubNumber, ScrubSpeed};
+
+use gpui_kit::{AnyView, App, SharedString, Window};
+
+/// A text tooltip, built when it shows.
+pub(crate) fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
+}
+
+/// Below this width a field drops its buttons (− +, ▾ →): the value needs the room, and the keys still work.
+pub(crate) const BUTTONS_MIN_WIDTH: f32 = 120.;
+
+/// A Kit input dressed as a data field: mono at the data size, `height` tall.
+pub(crate) fn mono_input(input: gpui_kit::component::input::Input, height: gpui_kit::Pixels) -> gpui_kit::component::input::Input {
+    use gpui_kit::Styled as _;
+    let (size, line, _, face) = crate::tokens::Text::Mono.metrics();
+    // `Input::h` is its own (multi-line) method; the style's height is `Styled::h`.
+    gpui_kit::Styled::h(input.font_family(face.family()).text_size(size).line_height(line), height)
+}
+
+/// The height every value editor draws at, inside a 32 px row.
+pub(crate) fn field_height() -> gpui_kit::Pixels {
+    crate::tokens::ControlSize::Default.height()
+}

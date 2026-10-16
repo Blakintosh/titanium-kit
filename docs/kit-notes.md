@@ -12,6 +12,11 @@ that cost real time to find. Versions: gpui-pre 0.3.9, gpui-kit 0.7.3. Each note
   Handle `on_key_down` for "enter"/"space" yourself (`focus::is_press`).
 - **`.test_support()` before `.track_focus()`.** The observed wrapper only reports `focused` to Chase if it sees the
   `track_focus` call.
+- **`.test_support()` changes the element's type when the feature is on** (`Observed<Stateful<Div>>`). A helper
+  returning `Stateful<Div>` compiles in a plain build and fails only in the story build; return
+  `impl Styled + ParentElement + StatefulInteractiveElement + IntoElement` instead.
+- **Chase drops path segments that start with `view-`** (they look like GPUI's view ids), so an element id like
+  `view-model` vanishes from `#…` selectors. Pick another id.
 - **A focus "ring" made of a spread shadow fills transparent elements.** GPUI paints shadows as a filled shape behind
   the element. Use an always-present transparent 1 px border recoloured on `focus_visible` (`FocusRing`).
 - **Kit's context menu has no keyboard trigger.** It opens on a right-click or long press only. Shift+F10 means
@@ -37,6 +42,24 @@ that cost real time to find. Versions: gpui-pre 0.3.9, gpui-kit 0.7.3. Each note
 - **`clean_on_escape` always swallows Escape, even when empty,** so a dialog wouldn't close. Toggle it with the
   field's emptiness each render (`SearchField::clear_on_escape`).
 - **Kit's dialog has no accessible name.** Name its body instead (Titanium's dialog body is `role:dialog "<title>"`).
+- **Keys bound in the `Input` context reach ancestors as actions, never as key presses.** GPUI dispatches every
+  matching binding's action first and runs `on_key_down` only if they all propagated, so a wrapper's key handler
+  misses Escape whenever something else (Root, a dialog) handles it. Catch them with `on_action` on the wrapper:
+  `input::{Enter, Escape}` propagate after the input's own work; a single-line input has no handler for
+  `MoveUp`/`MoveDown`/`MovePageUp`/`MovePageDown`, `IndentInline` (Tab) or `base::actions::{SelectUp, SelectDown}`
+  (Shift+↑↓), so they bubble untouched (`cx.propagate()` in a Tab handler lets Root move focus on). `Delete` is
+  consumed even with nothing to delete: see it first with `capture_action` (Titanium's `LineListEditor`).
+- **A key press whose propagation stopped produces no text.** On Windows the WM_CHAR is never generated, and
+  `dispatch_keystroke` (Chase) skips text input. A control that turns a typed character into typing
+  (`ScrubNumber`) must put the character in the box itself.
+- **Synthetic keystrokes don't move `window.modifiers()`.** Chase's `key shift-up` arrives with Shift on the
+  keystroke but not in the window's modifier state. Read modifiers from the event, or from which action fired.
+- **The input's focus ring wins over a border colour set on it** while focused. Pass `.focus_bordered(false)` to
+  show a danger border on invalid text.
+- **`Input::h` is its own method** (multi-line heights) and shadows `Styled::h`. Size a single-line input with
+  `gpui_kit::Styled::h(input, …)`.
+- **Clicking something that can't take focus doesn't blur the focused input.** No `Blur`, so "commit on focus loss"
+  doesn't run for clicks on plain chrome; only another focusable (or Tab) moves focus.
 
 ## Layout, scrolling, splitters
 
@@ -47,6 +70,12 @@ that cost real time to find. Versions: gpui-pre 0.3.9, gpui-kit 0.7.3. Each note
   driving `ResizableState::resize_panel` (`VerticalSplit`), anchored on the press, not the drag start.
 - **GPUI starts a drag past a threshold**, and `on_drag`'s offset is from that first move, not the press.
 - **`on_drag_move` fires in the capture phase for any move during the drag**, wherever the pointer is.
+- **A press and its release can land in one frame** (Chase's `click`, a quick real click). A window-wide release
+  listener registered in paint (`window.on_mouse_event`) after the press doesn't exist yet. Handle `on_mouse_up` on
+  the element as well (`ScrubNumber`).
+- **A `deferred` popup stays in its parent's dispatch path.** Keys typed in it bubble through the parent's key
+  handlers (a swatch's Space would toggle its own picker), and the parent's handle `contains_focused` it. Check
+  `focus.is_focused(window)` before acting on keys meant for the parent alone.
 - **Lists get no scrollbar by default.** `gpui_base::Scrollbar::vertical(&handle).mode(ScrollbarMode::Always)`
   takes a `UniformListScrollHandle`; the handle's `viewport_bounds`/`content_size` say whether it overflows.
 

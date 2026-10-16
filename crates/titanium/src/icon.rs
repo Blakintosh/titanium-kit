@@ -33,6 +33,14 @@ pub enum Icon {
     CircleDashed,
     /// A program without an icon of its own.
     AppWindow,
+    /// ↶ Undo a row's change.
+    Undo,
+    /// ↑ Use the parent's value.
+    ArrowUp,
+    /// → Go to what a reference names.
+    ArrowRight,
+    /// ⊘ Disabled.
+    Ban,
 }
 
 impl Icon {
@@ -63,6 +71,10 @@ impl Icon {
             Icon::CircleCheck => IconName::CircleCheck,
             Icon::CircleDashed => IconName::CircleDashed,
             Icon::AppWindow => IconName::AppWindow,
+            Icon::Undo => IconName::Undo2,
+            Icon::ArrowUp => IconName::ArrowUp,
+            Icon::ArrowRight => IconName::ArrowRight,
+            Icon::Ban => IconName::Ban,
         }
     }
 
