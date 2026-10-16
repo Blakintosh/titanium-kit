@@ -1,0 +1,684 @@
+//! What Apex's notetracks dock draws (app-specific): [`NoteLanes`], the timeline of notes as pills in lanes under a
+//! frame ruler; [`RowSplitter`], the handle between the preview and the dock; and [`NoteRowFrame`], one row of the
+//! dock's table.
+//!
+//! The lanes are draw-only: the app lays the pills out (a pure function of the notes and the width, so it is tested
+//! without a window) and hands this a [`LanesScene`]; pointer and keys come back as [`LanesPointer`] and
+//! [`LaneKey`] in the lanes' own coordinates. Playback redraws cost one pass over the pills.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
+use gpui_kit::{
+    Anchor, AnyElement, App, AppContext as _, Bounds, Context, DispatchPhase, DragMoveEvent, ElementId, Entity, FocusHandle, Hsla,
+    InteractiveElement as _, IntoElement, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Render, RenderOnce, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, TextAlign, TextRun, Window, anchored, canvas,
+    deferred, div, fill, point, px, quad, size,
+};
+
+use crate::menu::{MenuEntry, fill_menu};
+use crate::color::Oklch;
+use crate::theme::{Palette, Theme};
+use crate::tokens::{Radius, Text};
+
+/// The text style of the lanes' labels, pills and ruler.
+pub const LANE_TEXT: Text = Text::Micro;
+
+/// How wide `text` draws in the lanes' text style (for the app's layout).
+pub fn lane_text_width(text: &str, window: &Window) -> f32 {
+    if text.is_empty() {
+        return 0.;
+    }
+    let (size, _, weight, face) = LANE_TEXT.metrics();
+    let mut font = gpui_kit::font(face.family());
+    font.weight = weight;
+    let run = TextRun { len: text.len(), font, color: Hsla::default(), background_color: None, underline: None, strikethrough: None };
+    f32::from(window.text_system().layout_line(text, size, &[run], None).width)
+}
+
+/// One lane's band: its name in the label column and its well across the track.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LaneBand {
+    pub name: SharedString,
+    pub top: f32,
+    pub height: f32,
+    /// The lane the keys act on, shown while the lanes have keyboard focus.
+    pub current: bool,
+    /// A read-only lane (the xanim's own notes): its name drawn fainter.
+    pub faint: bool,
+}
+
+/// One note's pill.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LanePill {
+    pub key: SharedString,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    /// `None` when the pill is too narrow for text.
+    pub text: Option<SharedString>,
+    /// Exported in the xanim: outlined only, filled when hovered or selected.
+    pub read_only: bool,
+    pub selected: bool,
+    pub hover: bool,
+    pub problem: bool,
+    /// A sound that can't play here: its edge is faint.
+    pub silent: bool,
+    /// Past the clip's last frame: its edge is on the right.
+    pub past_end: bool,
+    /// The marker being dragged, left where it was.
+    pub faded: bool,
+}
+
+/// Everything the lanes draw, in their own coordinates.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LanesScene {
+    /// The width this scene was laid out for; the lanes report their real width when it differs.
+    pub width: f32,
+    pub height: f32,
+    pub track_left: f32,
+    pub track_width: f32,
+    pub ruler_top: f32,
+    pub ruler_height: f32,
+    pub bottom: f32,
+    /// Ruler labels: their left edge and text.
+    pub ruler: Vec<(f32, SharedString)>,
+    /// What the ruler says instead of frames ("The anim isn't loaded…").
+    pub ruler_note: Option<SharedString>,
+    pub lanes: Vec<LaneBand>,
+    pub pills: Vec<LanePill>,
+    pub playhead: Option<f32>,
+    /// Where the playhead was parked when a drag began (dashed).
+    pub parked: Option<f32>,
+    /// The frame a drag would drop on (its x and label), over the ruler.
+    pub drop: Option<(f32, SharedString)>,
+    pub focus_ring: bool,
+    /// The hover tip: the left edge and top of the pill it names, and its lines.
+    pub tip: Option<(f32, f32, SharedString)>,
+}
+
+/// Pointer input on the lanes, in their own coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LanesPointer {
+    Down { x: f32, y: f32, clicks: usize, shift: bool, alt: bool },
+    /// Any move in the window while the lanes are drawn: `inside` says whether it is over them, `pressed` whether the
+    /// left button is held.
+    Move { x: f32, y: f32, shift: bool, alt: bool, inside: bool, pressed: bool },
+    Up { x: f32, y: f32 },
+    /// A right press (the note menu opens from it).
+    Context { x: f32, y: f32 },
+}
+
+/// A key pressed while the lanes have the keyboard.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LaneKey {
+    pub key: SharedString,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
+type PointerHandler = Rc<dyn Fn(LanesPointer, &mut Window, &mut App)>;
+type KeyHandler = Rc<dyn Fn(&LaneKey, &mut Window, &mut App) -> bool>;
+type WidthHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
+type MenuSource = Rc<dyn Fn(f32, f32, &mut Window, &mut App) -> Vec<MenuEntry>>;
+
+/// The notetracks dock's timeline: a frame ruler over one well per lane, each note a pill on its frame, the playhead
+/// across them all.
+///
+/// # Use when
+/// Apex's notetracks dock (app-specific).
+/// # Don't use when
+/// Anything else: a plain range with marks is `SliderMarks`.
+/// # Example
+/// ```ignore
+/// NoteLanes::new("note-lanes", "Notetracks timeline", help, scene, &focus).on_pointer(…).on_key(…).on_width(…)
+/// ```
+#[derive(IntoElement)]
+pub struct NoteLanes {
+    id: ElementId,
+    label: SharedString,
+    help: SharedString,
+    scene: LanesScene,
+    focus: FocusHandle,
+    on_pointer: Option<PointerHandler>,
+    on_key: Option<KeyHandler>,
+    on_width: Option<WidthHandler>,
+    menu: Option<MenuSource>,
+}
+
+impl NoteLanes {
+    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, help: impl Into<SharedString>, scene: LanesScene, focus: &FocusHandle) -> Self {
+        NoteLanes {
+            id: id.into(),
+            label: label.into(),
+            help: help.into(),
+            scene,
+            focus: focus.clone(),
+            on_pointer: None,
+            on_key: None,
+            on_width: None,
+            menu: None,
+        }
+    }
+
+    pub fn on_pointer(mut self, handler: impl Fn(LanesPointer, &mut Window, &mut App) + 'static) -> Self {
+        self.on_pointer = Some(Rc::new(handler));
+        self
+    }
+
+    /// Keys while focused; return true for a key used (it goes no further).
+    pub fn on_key(mut self, handler: impl Fn(&LaneKey, &mut Window, &mut App) -> bool + 'static) -> Self {
+        self.on_key = Some(Rc::new(handler));
+        self
+    }
+
+    /// The lanes were laid out at a width other than the scene's: lay them out again for it.
+    pub fn on_width(mut self, handler: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
+        self.on_width = Some(Rc::new(handler));
+        self
+    }
+
+    /// The right-click menu, for the point pressed.
+    pub fn menu(mut self, source: impl Fn(f32, f32, &mut Window, &mut App) -> Vec<MenuEntry> + 'static) -> Self {
+        self.menu = Some(Rc::new(source));
+        self
+    }
+}
+
+fn hsla(c: Oklch, alpha: f32) -> Hsla {
+    c.with_alpha(alpha).hsla()
+}
+
+fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
+    Bounds::new(point(px(x), px(y)), size(px(w.max(0.)), px(h.max(0.))))
+}
+
+struct Painter<'a> {
+    origin: gpui_kit::Point<Pixels>,
+    p: &'a Palette,
+}
+
+impl Painter<'_> {
+    fn at(&self, b: Bounds<Pixels>) -> Bounds<Pixels> {
+        Bounds::new(self.origin + b.origin, b.size)
+    }
+
+    fn fill(&self, b: Bounds<Pixels>, color: Hsla, radius: f32, window: &mut Window) {
+        window.paint_quad(fill(self.at(b), color).corner_radii(px(radius)));
+    }
+
+    fn frame(&self, b: Bounds<Pixels>, background: Hsla, edge: Hsla, width: f32, radius: f32, window: &mut Window) {
+        window.paint_quad(quad(self.at(b), px(radius), background, px(width), edge, gpui_kit::BorderStyle::default()));
+    }
+
+    #[allow(clippy::too_many_arguments, reason = "a text run's place, colour and clip")]
+    fn text(&self, s: &SharedString, x: f32, y: f32, color: Hsla, clip: Option<Bounds<Pixels>>, window: &mut Window, cx: &mut App) {
+        let (size, line, weight, face) = LANE_TEXT.metrics();
+        let mut font = gpui_kit::font(face.family());
+        font.weight = weight;
+        let run = TextRun { len: s.len(), font, color, background_color: None, underline: None, strikethrough: None };
+        let shaped = window.text_system().shape_line(s.clone(), size, &[run], None);
+        let origin = self.origin + point(px(x), px(y));
+        let paint = |window: &mut Window, cx: &mut App| {
+            shaped.paint(origin, line, TextAlign::Left, None, window, cx).ok();
+        };
+        match clip {
+            Some(c) => window.with_content_mask(Some(gpui_kit::ContentMask { bounds: self.at(c) }), |w| paint(w, cx)),
+            None => paint(window, cx),
+        }
+    }
+}
+
+const LINE_H: f32 = 14.;
+
+fn paint_scene(s: &LanesScene, origin: gpui_kit::Point<Pixels>, window: &mut Window, cx: &mut App) {
+    let p = Theme::get(cx).palette;
+    let pt = Painter { origin, p: &p };
+    let transparent = hsla(p.card, 0.);
+    if s.focus_ring {
+        pt.frame(rect(1., 1., s.width - 2., s.height - 2.), transparent, p.accent.hsla(), 2., 4., window);
+    }
+    // The ruler: frames at a round step, or why there are none.
+    if let Some(note) = &s.ruler_note {
+        pt.text(note, s.track_left, s.ruler_top + (s.ruler_height - LINE_H) / 2., p.subtle.hsla(), None, window, cx);
+    }
+    for (x, label) in &s.ruler {
+        pt.text(label, *x, s.ruler_top, p.subtle.hsla(), None, window, cx);
+    }
+    for lane in &s.lanes {
+        let color = if lane.current { p.fg } else if lane.faint { p.subtle } else { p.muted };
+        pt.text(&lane.name, 14., lane.top + 3. + (22. - LINE_H) / 2., color.hsla(), None, window, cx);
+        if lane.current {
+            pt.fill(rect(6., lane.top + 7., 2., 14.), p.accent.hsla(), 1., window);
+        }
+        // A recessed well with an edge, so the lanes read in the light theme too.
+        pt.frame(rect(s.track_left, lane.top, s.track_width, lane.height), p.sunken.hsla(), p.border.hsla(), 1., 4., window);
+    }
+    if let Some(x) = s.parked {
+        // Where the playhead was parked when the drag began: dashed.
+        let mut y = s.ruler_top + s.ruler_height;
+        while y < s.height - s.bottom {
+            pt.fill(rect(x.round(), y, 1., 2.), p.subtle.hsla(), 0., window);
+            y += 4.;
+        }
+    }
+    for pill in &s.pills {
+        paint_pill(&pt, pill, window, cx);
+    }
+    if let Some(x) = s.playhead {
+        let x = x.round();
+        pt.fill(rect(x - 1., s.ruler_top + 2., 2., s.height - s.ruler_top - s.bottom), p.accent.hsla(), 0., window);
+        pt.fill(rect(x - 6., s.ruler_top, 12., 8.), p.accent.hsla(), 2., window);
+    }
+    if let Some((x, label)) = &s.drop {
+        let w = lane_text_width(label, window) + 10.;
+        let left = (x.round() - w / 2.).clamp(2., (s.width - w - 2.).max(2.));
+        pt.fill(rect(left, s.ruler_top - 2., w, s.ruler_height), p.accent.hsla(), 3., window);
+        pt.text(label, left + 5., s.ruler_top - 2. + (s.ruler_height - LINE_H) / 2., p.on_accent.hsla(), None, window, cx);
+    }
+}
+
+fn paint_pill(pt: &Painter<'_>, pill: &LanePill, window: &mut Window, cx: &mut App) {
+    let p = pt.p;
+    let a = if pill.faded { 0.45 } else { 1. };
+    let b = rect(pill.x, pill.y, pill.w, pill.h);
+    let selected_fill = hsla(p.accent, 0.22 * a);
+    let edge = if pill.selected { hsla(p.accent, a) } else { hsla(p.border_strong, a) };
+    if pill.read_only {
+        let background = if pill.selected { selected_fill } else if pill.hover { hsla(p.hover, a) } else { hsla(p.card, 0.) };
+        pt.frame(b, background, edge, 1., 4., window);
+    } else {
+        let background = if pill.selected { selected_fill } else if pill.hover { hsla(p.border, a) } else { hsla(p.hover, a) };
+        pt.frame(b, background, edge, 1., 4., window);
+        // The edge on the note's frame: accent, rose for a problem, faint for a sound that can't play here. A note
+        // past the last frame carries it on its right, pointing off the end.
+        let mark = if pill.problem { p.danger } else if pill.silent { p.subtle } else { p.accent };
+        let x = if pill.past_end { pill.x + pill.w - 2. } else { pill.x };
+        pt.fill(rect(x, pill.y, 2., pill.h), hsla(mark, a), 1., window);
+    }
+    if let Some(t) = &pill.text {
+        let color = if pill.problem { p.danger } else if pill.read_only { p.muted } else { p.fg };
+        let clip = rect(pill.x + 6., pill.y, pill.w - 10., pill.h);
+        pt.text(t, pill.x + 7., pill.y + (pill.h - LINE_H) / 2., hsla(color, a), Some(clip), window, cx);
+    }
+}
+
+impl RenderOnce for NoteLanes {
+    #[allow(clippy::too_many_lines, reason = "the painter, the pointer and keys, the tip and the menu of one drawn element")]
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = Theme::get(cx).palette;
+        let key = SharedString::from(format!("{:?}", self.id));
+        // Where the lanes were last painted (window coordinates), for the menu opened by a right press.
+        let origin: Entity<Cell<gpui_kit::Point<Pixels>>> =
+            window.use_keyed_state(ElementId::from(SharedString::from(format!("{key}-origin"))), cx, |_, _| Cell::new(point(px(0.), px(0.))));
+        let tip = self.scene.tip.clone();
+        let scene = Rc::new(self.scene);
+        let height = scene.height;
+        let (paint_scene_rc, pointer, width_handler) = (scene.clone(), self.on_pointer.clone(), self.on_width.clone());
+        let origin_paint = origin.clone();
+        let painter = canvas(
+            move |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| {
+                let w = f32::from(bounds.size.width);
+                if let Some(h) = &width_handler
+                    && (w - paint_scene_rc.width).abs() > 0.5
+                {
+                    let h = h.clone();
+                    window.on_next_frame(move |window, cx| h(w, window, cx));
+                }
+                bounds
+            },
+            move |bounds: Bounds<Pixels>, bounds2: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+                let _ = bounds2;
+                origin_paint.read(cx).set(bounds.origin);
+                paint_scene(&scene, bounds.origin, window, cx);
+                if let Some(handler) = pointer.clone() {
+                    let moved = handler.clone();
+                    window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+                        if phase != DispatchPhase::Bubble {
+                            return;
+                        }
+                        let local = e.position - bounds.origin;
+                        moved(
+                            LanesPointer::Move {
+                                x: f32::from(local.x),
+                                y: f32::from(local.y),
+                                shift: e.modifiers.shift,
+                                alt: e.modifiers.alt,
+                                inside: bounds.contains(&e.position),
+                                pressed: e.pressed_button == Some(MouseButton::Left),
+                            },
+                            window,
+                            cx,
+                        );
+                    });
+                    window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
+                        if phase != DispatchPhase::Bubble || e.button != MouseButton::Left {
+                            return;
+                        }
+                        let local = e.position - bounds.origin;
+                        handler(LanesPointer::Up { x: f32::from(local.x), y: f32::from(local.y) }, window, cx);
+                    });
+                }
+            },
+        )
+        .absolute()
+        .size_full();
+        let focus = self.focus.clone();
+        let mut el = div()
+            .id(self.id)
+            .role(Role::Group)
+            .aria_label(self.label)
+            .aria_description(self.help)
+            .test_support()
+            .track_focus(&self.focus)
+            .relative()
+            .w_full()
+            .flex_none()
+            .h(px(height))
+            .text_color(p.fg.hsla())
+            .child(painter);
+        if let Some(handler) = self.on_pointer.clone() {
+            let right = handler.clone();
+            let origin_left = origin.clone();
+            el = el
+                .on_mouse_down(MouseButton::Left, move |e, window, cx| {
+                    focus.focus(window, cx);
+                    let at = origin_left.read(cx).get();
+                    let local = e.position - at;
+                    handler(
+                        LanesPointer::Down {
+                            x: f32::from(local.x),
+                            y: f32::from(local.y),
+                            clicks: e.click_count,
+                            shift: e.modifiers.shift,
+                            alt: e.modifiers.alt,
+                        },
+                        window,
+                        cx,
+                    );
+                })
+                .on_mouse_down(MouseButton::Right, {
+                    let origin = origin.clone();
+                    move |e, window, cx| {
+                        let local = e.position - origin.read(cx).get();
+                        right(LanesPointer::Context { x: f32::from(local.x), y: f32::from(local.y) }, window, cx);
+                    }
+                });
+        }
+        if let Some(handler) = self.on_key.clone() {
+            el = el.on_key_down(move |e, window, cx| {
+                let k = &e.keystroke;
+                let key = LaneKey { key: k.key.clone().into(), ctrl: k.modifiers.control, shift: k.modifiers.shift, alt: k.modifiers.alt };
+                if handler(&key, window, cx) {
+                    cx.stop_propagation();
+                }
+            });
+        }
+        if let Some((x, y, tip)) = tip {
+            // Just above the pill it names, kept on screen.
+            let lines = tip.split('\n').map(|l| div().child(SharedString::from(l.to_owned()))).collect::<Vec<_>>();
+            let card = div()
+                .occlude()
+                .mb(px(4.))
+                .px(px(8.))
+                .py(px(4.))
+                .max_w(px(480.))
+                .bg(p.overlay.hsla())
+                .border_1()
+                .border_color(p.border.hsla())
+                .rounded(Radius::Md.px())
+                .shadow_md()
+                .text_size(Text::Caption.metrics().0)
+                .text_color(p.fg.hsla())
+                .children(lines);
+            el = el.child(
+                div()
+                    .absolute()
+                    .left(px(x))
+                    .top(px(y))
+                    .child(deferred(anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.)).child(card))),
+            );
+        }
+        let el: AnyElement = match self.menu.clone() {
+            Some(source) => {
+                let origin = origin.clone();
+                el.context_menu(move |m: PopupMenu, window, cx: &mut Context<PopupMenu>| {
+                    let at = window.mouse_position() - origin.read(cx).get();
+                    let entries = source(f32::from(at.x), f32::from(at.y), window, cx);
+                    fill_menu(m, &entries, window, cx)
+                })
+                .into_any_element()
+            }
+            None => el.into_any_element(),
+        };
+        el
+    }
+}
+
+// ── The handle between a preview and the dock under it ───────────────────────────────────────────────────────────
+
+/// How far either side of its line the handle can be caught.
+const ROW_REACH: f32 = 5.;
+
+type SizeHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
+type PlainHandler = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// A drag that started on a row splitter.
+#[derive(Clone, Copy)]
+struct RowDrag;
+
+/// Dragging shows nothing under the pointer; the panes move instead.
+struct NoDragPreview;
+
+impl Render for NoDragPreview {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+/// A horizontal drag handle sizing the pane below it (the notetracks dock under the preview): dragging up makes that
+/// pane taller. Lights in the accent colour while hovered. Double-click and the release are the app's to handle.
+///
+/// # Use when
+/// Two panes stacked where the app keeps the lower one's height (and saves it).
+/// # Don't use when
+/// The panes are side by side: use `Splitter`.
+#[derive(IntoElement)]
+pub struct RowSplitter {
+    id: ElementId,
+    height: f32,
+    on_resize: Option<SizeHandler>,
+    on_release: Option<PlainHandler>,
+    on_double: Option<PlainHandler>,
+}
+
+impl RowSplitter {
+    /// `height` is the lower pane's height now.
+    pub fn new(id: impl Into<ElementId>, height: f32) -> Self {
+        RowSplitter { id: id.into(), height, on_resize: None, on_release: None, on_double: None }
+    }
+    /// Called with the lower pane's new height as the pointer moves (unclamped: the app decides).
+    pub fn on_resize(mut self, handler: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
+        self.on_resize = Some(Rc::new(handler));
+        self
+    }
+    /// The drag ended.
+    pub fn on_release(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_release = Some(Rc::new(handler));
+        self
+    }
+    pub fn on_double_click(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_double = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl RenderOnce for RowSplitter {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = Theme::get(cx).palette;
+        let key = SharedString::from(format!("{:?}", self.id));
+        // The pointer's y and the height at the press (GPUI starts the drag a few pixels later), and whether a press
+        // is held, so the release can be told.
+        let pressed: Entity<(Pixels, f32, bool)> =
+            window.use_keyed_state(ElementId::from(SharedString::from(format!("{key}-pressed"))), cx, |_, _| (px(0.), 0., false));
+        let height = self.height;
+        let (down, moved, released) = (pressed.clone(), pressed.clone(), pressed);
+        let double = self.on_double.clone();
+        let release = self.on_release.clone();
+        let mut handle = div()
+            .id(self.id)
+            .test_support()
+            .role(Role::Splitter)
+            .aria_label("Resize the notetracks dock")
+            .aria_value(format!("{height:.0} px"))
+            .flex_none()
+            .w_full()
+            .h(px(ROW_REACH * 2.))
+            .relative()
+            .occlude()
+            .cursor_row_resize()
+            .on_mouse_down(MouseButton::Left, move |e, window, cx| {
+                down.update(cx, |d, _| *d = (e.position.y, height, true));
+                if e.click_count == 2
+                    && let Some(double) = &double
+                {
+                    double(window, cx);
+                }
+            })
+            .on_drag(RowDrag, |_, _, _, cx| cx.new(|_| NoDragPreview))
+            .child(div().absolute().left_0().right_0().top(px(ROW_REACH - 0.5)).h(px(1.)).hover(move |s| s.bg(p.accent.hsla())))
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |_, (), window: &mut Window, _: &mut App| {
+                        let (released, release) = (released.clone(), release.clone());
+                        window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
+                            if phase != DispatchPhase::Bubble || !released.read(cx).2 {
+                                return;
+                            }
+                            released.update(cx, |d, _| d.2 = false);
+                            if let Some(release) = &release {
+                                release(window, cx);
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .size_full(),
+            );
+        if let Some(resize) = self.on_resize {
+            handle = handle.on_drag_move(move |e: &DragMoveEvent<RowDrag>, window, cx| {
+                let (pointer, start, _) = *moved.read(cx);
+                let travel: f32 = (e.event.position.y - pointer).into();
+                resize(start - travel, window, cx);
+            });
+        }
+        handle
+    }
+}
+
+// ── One row of the dock's table ──────────────────────────────────────────────────────────────────────────────────
+
+type PressHandler = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// One note's row in the notetracks table: 32 px, a hairline above, hover and selected states, a tooltip (the
+/// note's problem), and a right-click menu. A press anywhere in it (its fields included) tells the app first, and
+/// the field pressed still gets the press.
+///
+/// # Use when
+/// Apex's notetracks table (app-specific).
+#[derive(IntoElement)]
+pub struct NoteRowFrame {
+    id: ElementId,
+    label: SharedString,
+    selected: bool,
+    tip: Option<SharedString>,
+    on_press: Option<PressHandler>,
+    menu: Vec<MenuEntry>,
+    on_menu: Option<PressHandler>,
+    children: Vec<AnyElement>,
+}
+
+impl NoteRowFrame {
+    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        NoteRowFrame { id: id.into(), label: label.into(), selected: false, tip: None, on_press: None, menu: Vec::new(), on_menu: None, children: Vec::new() }
+    }
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+    pub fn tooltip(mut self, tip: Option<impl Into<SharedString>>) -> Self {
+        self.tip = tip.map(Into::into);
+        self
+    }
+    pub fn on_press(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_press = Some(Rc::new(handler));
+        self
+    }
+    /// The right-click menu; `opening` runs on the right press, before it shows.
+    pub fn menu(mut self, entries: Vec<MenuEntry>, opening: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.menu = entries;
+        self.on_menu = Some(Rc::new(opening));
+        self
+    }
+    pub fn child(mut self, child: impl IntoElement) -> Self {
+        self.children.push(child.into_any_element());
+        self
+    }
+}
+
+impl RenderOnce for NoteRowFrame {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = Theme::get(cx).palette;
+        let hover = p.hover;
+        let mut el = div()
+            .id(self.id)
+            .role(Role::Row)
+            .aria_label(self.label)
+            .aria_selected(self.selected)
+            .test_support()
+            .h(px(32.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .px(px(14.))
+            .border_t_1()
+            .border_color(p.border.hsla())
+            .children(self.children);
+        el = if self.selected { el.bg(hsla(p.accent, 0.16)) } else { el.hover(move |s| s.bg(hover.hsla())) };
+        if let Some(press) = self.on_press {
+            el = el.capture_any_mouse_down(move |e, window, cx| {
+                if e.button == MouseButton::Left {
+                    press(window, cx);
+                }
+            });
+        }
+        if let Some(tip) = self.tip {
+            el = el.tooltip(crate::props::tip(tip));
+        }
+        if let Some(opening) = self.on_menu {
+            el = el.on_mouse_down(MouseButton::Right, move |_, window, cx| opening(window, cx));
+        }
+        if self.menu.is_empty() {
+            el.into_any_element()
+        } else {
+            let menu = Rc::new(self.menu);
+            el.context_menu(move |m: PopupMenu, window, cx| fill_menu(m, &menu, window, cx)).into_any_element()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scenes_compare_by_value() {
+        let a = LanesScene { width: 300., ..Default::default() };
+        assert_eq!(a.clone(), a);
+    }
+}
