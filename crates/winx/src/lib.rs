@@ -15,6 +15,7 @@
 //! - [`app_window`]: another process's exe path, main window and ending it (Chase's runner).
 //! - [`code_page`]: the machine's ANSI code page, which GDTs are written in (Apex).
 //! - [`environment`]: taking a variable out of the environment at startup, so children don't inherit it.
+//! - [`accessibility`]: whether Windows high contrast is on (the apps' Match Windows theme follows it).
 //! - [`locale`]: the regional decimal symbol and the Region settings page (Apex's decimal-comma warning).
 //! - [`file_dialog`]: the open-file dialog with a starting folder and file types (Apex's Browse buttons).
 //! - [`files`]: replacing a file in place and moving one without overwriting, for the GDT save (Apex).
@@ -38,6 +39,7 @@ pub mod foreground;
 pub mod icons;
 pub mod jobs;
 pub mod locale;
+pub mod accessibility;
 pub mod message_box;
 pub mod pipes;
 pub mod processes;
