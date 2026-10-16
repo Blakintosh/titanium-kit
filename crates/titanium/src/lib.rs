@@ -37,6 +37,8 @@ pub mod stories_shell;
 pub mod tabs;
 pub mod props;
 pub mod holes;
+pub mod slider;
+pub mod viewport_ui;
 pub mod stories_props;
 pub mod stories_grid;
 
@@ -103,6 +105,8 @@ pub mod prelude {
     pub use crate::chips::{Chip, ChipEvent, ChipSearchField};
     pub use crate::tabs::{Tab, TabEvent, TabStrip, middle_trim};
     pub use crate::theme::Kind;
+    pub use crate::slider::{Slider, SliderChange, SliderMark, SliderMarks};
+    pub use crate::viewport_ui::{OverlayChip, OverlayGroup, OverlayText, ViewportFrame};
     pub use crate::props::{
         ChoiceEvent, ChoiceField, ChoiceOption, ColorEvent, ColorSwatch, Hsv, KeyMatrix, LabelColumn, LineItem, LineListEditor,
         LineListEvent, MatrixCell, MatrixCellState, PropertyRow, RecordAction, RecordColumn, RecordKey, RecordRow, RecordTable, RefEvent, RefField, RefQuery, RefSource, RefSuggestion, Scrub, ScrubEvent, ScrubNumber, ScrubSpeed,

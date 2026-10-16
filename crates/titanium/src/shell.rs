@@ -199,15 +199,32 @@ pub struct Card {
     children: Vec<AnyElement>,
     grow: bool,
     width: Option<f32>,
+    height: Option<f32>,
     pad: Option<Space>,
+    holed: bool,
 }
 
 impl Card {
     pub fn new() -> Self {
-        Card { children: Vec::new(), grow: false, width: None, pad: None }
+        Card { children: Vec::new(), grow: false, width: None, height: None, pad: None, holed: false }
+    }
+    /// A card that holds a 3D viewport: its surface is painted around the viewport's hole, not under it
+    /// ([`crate::holes::surface_around`]).
+    pub fn holed(mut self) -> Self {
+        self.holed = true;
+        self
+    }
+    /// A height the app worked out (a pane the user sized, a 16:9 render).
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
+        self
     }
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.children.push(child.into_any_element());
+        self
+    }
+    pub fn children(mut self, children: impl IntoIterator<Item = impl IntoElement>) -> Self {
+        self.children.extend(children.into_iter().map(IntoElement::into_any_element));
         self
     }
     pub fn grow(mut self) -> Self {
@@ -234,20 +251,24 @@ impl RenderOnce for Card {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = &Theme::get(cx).palette;
         let mut d = div()
+            .relative()
             .flex()
             .flex_col()
             .min_w_0()
             .min_h_0()
-            .bg(p.card.hsla())
             .border_1()
             .border_color(p.border.hsla())
             .rounded(Radius::Xl.px())
             .overflow_hidden();
+        d = if self.holed { d.child(crate::holes::surface_around(crate::theme::Surface::Card, Radius::Xl)) } else { d.bg(p.card.hsla()) };
         if self.grow {
             d = d.flex_1();
         }
         if let Some(w) = self.width {
             d = d.flex_none().w(px(w));
+        }
+        if let Some(h) = self.height {
+            d = d.flex_none().h(px(h));
         }
         if let Some(pad) = self.pad {
             d = d.p(pad.px()).gap(Space::S2_5.px());

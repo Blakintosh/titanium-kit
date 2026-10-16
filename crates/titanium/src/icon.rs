@@ -45,6 +45,22 @@ pub enum Icon {
     ArrowRight,
     /// ⊘ Disabled.
     Ban,
+    /// ⏸ Pause playback.
+    Pause,
+    /// ⏮ One frame back.
+    StepBack,
+    /// ⏭ One frame on.
+    StepForward,
+    /// A view held on what it shows.
+    Lock,
+    /// A view following what's active.
+    Unlock,
+    /// ⤢ Give a pane the room.
+    Maximize,
+    /// Give the room back.
+    Restore,
+    /// ⧉ Into a window of its own.
+    PopOut,
 }
 
 impl Icon {
@@ -81,6 +97,14 @@ impl Icon {
             Icon::ArrowLeft => IconName::ArrowLeft,
             Icon::ArrowRight => IconName::ArrowRight,
             Icon::Ban => IconName::Ban,
+            Icon::Pause => IconName::Pause,
+            Icon::StepBack => IconName::StepBack,
+            Icon::StepForward => IconName::StepForward,
+            Icon::Lock => IconName::Lock,
+            Icon::Unlock => IconName::LockOpen,
+            Icon::Maximize => IconName::Maximize2,
+            Icon::Restore => IconName::Minimize2,
+            Icon::PopOut => IconName::PictureInPicture2,
         }
     }
 

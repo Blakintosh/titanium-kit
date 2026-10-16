@@ -55,6 +55,8 @@ type Listener = Rc<dyn Fn(&HoleFrame, &mut Window, &mut App)>;
 #[derive(Default)]
 struct WindowHoles {
     current: Vec<Hole>,
+    /// The holes of the frame being painted (set by the backdrop, which paints first).
+    painted: Vec<Hole>,
     listeners: Vec<(u64, Listener)>,
 }
 
@@ -75,6 +77,36 @@ fn registry(cx: &mut App) -> &mut HoleRegistry {
 pub fn hole_window_options(placement: Option<WindowPlacement>, cx: &App) -> WindowOptions {
     let mut options = crate::shell::window_options(false, placement, cx);
     options.window_background = gpui_kit::WindowBackgroundAppearance::Transparent;
+    options
+}
+
+/// Options for a secondary window that hosts holes (a preview popped out): Titanium's title bar, a transparent
+/// background, `min` as its smallest size, and `placement` restored only where the point `grab` in from its top-left
+/// lands on a display's work area; otherwise `default` centred on the main display. Only a windowed placement is
+/// sized; a maximized one opens maximized there.
+pub fn hole_tool_window_options(
+    placement: Option<WindowPlacement>,
+    default: (f32, f32),
+    min: (f32, f32),
+    grab: (f32, f32),
+    cx: &App,
+) -> WindowOptions {
+    let mut options = gpui_kit::component::TitleBar::window_options();
+    options.window_background = gpui_kit::WindowBackgroundAppearance::Transparent;
+    options.window_min_size = Some(size(px(min.0), px(min.1)));
+    let displays: Vec<Bounds<Pixels>> = cx.displays().iter().map(|d| d.visible_bounds()).collect();
+    #[allow(clippy::cast_possible_truncation)]
+    let restored = placement.filter(|p| p.width.is_finite() && p.height.is_finite()).and_then(|p| {
+        let (x, y) = (p.x as f32, p.y as f32);
+        let at = point(px(x + grab.0), px(y + grab.1));
+        displays.iter().any(|d| d.contains(&at)).then(|| {
+            let bounds = Bounds { origin: point(px(x), px(y)), size: size(px((p.width as f32).max(min.0)), px((p.height as f32).max(min.1))) };
+            if p.maximized { gpui_kit::WindowBounds::Maximized(bounds) } else { gpui_kit::WindowBounds::Windowed(bounds) }
+        })
+    });
+    options.window_bounds = restored.or_else(|| {
+        Some(gpui_kit::WindowBounds::Windowed(Bounds::centered(None, size(px(default.0), px(default.1)), cx)))
+    });
     options
 }
 
@@ -127,7 +159,11 @@ fn backdrop() -> impl IntoElement {
         |bounds, (), window, cx| {
             let base = Theme::get(cx).surface_color(Surface::Base).hsla();
             let id = window.window_handle().window_id();
-            let holes = std::mem::take(&mut registry(cx).windows.entry(id).or_default().current);
+            let holes = {
+                let w = registry(cx).windows.entry(id).or_default();
+                w.painted = std::mem::take(&mut w.current);
+                w.painted.clone()
+            };
             for rect in around(bounds, holes.iter().map(|h| h.bounds)) {
                 window.paint_quad(fill(rect, base));
             }
@@ -176,6 +212,35 @@ pub fn punch(
         }),
     }
     Some(clipped)
+}
+
+/// Paints `surface` over the element's bounds except where this frame's holes are, with `radius` corners where a
+/// corner is painted at all. For a pane that holds a viewport (a [`crate::shell::Card`] made `holed`): put it first,
+/// absolutely filling the pane.
+pub fn surface_around(surface: Surface, radius: crate::tokens::Radius) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, cx| {
+            let color = Theme::get(cx).surface_color(surface).hsla();
+            let id = window.window_handle().window_id();
+            let holes: Vec<Bounds<Pixels>> =
+                registry(cx).windows.get(&id).map(|w| w.painted.iter().map(|h| h.bounds).collect()).unwrap_or_default();
+            let r = radius.px();
+            for rect in around(bounds, holes) {
+                let corners = gpui_kit::Corners {
+                    top_left: if rect.left() <= bounds.left() && rect.top() <= bounds.top() { r } else { px(0.) },
+                    top_right: if rect.right() >= bounds.right() && rect.top() <= bounds.top() { r } else { px(0.) },
+                    bottom_left: if rect.left() <= bounds.left() && rect.bottom() >= bounds.bottom() { r } else { px(0.) },
+                    bottom_right: if rect.right() >= bounds.right() && rect.bottom() >= bounds.bottom() { r } else { px(0.) },
+                };
+                window.paint_quad(fill(rect, color).corner_radii(corners));
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 /// Calls `f` after every frame of `window` with that frame's holes. Returns a key for [`remove_listener`].
