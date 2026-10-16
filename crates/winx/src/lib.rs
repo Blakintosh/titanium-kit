@@ -11,6 +11,7 @@
 //! - [`pipes`]: inbound named pipes, for Dragon's progress stream (BB-BUILD-10).
 //! - [`processes`]: finding processes by name and start time (BB-GAME-02).
 //! - [`app_window`]: another process's exe path, main window and ending it (Chase's runner).
+//! - [`code_page`]: the machine's ANSI code page, which GDTs are written in (Apex).
 
 // allow: this crate is the workspace's Win32 boundary. Every call into the `windows` crate is `unsafe`; each block
 // carries a `// SAFETY:` comment and nothing unsafe leaks through the public API.
@@ -21,6 +22,7 @@ mod error;
 mod handle;
 
 pub mod app_window;
+pub mod code_page;
 pub mod dll_dirs;
 pub mod icons;
 pub mod jobs;
