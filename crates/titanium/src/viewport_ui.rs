@@ -99,7 +99,7 @@ impl RenderOnce for ViewportFrame {
         }
         if let Some(center) = self.center {
             frame = frame.child(
-                div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().p(px(12.)).child(div().max_w(px(420.)).child(center)),
+                div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().p(px(12.)).child(div().w_full().max_w(px(420.)).flex().justify_center().child(center)),
             );
         }
         if !self.top_left.is_empty() || !self.top_right.is_empty() {
