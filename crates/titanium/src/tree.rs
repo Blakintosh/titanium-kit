@@ -75,6 +75,15 @@ pub struct TreeNode {
     pub italic: bool,
     /// A small badge after the title: "overrides stock".
     pub tag: Option<SharedString>,
+    /// Edited this session: a ● in the marks slot at the row's end.
+    pub changed: bool,
+    /// Has validation problems: a ⚠ in the marks slot.
+    pub problem: bool,
+    /// A chevron before the row, for an item that holds others under it: `Some(collapsed)`. A click on it is a
+    /// [`TreeEvent::ToggleGroup`].
+    pub chevron: Option<bool>,
+    /// Keeps the chevron's room on a row with none, so the titles of a tree's items line up whether or not they hold others.
+    pub chevron_gap: bool,
 }
 
 impl TreeNode {
@@ -124,6 +133,26 @@ impl TreeNode {
         self.tag = Some(tag.into());
         self
     }
+    /// The ● mark: changed this session.
+    pub fn changed(mut self, changed: bool) -> Self {
+        self.changed = changed;
+        self
+    }
+    /// The ⚠ mark: has validation problems.
+    pub fn problem(mut self, problem: bool) -> Self {
+        self.problem = problem;
+        self
+    }
+    /// A chevron for an item with items under it; `collapsed` says which way it points.
+    pub fn chevron(mut self, collapsed: bool) -> Self {
+        self.chevron = Some(collapsed);
+        self
+    }
+    /// Leaves the chevron's room on a row that has none.
+    pub fn chevron_gap(mut self, gap: bool) -> Self {
+        self.chevron_gap = gap;
+        self
+    }
 }
 
 /// A heading row: a chevron, a label, and an optional count.
@@ -136,9 +165,39 @@ pub struct TreeGroup {
     pub depth: u8,
     /// Shown on hover when the label is shortened (a GDT's file name without folder or extension).
     pub tooltip: Option<SharedString>,
+    /// Faint text after the label (the one type a GDT holds).
+    pub suffix: Option<SharedString>,
+    /// Something under this group was edited this session (● at the row's end, also while it is folded).
+    pub changed: bool,
+    /// Something under this group has validation problems (⚠ at the row's end).
+    pub problem: bool,
+    /// Draws a pin mark after the label (a pinned GDT).
+    pub pinned: bool,
+    /// A section heading ("Pinned", "All assets"): a small faint caption with no chevron that nothing folds.
+    pub heading: bool,
 }
 
 impl TreeGroup {
+    /// A section heading: a caption over the rows below it.
+    pub fn heading(label: impl Into<SharedString>) -> Self {
+        TreeGroup { label: label.into(), heading: true, ..Default::default() }
+    }
+    pub fn suffix(mut self, suffix: impl Into<SharedString>) -> Self {
+        self.suffix = Some(suffix.into());
+        self
+    }
+    pub fn changed(mut self, changed: bool) -> Self {
+        self.changed = changed;
+        self
+    }
+    pub fn problem(mut self, problem: bool) -> Self {
+        self.problem = problem;
+        self
+    }
+    pub fn pinned(mut self, pinned: bool) -> Self {
+        self.pinned = pinned;
+        self
+    }
     pub fn new(label: impl Into<SharedString>, collapsed: bool) -> Self {
         TreeGroup { label: label.into(), collapsed, ..Default::default() }
     }
@@ -341,7 +400,8 @@ fn header_row(
     on_cursor: bool,
     p: &Palette,
 ) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + use<> {
-    let TreeGroup { label, count, collapsed, depth, tooltip } = group;
+    let TreeGroup { label, count, collapsed, depth, tooltip, suffix, changed, problem, pinned, heading } = group;
+    let _ = heading;
     let mut el = div()
         .id(("header", index))
         .role(Role::RowHeader)
@@ -365,11 +425,84 @@ fn header_row(
         .text_color(p.muted.hsla())
         .child(div().flex_none().child(if collapsed { Icon::ChevronRight.xsmall() } else { Icon::ChevronDown.xsmall() }))
         .child(div().min_w_0().truncate().child(label))
-        .children(count.map(|n| div().flex_none().font_weight(gpui_kit::FontWeight::NORMAL).text_color(p.subtle.hsla()).child(n.to_string())));
+        .children(pinned.then(|| div().flex_none().text_color(p.subtle.hsla()).child(Icon::Star.xsmall())))
+        .children(suffix.map(|s| {
+            div().flex_1().min_w_0().truncate().font_weight(gpui_kit::FontWeight::NORMAL).text_size(px(11.)).text_color(p.subtle.hsla()).child(s)
+        }))
+        .children(count.map(|n| div().flex_none().font_weight(gpui_kit::FontWeight::NORMAL).text_color(p.subtle.hsla()).child(n.to_string())))
+        .child(marks(changed, problem, p));
     if let Some(tip) = tooltip {
         el = el.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx));
     }
     el
+}
+
+/// The chevron of an item that holds others: its click folds them and goes no further.
+fn chevron_button<F: Fn(&ClickEvent, &mut Window, &mut App) + 'static>(
+    index: usize,
+    collapsed: bool,
+    toggle: F,
+    p: &Palette,
+) -> impl IntoElement + use<F> {
+    let hover = p.hover;
+    div()
+        .id(("chevron", index))
+        .role(Role::Button)
+        .aria_label(if collapsed { "Expand" } else { "Collapse" })
+        .aria_expanded(!collapsed)
+        .test_support()
+        .flex_none()
+        .size(px(16.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(3.))
+        .text_color(p.muted.hsla())
+        .hover(move |s| s.bg(hover.hsla()))
+        .child(if collapsed { Icon::ChevronRight.xsmall() } else { Icon::ChevronDown.xsmall() })
+        // The press is the chevron's own: it must not also select the row.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |event, window, cx| {
+            cx.stop_propagation();
+            toggle(event, window, cx);
+        })
+}
+
+/// A section heading: a faint caption sitting on the bottom of its row, over what it heads.
+fn heading_row(index: usize, label: SharedString, p: &Palette) -> AnyElement {
+    div()
+        .id(("heading", index))
+        .role(Role::Heading)
+        .aria_label(label.clone())
+        .test_support()
+        .w_full()
+        .h(px(28.))
+        .px(px(10.))
+        .pb(px(4.))
+        .flex()
+        .items_end()
+        .text_size(px(11.))
+        .text_color(p.subtle.hsla())
+        .child(label)
+        .into_any_element()
+}
+
+/// The marks at a row's end: a slot each for ● changed this session and ⚠ has problems, kept on every row whether
+/// lit or not so they line up down the list and one appearing never shortens a name.
+fn marks(changed: bool, problem: bool, p: &Palette) -> gpui_kit::Div {
+    let mut dot = div().id("mark-changed").size(px(12.)).flex().items_center().justify_center();
+    if changed {
+        dot = dot
+            .child(div().size(px(6.)).rounded_full().bg(p.caution.hsla()))
+            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Changed this session").build(window, cx));
+    }
+    let mut warn = div().id("mark-problem").size(px(14.)).flex().items_center().justify_center().text_color(p.danger.hsla());
+    if problem {
+        warn = warn
+            .child(Icon::Warning.xsmall())
+            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Has validation problems").build(window, cx));
+    }
+    div().flex_none().w(px(30.)).flex().items_center().justify_between().child(dot).child(warn)
 }
 
 /// What a row needs from the tree around it.
@@ -403,11 +536,12 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
                 .on_click(emit(TreeEvent::ToggleGroup { index })),
             menu,
         ),
+        TreeRow::Group(group) if group.heading => heading_row(index, group.label, &p),
         TreeRow::Group(group) => {
             with_menu(header_row(index, group, on_cursor, &p).on_click(emit(TreeEvent::ToggleGroup { index })), menu)
         }
         row @ (TreeRow::Item { .. } | TreeRow::Node(_)) => {
-            let TreeNode { key, title, subtitle, suffix, favourite, selected, kind, depth, match_range, cells, italic, tag } = match row {
+            let TreeNode { key, title, subtitle, suffix, favourite, selected, kind, depth, match_range, cells, italic, tag, changed, problem, chevron, chevron_gap } = match row {
                 TreeRow::Item { key, title, subtitle, favourite, selected, cells } => {
                     TreeNode { key, title, subtitle, favourite, selected, cells, ..Default::default() }
                 }
@@ -433,8 +567,11 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
                 // The selection bar's 2 px is always there, so selecting a row doesn't shift its content.
                 .border_l_2()
                 .border_color(gpui_kit::transparent_black())
+                .children(chevron.map(|collapsed| chevron_button(index, collapsed, emit(TreeEvent::ToggleGroup { index }), &p)))
+                .children((chevron.is_none() && chevron_gap).then(|| div().flex_none().w(px(16.))))
                 .child(first)
-                .children(cells.into_iter().zip(widths.iter()).map(|(cell, w)| div().flex_none().w(px(*w)).child(render_cell(cell, cx))));
+                .children(cells.into_iter().zip(widths.iter()).map(|(cell, w)| div().flex_none().w(px(*w)).child(render_cell(cell, cx))))
+                .children((changed || problem || chevron_gap).then(|| marks(changed, problem, &p)));
             el = if selected {
                 let anchor = anchor.clone();
                 el.bg(p.accent.with_alpha(0.15).hsla())
@@ -672,7 +809,16 @@ fn keyboard<S: TreeSource>(
             _ => return,
         };
         cx.stop_propagation();
-        let Some(t) = target else { return };
+        let Some(mut t) = target else { return };
+        // A section heading is a caption, not a place: the cursor steps over it in the direction it was going.
+        let forward = !matches!(k.key.as_str(), "up" | "pageup" | "left" | "end");
+        while source.read(cx).row(t, cx).is_some_and(|r| matches!(&r, TreeRow::Group(g) if g.heading)) {
+            let next = if forward { t + 1 } else { t.wrapping_sub(1) };
+            if next >= count {
+                return;
+            }
+            t = next;
+        }
         cursor.update(cx, |c, _| *c = Some(t));
         scroll.scroll_to_item(t, gpui_kit::ScrollStrategy::Center);
         let is_item = source.read(cx).row(t, cx).is_some_and(|r| !is_group_row(&r) && !matches!(r, TreeRow::Check { .. }));

@@ -68,6 +68,18 @@ pub trait PaletteSource: 'static {
         let _ = query;
         if items.is_empty() { "No commands or projects match".into() } else { "Enter or click to run · ↑/↓ to move · Esc to close".into() }
     }
+    /// Items a slow search finished since `items` answered `query` (a scan on another thread). The palette asks
+    /// whenever the source notifies; `None` leaves the list as it is.
+    fn ready(&mut self, query: &str, cx: &mut App) -> Option<Vec<PaletteItem>> {
+        let _ = (query, cx);
+        None
+    }
+    /// Ctrl+Enter: the app takes the whole query rather than one row (the Explorer keeps it as its filter). True when
+    /// it did, and the palette closes.
+    fn accept_query(&mut self, query: &str, window: &mut Window, cx: &mut App) -> bool {
+        let _ = (query, window, cx);
+        false
+    }
     /// The palette closed, by Esc or after a pick: the app gives the keyboard back to where it was.
     fn closed(&mut self, window: &mut Window, cx: &mut App) {
         let _ = (window, cx);
@@ -87,6 +99,7 @@ struct PaletteState {
     /// Keeps the selected row on screen as the keys move it.
     scroll: gpui_kit::UniformListScrollHandle,
     _sub: Subscription,
+    _ready: Subscription,
 }
 
 impl PaletteState {
@@ -141,9 +154,25 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
                 cx.notify();
             }
         });
+        let ready = cx.observe(&source, |state: &mut PaletteState, source, cx| {
+            let query = state.query.clone();
+            if let Some(items) = source.update(cx, |s, cx| s.ready(&query, cx)) {
+                state.selected = source.read(cx).initial(&query, &items);
+                state.items = items;
+                cx.notify();
+            }
+        });
         let items = source.update(cx, |s, cx| s.items(&initial, cx));
         let selected = source.read(cx).initial(&initial, &items);
-        PaletteState { input: input.clone(), query: initial.to_string(), items, selected, scroll: gpui_kit::UniformListScrollHandle::new(), _sub: sub }
+        PaletteState {
+            input: input.clone(),
+            query: initial.to_string(),
+            items,
+            selected,
+            scroll: gpui_kit::UniformListScrollHandle::new(),
+            _sub: sub,
+            _ready: ready,
+        }
     });
     // The dialog takes focus as it opens; hand it to the search field once it has.
     let focus_input = input.clone();
@@ -165,6 +194,7 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
         let scroll = st.scroll.clone();
         let click_source = source.clone();
         let state_keys = state.clone();
+        let accept_source = source.clone();
         let list = uniform_list("palette-items", count, move |range, _, cx| {
             let p = Theme::get(cx).palette;
             let st = list_state.read(cx);
@@ -188,7 +218,18 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
             .test_support()
             .flex()
             .flex_col()
-            .capture_key_down(move |event: &KeyDownEvent, _, cx| list_keys(&state_keys, event, cx))
+            .capture_key_down(move |event: &KeyDownEvent, window, cx| {
+                let k = &event.keystroke;
+                if k.key == "enter" && k.modifiers.control {
+                    let query = state_keys.read(cx).query.clone();
+                    if accept_source.update(cx, |s, cx| s.accept_query(&query, window, cx)) {
+                        cx.stop_propagation();
+                        window.close_dialog(cx);
+                    }
+                    return;
+                }
+                list_keys(&state_keys, event, cx)
+            })
             .child(crate::field::SearchField::new(&st.input))
             .child(div().mt(px(6.)).child(list))
             .child(

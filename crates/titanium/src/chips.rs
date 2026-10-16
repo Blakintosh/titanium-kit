@@ -136,6 +136,35 @@ impl RenderOnce for ChipSearchField {
         let state_for_keys = self.state.clone();
         let key_emit = emit.clone();
         let state_for_focus = self.state.clone();
+        let has_text = !self.state.read(cx).value().is_empty();
+        let clear = (has_chips || has_text).then(|| {
+            let state = self.state.clone();
+            let emit = emit.clone();
+            let hover = p.hover;
+            div()
+                .id("chip-search-clear")
+                .role(Role::Button)
+                .aria_label("Clear search")
+                .test_support()
+                .flex_none()
+                .size(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(Radius::Xs.px())
+                .cursor_pointer()
+                .text_color(p.muted.hsla())
+                .hover(move |s| s.bg(hover.hsla()))
+                .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Clear search (Esc)").build(window, cx))
+                .child(Icon::Close.xsmall())
+                // The press must not reach the box, which would put the caret back in the text.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    state.update(cx, |s, cx| s.replace_all("", window, cx));
+                    emit(ChipEvent::Clear, window, cx);
+                })
+        });
         let wrap = div()
             .flex_1()
             .min_w_0()
@@ -148,7 +177,7 @@ impl RenderOnce for ChipSearchField {
             .children(chips)
             .child(
                 div().flex_1().min_w(px(96.)).child(
-                    Input::new(&self.state).with_size(Size::Small).appearance(false).cleanable(true).aria_label(self.label.clone()).px(px(2.)),
+                    Input::new(&self.state).with_size(Size::Small).appearance(false).aria_label(self.label.clone()).px(px(2.)),
                 ),
             );
 
@@ -178,7 +207,8 @@ impl RenderOnce for ChipSearchField {
             })
             // Captured, so these run before the text input's own handling of the same keys.
             .capture_key_down(move |event, window, cx| handle_key(event, &state_for_keys, chip_total, &key_emit, window, cx))
-            .child(wrap);
+            .child(wrap)
+            .children(clear);
         if let Some(width) = self.width {
             el = el.w(px(width));
         } else {
