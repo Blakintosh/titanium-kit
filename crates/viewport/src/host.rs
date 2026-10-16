@@ -386,6 +386,23 @@ impl<R: Renderer> ViewportHandle<R> {
         });
     }
 
+    /// [`ViewportHandle::request_redraw`] as a function that doesn't keep the viewport alive: a renderer can hold it
+    /// (to draw again when a load it started finishes) without a cycle. A no-op once the viewport is gone.
+    pub fn redraw_waker(&self) -> Arc<dyn Fn() + Send + Sync> {
+        let weak = Arc::downgrade(&self.inner);
+        Arc::new(move || {
+            if let Some(inner) = weak.upgrade() {
+                let id = inner.id;
+                inner.shared.with(|s| {
+                    if let Some(v) = s.views.get_mut(&id) {
+                        v.dirty = true;
+                        v.asked.get_or_insert_with(Instant::now);
+                    }
+                });
+            }
+        })
+    }
+
     /// Draws every frame (true) or only when asked (false). A renderer can also set this per frame.
     pub fn set_continuous(&self, on: bool) {
         let id = self.inner.id;
