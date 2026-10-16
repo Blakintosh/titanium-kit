@@ -1,0 +1,348 @@
+//! L3 `DataGrid`: rows of cells under a header, with a first column that stays put while the others scroll sideways.
+//! Rows are virtualised (only those in view are built) and so are columns (only those in view, plus a buffer), so a
+//! grid of 400 rows by hundreds of columns costs what is on screen.
+
+use std::rc::Rc;
+
+use gpui_kit::{
+    AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, UniformListScrollHandle, Window, div, px, uniform_list,
+};
+
+use crate::hscroll::{HScroll, HScrollBar};
+use crate::theme::Theme;
+use crate::tokens::Text;
+
+/// What a [`DataGrid`] keeps between frames: where it is scrolled, down and sideways.
+#[derive(Clone, Debug, Default)]
+pub struct GridState {
+    rows: UniformListScrollHandle,
+    columns: HScroll,
+}
+
+impl GridState {
+    pub fn new() -> Self {
+        GridState::default()
+    }
+
+    /// Back to the first row and the first column (a new table opens there).
+    pub fn reset(&self) {
+        self.columns.reset();
+        self.rows.scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
+    }
+
+    /// Scrolls just enough to show `row`.
+    pub fn reveal_row(&self, row: usize) {
+        self.rows.scroll_to_item(row, gpui_kit::ScrollStrategy::Nearest);
+    }
+
+    /// Scrolls sideways just enough to show the scrolling column `left..left + width` (px from the first scrolling
+    /// column's left edge).
+    pub fn reveal_column(&self, left: f32, width: f32) -> bool {
+        self.columns.reveal(left, width)
+    }
+
+    /// How wide the scrolling part was when last drawn (0 before it has been): views that share it out among their
+    /// columns read it.
+    pub fn viewport_width(&self) -> f32 {
+        self.columns.viewport()
+    }
+
+    pub fn columns(&self) -> &HScroll {
+        &self.columns
+    }
+}
+
+type Header = Rc<dyn Fn(usize, &mut Window, &mut App) -> AnyElement>;
+type Lead = Rc<dyn Fn(usize, &mut Window, &mut App) -> AnyElement>;
+type CellFn = Rc<dyn Fn(usize, usize, &mut Window, &mut App) -> AnyElement>;
+type Flag = Rc<dyn Fn(usize) -> bool>;
+type Name = Rc<dyn Fn(usize, usize, &App) -> SharedString>;
+
+/// A grid: a header row, then a row per item, each with a fixed first cell (the item's name) and a cell per column.
+/// The first column stays while the rest scroll sideways (Shift+wheel, a sideways wheel, or the bar under the grid);
+/// the rows scroll down. Cells are the app's elements, built only while in view; a cell of a row's editor is drawn
+/// the way the editor draws itself.
+///
+/// # Use when
+/// Many assets by many properties: table mode, compare.
+/// # Don't use when
+/// One column of rows: use `VirtualList`. A short table inside a form row: use `RecordTable`.
+/// # Example
+/// ```ignore
+/// DataGrid::new("table", "Assets", &self.grid, rows.len(), 250., widths)
+///     .header(move |c, _, _| text(Text::BodyStrong, names[c].clone()).into_any_element())
+///     .lead(move |r, _, _| text(Text::Mono, rows[r].clone()).into_any_element())
+///     .cell(move |r, c, window, cx| cell(r, c, window, cx))
+/// ```
+#[derive(IntoElement)]
+pub struct DataGrid {
+    id: ElementId,
+    label: SharedString,
+    state: GridState,
+    rows: usize,
+    lead_width: f32,
+    widths: Rc<[f32]>,
+    row_height: f32,
+    header_height: f32,
+    lead_header: Option<AnyElement>,
+    header: Option<Header>,
+    lead: Option<Lead>,
+    cell: Option<CellFn>,
+    selected: Option<Flag>,
+    names: Option<Name>,
+    empty: Option<SharedString>,
+    buffer: f32,
+}
+
+impl DataGrid {
+    /// `lead_width` is the fixed first column's width; `widths` the scrolling columns', in px.
+    pub fn new(
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        state: &GridState,
+        rows: usize,
+        lead_width: f32,
+        widths: impl Into<Rc<[f32]>>,
+    ) -> Self {
+        let widths: Rc<[f32]> = widths.into();
+        let widest = widths.iter().copied().fold(0., f32::max);
+        DataGrid {
+            id: id.into(),
+            label: label.into(),
+            state: state.clone(),
+            rows,
+            lead_width,
+            widths,
+            row_height: 32.,
+            header_height: 38.,
+            lead_header: None,
+            header: None,
+            lead: None,
+            cell: None,
+            selected: None,
+            names: None,
+            empty: None,
+            // Columns this far either side of the pane are built too, so a sideways scroll shows them at once.
+            buffer: widest.max(240.),
+        }
+    }
+
+    /// Row height in px (32 by default).
+    pub fn row_height(mut self, height: f32) -> Self {
+        self.row_height = height;
+        self
+    }
+
+    /// Header height in px (38 by default).
+    pub fn header_height(mut self, height: f32) -> Self {
+        self.header_height = height;
+        self
+    }
+
+    /// The fixed first column's header (a select-all checkbox, "Property").
+    pub fn lead_header(mut self, header: impl IntoElement) -> Self {
+        self.lead_header = Some(header.into_any_element());
+        self
+    }
+
+    /// Column `c`'s header.
+    pub fn header(mut self, header: impl Fn(usize, &mut Window, &mut App) -> AnyElement + 'static) -> Self {
+        self.header = Some(Rc::new(header));
+        self
+    }
+
+    /// Row `r`'s first cell.
+    pub fn lead(mut self, lead: impl Fn(usize, &mut Window, &mut App) -> AnyElement + 'static) -> Self {
+        self.lead = Some(Rc::new(lead));
+        self
+    }
+
+    /// Row `r`'s cell in column `c`.
+    pub fn cell(mut self, cell: impl Fn(usize, usize, &mut Window, &mut App) -> AnyElement + 'static) -> Self {
+        self.cell = Some(Rc::new(cell));
+        self
+    }
+
+    /// Rows drawn as selected (a ticked row).
+    pub fn selected(mut self, selected: impl Fn(usize) -> bool + 'static) -> Self {
+        self.selected = Some(Rc::new(selected));
+        self
+    }
+
+    /// Each cell's accessible name ("Damage: 40"): screen readers read it, Chase finds the cell by it.
+    pub fn cell_names(mut self, name: impl Fn(usize, usize, &App) -> SharedString + 'static) -> Self {
+        self.names = Some(Rc::new(name));
+        self
+    }
+
+    /// What the grid says when it has no rows: one plain sentence.
+    pub fn empty(mut self, message: impl Into<SharedString>) -> Self {
+        self.empty = Some(message.into());
+        self
+    }
+}
+
+impl RenderOnce for DataGrid {
+    #[allow(clippy::too_many_lines, reason = "one grid: header, rows, bar")]
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = Theme::get(cx).palette;
+        let scroll = self.state.columns.clone();
+        let content: f32 = self.widths.iter().sum();
+        let (range, before, after) = scroll.visible(&self.widths, self.buffer);
+        let offset = scroll.offset();
+        let hairline = p.border.hsla();
+        let lead_width = self.lead_width;
+        let widths = self.widths.clone();
+
+        // The scrolling part of a row (or the header): the cells in view, shifted by the offset.
+        let strip = Rc::new({
+            let range = range.clone();
+            move |cells: Vec<AnyElement>, names: Option<(usize, &Name, &App)>| {
+                let mut inner =
+                    div().flex().flex_row().flex_none().h_full().ml(px(-offset)).child(div().flex_none().w(px(before)));
+                for (cell, c) in cells.into_iter().zip(range.clone()) {
+                    let base = div()
+                        .flex_none()
+                        .w(px(widths[c]))
+                        .h_full()
+                        .min_w_0()
+                        .px(px(6.))
+                        .flex()
+                        .items_center()
+                        .overflow_hidden()
+                        .border_r_1()
+                        .border_color(hairline)
+                        .child(cell);
+                    inner = inner.child(match names {
+                        Some((r, f, cx)) => base
+                            .id(SharedString::from(format!("cell-{r}-{c}")))
+                            .role(Role::Cell)
+                            .aria_label(f(r, c, cx))
+                            .test_support()
+                            .into_any_element(),
+                        None => base.into_any_element(),
+                    });
+                }
+                inner.child(div().flex_none().w(px(after)))
+            }
+        });
+        let lead_cell = move |child: AnyElement| {
+            div()
+                .flex_none()
+                .w(px(lead_width))
+                .h_full()
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .overflow_hidden()
+                .border_r_1()
+                .border_color(hairline)
+                .child(child)
+        };
+
+        let header_cells: Vec<AnyElement> = match &self.header {
+            Some(h) => range.clone().map(|c| h(c, window, cx)).collect(),
+            None => range.clone().map(|_| div().into_any_element()).collect(),
+        };
+        let header = div()
+            .flex()
+            .flex_row()
+            .w_full()
+            .h(px(self.header_height))
+            .flex_none()
+            .border_b_1()
+            .border_color(p.border_strong.hsla())
+            .bg(p.sunken.hsla())
+            .child(lead_cell(self.lead_header.unwrap_or_else(|| div().into_any_element())))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_hidden()
+                    .child(strip(header_cells, None))
+                    .child(crate::hscroll::measure(scroll.clone(), content)),
+            );
+
+        let (size, line, _, face) = Text::Body.metrics();
+        let body = if self.rows == 0 {
+            div()
+                .flex_1()
+                .min_h(px(0.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .px(px(24.))
+                .text_size(size)
+                .line_height(line)
+                .font_family(face.family())
+                .text_color(p.subtle.hsla())
+                .children(self.empty)
+                .into_any_element()
+        } else {
+            let (lead, cell, selected, names) = (self.lead.clone(), self.cell.clone(), self.selected.clone(), self.names.clone());
+            let row_height = self.row_height;
+            let range = range.clone();
+            let selected_bg = p.accent.with_alpha(0.10).hsla();
+            let strip = strip.clone();
+            let list = uniform_list("grid-rows", self.rows, move |rows, window, cx| {
+                rows.map(|r| {
+                    let first = lead.as_ref().map_or_else(|| div().into_any_element(), |l| l(r, window, cx));
+                    let cells: Vec<AnyElement> = match &cell {
+                        Some(f) => range.clone().map(|c| f(r, c, window, cx)).collect(),
+                        None => range.clone().map(|_| div().into_any_element()).collect(),
+                    };
+                    let mut row = div()
+                        .id(("grid-row", r))
+                        .role(Role::Row)
+                        .flex()
+                        .flex_row()
+                        .w_full()
+                        .h(px(row_height))
+                        .border_b_1()
+                        .border_color(hairline);
+                    if selected.as_ref().is_some_and(|s| s(r)) {
+                        row = row.bg(selected_bg);
+                    }
+                    row.child(lead_cell(first))
+                        .child(div().flex_1().min_w_0().h_full().overflow_hidden().child(strip(cells, names.as_ref().map(|n| (r, n, &*cx)))))
+                        .into_any_element()
+                })
+                .collect()
+            })
+            .size_full()
+            .track_scroll(&self.state.rows);
+            div()
+                .flex_1()
+                .min_h(px(0.))
+                .flex()
+                .flex_col()
+                .child(crate::list::with_scrollbar(list, &self.state.rows))
+                .into_any_element()
+        };
+
+        div()
+            .id(self.id)
+            .role(Role::Grid)
+            .aria_label(self.label)
+            .test_support()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .child(header)
+            .child(body)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_none()
+                    .child(div().flex_none().w(px(lead_width)))
+                    .child(HScrollBar::new(SharedString::from("grid-hscroll"), &scroll)),
+            )
+            .child(crate::hscroll::wheel_catcher(scroll))
+    }
+}

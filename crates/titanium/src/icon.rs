@@ -35,8 +35,12 @@ pub enum Icon {
     AppWindow,
     /// ↶ Undo a row's change.
     Undo,
-    /// ↑ Use the parent's value.
+    /// ↑ Use the parent's value; move a row up.
     ArrowUp,
+    /// ↓ Move a row down.
+    ArrowDown,
+    /// ◀ Copy a value leftwards (compare's take into the base).
+    ArrowLeft,
     /// → Go to what a reference names.
     ArrowRight,
     /// ⊘ Disabled.
@@ -73,6 +77,8 @@ impl Icon {
             Icon::AppWindow => IconName::AppWindow,
             Icon::Undo => IconName::Undo2,
             Icon::ArrowUp => IconName::ArrowUp,
+            Icon::ArrowDown => IconName::ArrowDown,
+            Icon::ArrowLeft => IconName::ArrowLeft,
             Icon::ArrowRight => IconName::ArrowRight,
             Icon::Ban => IconName::Ban,
         }

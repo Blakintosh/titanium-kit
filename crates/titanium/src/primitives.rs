@@ -53,6 +53,7 @@ pub struct Stack {
     id: Option<ElementId>,
     scroll: bool,
     max_height: Option<f32>,
+    min_height: Option<f32>,
     children: Vec<AnyElement>,
 }
 
@@ -89,6 +90,7 @@ impl Stack {
             id: None,
             scroll: false,
             max_height: None,
+            min_height: None,
             children: Vec::new(),
         }
     }
@@ -157,6 +159,12 @@ impl Stack {
         self.max_height = height.px_or_none();
         self
     }
+    /// At least as tall as a control of `size`: a bar whose fields come and go (a bulk bar's hint, then its editor)
+    /// keeps its height, so nothing under it moves.
+    pub fn min_height(mut self, size: crate::tokens::ControlSize) -> Self {
+        self.min_height = Some(f32::from(size.height()));
+        self
+    }
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.children.push(child.into_any_element());
         self
@@ -202,6 +210,10 @@ impl Stack {
         }
         if let Some(h) = self.max_height {
             d = d.max_h(gpui_kit::px(h));
+        }
+        if let Some(h) = self.min_height {
+            // The control's height inside the stack's own padding.
+            d = d.min_h(gpui_kit::px(h) + self.pad_y.px() * 2.);
         }
         (d, self.id, self.children)
     }
@@ -336,6 +348,12 @@ pub fn key_scope(context: &'static str, focus: &gpui_kit::FocusHandle) -> KeySco
 impl KeyScope {
     pub fn on_action<A: gpui_kit::Action>(mut self, handler: impl Fn(&A, &mut Window, &mut App) + 'static) -> Self {
         self.inner = self.inner.on_action(handler);
+        self
+    }
+    /// Handles an action before anything inside sees it (a field's own Ctrl+Z, when the view's undo comes first).
+    /// The handler calls `cx.stop_propagation()` to keep it from the focused element.
+    pub fn capture_action<A: gpui_kit::Action>(mut self, handler: impl Fn(&A, &mut Window, &mut App) + 'static) -> Self {
+        self.inner = self.inner.capture_action(handler);
         self
     }
     pub fn child(mut self, child: impl IntoElement) -> Self {

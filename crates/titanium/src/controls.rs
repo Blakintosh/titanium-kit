@@ -31,12 +31,28 @@ pub struct Checkbox {
     disabled: Option<SharedString>,
     mono: bool,
     label_hidden: bool,
+    mixed: bool,
     on_toggle: Option<ToggleHandler>,
 }
 
 impl Checkbox {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, checked: bool) -> Self {
-        Checkbox { id: id.into(), label: label.into(), checked, disabled: None, mono: false, label_hidden: false, on_toggle: None }
+        Checkbox {
+            id: id.into(),
+            label: label.into(),
+            checked,
+            disabled: None,
+            mono: false,
+            label_hidden: false,
+            mixed: false,
+            on_toggle: None,
+        }
+    }
+    /// Neither checked nor unchecked: a "select all" box over a list some of whose rows are ticked. Drawn with a
+    /// dash; a click reports `true` (the app decides what that means, usually "all").
+    pub fn mixed(mut self) -> Self {
+        self.mixed = true;
+        self
     }
     /// The box alone, in a row that already shows what it's for (a dvar's value cell). The label stays its
     /// accessible name.
@@ -66,17 +82,25 @@ impl RenderOnce for Checkbox {
         let p = &Theme::get(cx).palette;
         let (size, line, weight, face) = if self.mono { Text::Mono.metrics() } else { Text::Body.metrics() };
         let mut boxed = div().size(px(14.)).rounded(px(3.)).flex().items_center().justify_center();
-        boxed = if self.checked {
+        boxed = if self.mixed {
+            boxed.bg(p.accent.hsla()).text_color(p.on(Intent::Accent).hsla()).child(Icon::Minus.xsmall())
+        } else if self.checked {
             boxed.bg(p.accent.hsla()).text_color(p.on(Intent::Accent).hsla()).child(Icon::Check.xsmall())
         } else {
             boxed.border_1().border_color(p.border_strong.hsla()).bg(p.raised.hsla())
         };
-        let checked = self.checked;
+        let (checked, mixed) = (self.checked, self.mixed);
         let mut el = div()
             .id(self.id)
             .role(Role::CheckBox)
             .aria_label(self.label.clone())
-            .aria_toggled(if checked { Toggled::True } else { Toggled::False })
+            .aria_toggled(if mixed {
+                Toggled::Mixed
+            } else if checked {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
             .test_support()
             .track_focus(&focus)
             .focus_ring(cx)
@@ -98,12 +122,13 @@ impl RenderOnce for Checkbox {
             });
         } else if let Some(handler) = self.on_toggle {
             let keyboard = handler.clone();
-            el = el.cursor_pointer().on_click(move |_, window, cx| handler(!checked, window, cx)).on_key_down(
+            let next = mixed || !checked;
+            el = el.cursor_pointer().on_click(move |_, window, cx| handler(next, window, cx)).on_key_down(
                 move |event, window, cx| {
                     // Space toggles a checkbox; Enter is left to the dialog's default button.
                     if crate::focus::is_press(event, &["space"]) {
                         cx.stop_propagation();
-                        keyboard(!checked, window, cx);
+                        keyboard(next, window, cx);
                     }
                 },
             );

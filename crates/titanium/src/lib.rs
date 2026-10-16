@@ -8,6 +8,8 @@ pub mod controls;
 pub mod dialog;
 pub mod field;
 pub mod flow_list;
+pub mod grid;
+pub mod hscroll;
 pub(crate) mod focus;
 pub mod icon;
 pub mod list;
@@ -36,6 +38,7 @@ pub mod tabs;
 pub mod props;
 pub mod holes;
 pub mod stories_props;
+pub mod stories_grid;
 
 use gpui_kit::App;
 
@@ -62,6 +65,8 @@ pub mod actions {
     /// A text field's own keys, which reach the field's ancestors as actions when the field doesn't use them (a
     /// filter's Esc and ↓, a form walking its rows): catch them with `KeyScope::on_action`.
     pub use gpui_kit::component::input::{Enter as InputEnter, Escape as InputEscape, MoveDown as InputMoveDown, MoveUp as InputMoveUp};
+    /// A text field's own Ctrl+Z / Ctrl+Y: a view whose undo comes first catches them with `KeyScope::capture_action`.
+    pub use gpui_kit::component::input::{Redo as InputRedo, Undo as InputUndo};
 }
 
 /// Opening dialogs and the palette over a window.
@@ -81,6 +86,8 @@ pub mod prelude {
     pub use crate::field::{SearchField, TextField, TextInput, TextInputEvent, text_input};
     pub use crate::icon::Icon;
     pub use crate::flow_list::{FlowList, FlowListState};
+    pub use crate::grid::{DataGrid, GridState};
+    pub use crate::hscroll::{HScroll, HScrollBar};
     pub use crate::list::{ListHeight, RowHeight, VirtualList, rows_per_page};
     pub use crate::logview::{LogSource, LogTone, LogView};
     pub use crate::menu::{MenuBar, MenuBarState, MenuButton, MenuEntry, SplitButton};
@@ -98,7 +105,7 @@ pub mod prelude {
     pub use crate::theme::Kind;
     pub use crate::props::{
         ChoiceEvent, ChoiceField, ChoiceOption, ColorEvent, ColorSwatch, Hsv, KeyMatrix, LabelColumn, LineItem, LineListEditor,
-        LineListEvent, MatrixCell, MatrixCellState, PropertyRow, RefEvent, RefField, RefQuery, RefSource, RefSuggestion, Scrub, ScrubEvent, ScrubNumber, ScrubSpeed,
+        LineListEvent, MatrixCell, MatrixCellState, PropertyRow, RecordAction, RecordColumn, RecordKey, RecordRow, RecordTable, RefEvent, RefField, RefQuery, RefSource, RefSuggestion, Scrub, ScrubEvent, ScrubNumber, ScrubSpeed,
     };
     pub use gpui_kit::{
         AnyElement, App, AppContext, ClipboardItem, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render, SharedString,
