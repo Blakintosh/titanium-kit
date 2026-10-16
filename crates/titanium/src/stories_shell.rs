@@ -22,7 +22,20 @@ pub fn stories() -> Stories {
         Story { name: "shell/tab-strip-few", render: |window, cx| tab_strip(window, cx, 3) },
         Story { name: "shell/chip-search", render: chip_search },
         Story { name: "shell/tree-nested", render: tree_nested },
+        Story { name: "shell/collapsed-pane", render: collapsed_pane },
     ]
+}
+
+// --- Collapsed pane ----------------------------------------------------------------------------------------
+
+/// A hidden Explorer's strip beside a card: hover lights it, Tab rings it, Enter or a click would bring the pane back.
+fn collapsed_pane(_: &mut Window, _: &mut App) -> AnyElement {
+    hstack()
+        .grow()
+        .gap(Space::S2)
+        .child(crate::splitter::CollapsedPane::new("explorer-strip", "Show Explorer", "Show Explorer (Ctrl+B)"))
+        .child(panel(Surface::Card).grow().pad(Space::S4).child(text(Text::Body, "The editor").fg(Fg::Muted)))
+        .into_any_element()
 }
 
 // --- Tab strip ---------------------------------------------------------------------------------------------
