@@ -296,6 +296,10 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
                 window.defer(cx, move |window, cx| source.update(cx, |s, cx| s.closed(window, cx)));
             })
             .on_ok(move |_, window, cx| {
+                // A side panel's field takes Enter for itself (the dialog's confirm key reaches here first).
+                if ok_source.update(cx, |s, cx| s.intercept_enter(window, cx)) {
+                    return false;
+                }
                 let Some(index) = ok_state.read(cx).selected else { return false };
                 if !ok_state.read(cx).items.get(index).is_some_and(PaletteItem::selectable) {
                     return false;
