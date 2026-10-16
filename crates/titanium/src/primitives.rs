@@ -361,6 +361,17 @@ impl KeyScope {
         self.inner = self.inner.on_key_down(handler);
         self
     }
+    /// The mouse's back and forward buttons anywhere inside: `forward` is false for back. Windows apps navigate on
+    /// them (Apex's history, AP-WIN-18).
+    pub fn on_navigate(mut self, handler: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
+        use gpui_kit::{MouseButton, NavigationDirection};
+        let handler = std::rc::Rc::new(handler);
+        for (direction, forward) in [(NavigationDirection::Back, false), (NavigationDirection::Forward, true)] {
+            let handler = handler.clone();
+            self.inner = self.inner.on_mouse_down(MouseButton::Navigate(direction), move |_, window, cx| handler(forward, window, cx));
+        }
+        self
+    }
     /// A modifier key went down or up while focus is inside (Ctrl released ends a Ctrl+Tab walk).
     pub fn on_modifiers_changed(mut self, handler: impl Fn(&gpui_kit::ModifiersChangedEvent, &mut Window, &mut App) + 'static) -> Self {
         self.inner = self.inner.on_modifiers_changed(handler);
