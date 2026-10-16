@@ -15,6 +15,7 @@
 //! - [`app_window`]: another process's exe path, main window and ending it (Chase's runner).
 //! - [`code_page`]: the machine's ANSI code page, which GDTs are written in (Apex).
 //! - [`environment`]: taking a variable out of the environment at startup, so children don't inherit it.
+//! - [`locale`]: the regional decimal symbol and the Region settings page (Apex's decimal-comma warning).
 //! - [`files`]: replacing a file in place and moving one without overwriting, for the GDT save (Apex).
 
 // allow: this crate is the workspace's Win32 boundary. Every call into the `windows` crate is `unsafe`; each block
@@ -34,6 +35,7 @@ pub mod files;
 pub mod foreground;
 pub mod icons;
 pub mod jobs;
+pub mod locale;
 pub mod message_box;
 pub mod pipes;
 pub mod processes;

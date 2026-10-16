@@ -1,0 +1,163 @@
+//! A drag handle between two side-by-side panes, and the fixed-width pane it resizes. The app keeps the width (and
+//! saves it); the handle only reports where the pointer took it.
+
+use std::rc::Rc;
+
+use gpui_kit::{
+    AnyElement, App, AppContext as _, DragMoveEvent, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement, Pixels, Render, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window, div,
+    px,
+};
+
+use crate::theme::Theme;
+
+/// How far either side of its line the handle can be caught (the strip is twice this wide).
+const REACH: f32 = 4.;
+
+/// Which pane the handle sizes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    /// The pane left of the handle (an Explorer): dragging right widens it.
+    Leading,
+    /// The pane right of the handle (an Inspector): dragging left widens it.
+    Trailing,
+}
+
+/// A pane of a width the app worked out (one the user sized): it keeps that width whatever its content wants.
+///
+/// # Use when
+/// A side pane the user can resize with a [`Splitter`].
+/// # Example
+/// ```ignore
+/// hstack().child(SizedPane::new(width).child(explorer)).child(Splitter::new("explorer-split", Edge::Leading, width, 200., 480.)).child(editor)
+/// ```
+#[derive(IntoElement)]
+pub struct SizedPane {
+    width: f32,
+    children: Vec<AnyElement>,
+}
+
+impl SizedPane {
+    pub fn new(width: f32) -> Self {
+        SizedPane { width, children: Vec::new() }
+    }
+    pub fn child(mut self, child: impl IntoElement) -> Self {
+        self.children.push(child.into_any_element());
+        self
+    }
+}
+
+impl RenderOnce for SizedPane {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        div().flex().flex_col().flex_none().min_h_0().w(px(self.width)).children(self.children)
+    }
+}
+
+type Resize = Rc<dyn Fn(f32, &mut Window, &mut App)>;
+type Reset = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// A drag handle: lights in the accent colour while hovered or dragged. Double-click resets to the default width.
+///
+/// # Use when
+/// Two panes side by side where the user decides how much room each gets.
+/// # Don't use when
+/// The panes are stacked: use `VerticalSplit`.
+#[derive(IntoElement)]
+pub struct Splitter {
+    id: ElementId,
+    edge: Edge,
+    width: f32,
+    min: f32,
+    max: f32,
+    on_resize: Option<Resize>,
+    on_reset: Option<Reset>,
+}
+
+impl Splitter {
+    /// `width` is the sized pane's width now; the handle reports widths between `min` and `max`.
+    pub fn new(id: impl Into<ElementId>, edge: Edge, width: f32, min: f32, max: f32) -> Self {
+        Splitter { id: id.into(), edge, width, min, max, on_resize: None, on_reset: None }
+    }
+    /// Called with the new width as the pointer moves.
+    pub fn on_resize(mut self, handler: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
+        self.on_resize = Some(Rc::new(handler));
+        self
+    }
+    /// Called on a double-click: the app puts the pane back to its default width.
+    pub fn on_reset(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_reset = Some(Rc::new(handler));
+        self
+    }
+}
+
+/// A drag that started on a handle.
+#[derive(Clone, Copy)]
+struct HandleDrag;
+
+/// Dragging shows nothing under the pointer; the panes move instead.
+struct NoPreview;
+
+impl Render for NoPreview {
+    fn render(&mut self, _: &mut Window, _: &mut gpui_kit::Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+impl RenderOnce for Splitter {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = Theme::get(cx).palette;
+        let key = SharedString::from(format!("{:?}", self.id));
+        // Where the pointer and the width were when the handle was pressed: GPUI starts the drag a few pixels
+        // later, so the width follows the pointer's travel from the press.
+        let pressed: Entity<(Pixels, f32)> =
+            window.use_keyed_state(ElementId::from(SharedString::from(format!("{key}-pressed"))), cx, |_, _| (px(0.), 0.));
+        let (width, edge, min, max) = (self.width, self.edge, self.min, self.max);
+        let down = pressed.clone();
+        let resize = self.on_resize.clone();
+        let reset = self.on_reset.clone();
+        let mut handle = div()
+            .id(self.id)
+            .test_support()
+            .role(Role::Splitter)
+            .aria_label("Resize the panes")
+            .aria_value(format!("{width:.0} px"))
+            .flex_none()
+            .h_full()
+            .w(px(REACH * 2.))
+            // Overlap the neighbouring gutters so the visible gap stays as designed.
+            .mx(px(-REACH))
+            .relative()
+            .occlude()
+            .cursor_col_resize()
+            .on_mouse_down(MouseButton::Left, move |e, window, cx| {
+                down.update(cx, |d, _| *d = (e.position.x, width));
+                if e.click_count == 2
+                    && let Some(reset) = &reset
+                {
+                    reset(window, cx);
+                }
+            })
+            .on_drag(HandleDrag, |_, _, _, cx| cx.new(|_| NoPreview))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(REACH - 0.5))
+                    .w(px(1.))
+                    .hover(|s| s.bg(p.accent.hsla())),
+            );
+        if let Some(resize) = resize {
+            handle = handle.on_drag_move(move |e: &DragMoveEvent<HandleDrag>, window, cx| {
+                let (pointer, start) = *pressed.read(cx);
+                let travel: f32 = (e.event.position.x - pointer).into();
+                let next = match edge {
+                    Edge::Leading => start + travel,
+                    Edge::Trailing => start - travel,
+                };
+                resize(next.clamp(min, max), window, cx);
+            });
+        }
+        handle
+    }
+}
