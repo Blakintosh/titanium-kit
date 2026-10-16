@@ -52,6 +52,7 @@ pub struct Stack {
     width: Option<crate::tokens::Width>,
     id: Option<ElementId>,
     scroll: bool,
+    wrap: bool,
     max_height: Option<f32>,
     min_height: Option<f32>,
     children: Vec<AnyElement>,
@@ -89,6 +90,7 @@ impl Stack {
             width: None,
             id: None,
             scroll: false,
+            wrap: false,
             max_height: None,
             min_height: None,
             children: Vec::new(),
@@ -148,6 +150,11 @@ impl Stack {
         self.id = Some(id.into());
         self
     }
+    /// A row that runs on to the next line when its children don't fit (pills, chips).
+    pub fn wrap(mut self) -> Self {
+        self.wrap = true;
+        self
+    }
     /// Scrolls vertically when the children don't fit (a side column of details). The id names it for Chase.
     pub fn scroll(mut self, id: impl Into<ElementId>) -> Self {
         self.id = Some(id.into());
@@ -190,6 +197,9 @@ impl Stack {
             Some(Justify::End) => d.justify_end(),
             Some(Justify::Between) => d.justify_between(),
         };
+        if self.wrap {
+            d = d.flex_wrap();
+        }
         if self.grow {
             d = d.flex_1().min_w_0().min_h_0();
         }
