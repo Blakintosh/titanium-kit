@@ -155,6 +155,12 @@ pub fn pick_files(multiple: bool, prompt: SharedString, cx: &App) -> impl std::f
     async move { rx.await.ok()?.ok()?.filter(|paths| !paths.is_empty()) }
 }
 
+/// The system's folder picker. Resolves to `None` when cancelled.
+pub fn pick_folder(prompt: SharedString, cx: &App) -> impl std::future::Future<Output = Option<PathBuf>> + use<> {
+    let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(prompt) });
+    async move { rx.await.ok()?.ok()?.and_then(|paths| paths.into_iter().next()) }
+}
+
 /// The system's save picker, opening in `directory` with `suggested` as the name. Resolves to `None` when cancelled.
 pub fn pick_save_path(directory: &std::path::Path, suggested: &str, cx: &App) -> impl std::future::Future<Output = Option<PathBuf>> + use<> {
     let rx = cx.prompt_for_new_path(directory, Some(suggested));

@@ -84,7 +84,7 @@ pub mod prelude {
     pub use crate::controls::{Badge, Checkbox, Dot, EmptyState, FilterChip, Kbd, ProgressLine, Segmented, StatusPill};
     pub use crate::dialog::{DialogSpec, Field, Verb};
     pub use crate::lists::{Banner, CheckRow, CheckStatus, Glyph, ListRow};
-    pub use crate::media::{AreaHeight, DropZone, TextArea, TextAreaState, ThumbSize, Thumbnail, pick_files, pick_save_path, text_area};
+    pub use crate::media::{AreaHeight, DropZone, TextArea, TextAreaState, ThumbSize, Thumbnail, pick_files, pick_folder, pick_save_path, text_area};
     pub use crate::tool_window::ToolShell;
     pub use crate::field::{SearchField, TextField, TextInput, TextInputEvent, text_input};
     pub use crate::icon::Icon;
