@@ -251,10 +251,11 @@ pub struct Label {
     tooltip: Option<SharedString>,
     intent: Option<crate::theme::Intent>,
     strike: bool,
+    italic: bool,
 }
 
 pub fn text(style: Text, content: impl Into<SharedString>) -> Label {
-    Label { style, fg: Fg::Default, content: content.into(), truncate: false, tooltip: None, intent: None, strike: false }
+    Label { style, fg: Fg::Default, content: content.into(), truncate: false, tooltip: None, intent: None, strike: false, italic: false }
 }
 
 impl Label {
@@ -271,6 +272,11 @@ impl Label {
     /// One line, ending in an ellipsis when it doesn't fit.
     pub fn truncate(mut self) -> Self {
         self.truncate = true;
+        self
+    }
+    /// Slanted: a thing that isn't yours (a shipped alias).
+    pub fn italic(mut self) -> Self {
+        self.italic = true;
         self
     }
     /// A line through the text: the value a choice had before it was replaced.
@@ -303,6 +309,9 @@ impl RenderOnce for Label {
         }
         if self.strike {
             d = d.line_through();
+        }
+        if self.italic {
+            d = d.italic();
         }
         match self.tooltip {
             Some(tip) => d

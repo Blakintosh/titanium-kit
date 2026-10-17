@@ -112,6 +112,7 @@ pub struct ListRow {
     id: ElementId,
     title: SharedString,
     mono: bool,
+    italic: bool,
     detail: Option<SharedString>,
     /// The category dot's column, reserved when set (`Some(None)`: a row of a kindless type keeps its title aligned).
     kind: Option<Option<Kind>>,
@@ -129,6 +130,7 @@ impl ListRow {
             id: id.into(),
             title: title.into(),
             mono: false,
+            italic: false,
             detail: None,
             kind: None,
             leading: None,
@@ -154,6 +156,11 @@ impl ListRow {
     /// The title in the data face (file names).
     pub fn mono(mut self) -> Self {
         self.mono = true;
+        self
+    }
+    /// The title slanted: a shipped thing that isn't the user's (Apex's stock aliases).
+    pub fn italic(mut self) -> Self {
+        self.italic = true;
         self
     }
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
@@ -218,7 +225,10 @@ impl RenderOnce for ListRow {
                     .flex_1()
                     .min_w_0()
                     .gap(px(1.))
-                    .child(crate::primitives::text(title_style, self.title).fg(if self.dimmed { Fg::Subtle } else { Fg::Default }).truncate())
+                    .child({
+                        let title = crate::primitives::text(title_style, self.title).fg(if self.dimmed { Fg::Subtle } else { Fg::Default }).truncate();
+                        if self.italic { title.italic() } else { title }
+                    })
                     .children(self.detail.map(|d| crate::primitives::text(Text::Caption, d).fg(Fg::Muted).truncate())),
             )
             .children(self.trailing);

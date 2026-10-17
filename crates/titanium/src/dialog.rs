@@ -62,6 +62,8 @@ pub struct DialogSpec {
     pub on_close: Option<DialogAction>,
     /// Only Cancel shows (while the work can only be stopped).
     pub hide_primary: bool,
+    /// Cancel is disabled (the reason is its tooltip), even with a guard: work that can't be stopped.
+    pub cancel_locked: Option<SharedString>,
 }
 
 impl DialogSpec {
@@ -84,6 +86,7 @@ impl DialogSpec {
             guard: None,
             on_close: None,
             hide_primary: false,
+            cancel_locked: None,
         }
     }
 
@@ -142,6 +145,11 @@ impl DialogSpec {
         self.on_close = Some(Rc::new(on_close));
         self
     }
+    /// Cancel is disabled while `reason` is set, and Esc does nothing (work that can't be stopped).
+    pub fn lock_cancel(mut self, reason: Option<SharedString>) -> Self {
+        self.cancel_locked = reason;
+        self
+    }
     pub fn hide_primary(mut self, hide: bool) -> Self {
         self.hide_primary = hide;
         self
@@ -172,6 +180,9 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
         // A guarded dialog's Cancel stays live while busy: it's how the work is stopped.
         if spec.busy && !spec.informational && spec.guard.is_none() {
             cancel = cancel.disabled("Wait for it to finish.");
+        }
+        if let Some(reason) = spec.cancel_locked.clone() {
+            cancel = cancel.disabled(reason);
         }
         let primary = (!spec.informational).then(|| {
             let action = spec.on_primary.clone();
@@ -229,11 +240,12 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
             false
         });
         let guard = spec.guard.clone();
+        let locked = spec.cancel_locked.is_some();
         let closed = spec.on_close.clone();
         dialog
             .w(px(spec.width.px()))
             .close_button(false)
-            .on_cancel(move |_, window, cx| guard.as_ref().is_none_or(|g| g(window, cx)))
+            .on_cancel(move |_, window, cx| !locked && guard.as_ref().is_none_or(|g| g(window, cx)))
             .on_close(move |_, window, cx| {
                 if let Some(closed) = &closed {
                     closed(window, cx);

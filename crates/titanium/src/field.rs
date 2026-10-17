@@ -25,14 +25,20 @@ pub struct TextField {
     state: Entity<TextInput>,
     mono: bool,
     locked: bool,
+    selectable: bool,
 }
 
 impl TextField {
     pub fn new(state: &Entity<TextInput>) -> Self {
-        TextField { state: state.clone(), mono: false, locked: false }
+        TextField { state: state.clone(), mono: false, locked: false, selectable: false }
     }
     pub fn mono(mut self) -> Self {
         self.mono = true;
+        self
+    }
+    /// Text the user can select and copy but not change, drawn as plain text (a read-only value in a details pane).
+    pub fn selectable(mut self) -> Self {
+        self.selectable = true;
         self
     }
     /// Inputs lock while their dialog's work runs (`DialogSpec::busy`); the dialog says why.
@@ -45,6 +51,9 @@ impl TextField {
 impl RenderOnce for TextField {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let mut input = Input::new(&self.state).disabled(self.locked);
+        if self.selectable {
+            input = input.readonly(true).appearance(false);
+        }
         if self.mono {
             input = input.font_family(crate::tokens::Text::Mono.family());
         }
