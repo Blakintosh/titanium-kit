@@ -181,6 +181,8 @@ pub(super) async fn timed(
             None => (true, String::new()),
         };
         note = why;
+        // Looking at the tree costs CPU too; it isn't the app's, so the next tick starts after it.
+        last = cycles();
         if !wanted || (clock.is_some() && busy(cost)) {
             charged += cost;
             busy_wall = wall.elapsed();
