@@ -57,7 +57,8 @@ pub enum Request {
     /// One measured gate iteration (`gate` blocks in scenarios, `chase perf run`): applies `action` (a key, text,
     /// click, hover, scroll or set), then draws frames until the app is idle again (and, with `until`, until that
     /// selector is visible). The reply is a JSON [`Timing`].
-    Timed { action: Box<Request>, #[serde(default)] until: Option<String> },
+    /// `settle_ms`: keep drawing frames for at least this long after the input (work a timer or a thread delivers later).
+    Timed { action: Box<Request>, #[serde(default)] until: Option<String>, #[serde(default)] settle_ms: Option<u64> },
     /// One wheel scroll of `delta` px (positive scrolls down) over `selector` or the window centre.
     Scroll { selector: Option<String>, delta: f32 },
 }
@@ -69,9 +70,9 @@ pub enum Response {
     Err { message: String },
 }
 
-/// What a [`Request::Timed`] measured. `cpu_ms` is the UI thread's own CPU time from the input to the last frame that
-/// had work in it (wall time when `thread_cpu` is false); `wall_ms` is the clock time to the same moment, which
-/// includes waiting for vsync and for other processes.
+/// What a [`Request::Timed`] measured. `cpu_ms` is the UI thread's own CPU time for the input and the frames that had
+/// work in it (wall time when `thread_cpu` is false); `wall_ms` is the clock time from the input to the last of those
+/// frames, which includes waiting for vsync, for timers and for other processes.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Timing {
     pub cpu_ms: f64,

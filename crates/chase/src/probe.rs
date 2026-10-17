@@ -130,7 +130,7 @@ async fn handle(request: Request, window: AnyWindowHandle, host: &Host, cx: &mut
         request @ (Request::Scroll { .. } | Request::Key { .. } | Request::Type { .. } | Request::Set { .. }) => {
             on_window(cx, &mut |window: &mut Window, cx: &mut App| gate::apply_input(&request, host, window, cx))
         }
-        Request::Timed { action, until } => gate::timed(*action, until, window, host, cx).await,
+        Request::Timed { action, until, settle_ms } => gate::timed(*action, until, settle_ms, window, host, cx).await,
         Request::Wait => next_frame(window, cx).await.map(|()| "drawn".into()),
         Request::Quit => {
             // Shortly after replying: quitting ends the process, reply and all.

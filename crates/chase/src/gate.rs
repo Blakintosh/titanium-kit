@@ -13,7 +13,8 @@
 //! iteration runs the `before` steps, the one `time` step (measured: the UI thread's own CPU time from the input to
 //! the last frame with work in it), then the `after` steps. `time key a b c` and `time type abc` press the next
 //! key (or type the next character) each iteration, wrapping round; `time click <sel> until <sel>` also waits for
-//! the second selector to be visible. After the warm-up the median must meet the budget and the 95th percentile
+//! the second selector to be visible, and `settle <ms>` keeps drawing for at least that long (work a debounce timer
+//! delivers later). `before every 7 <step>` runs a step on every seventh iteration only. After the warm-up the median must meet the budget and the 95th percentile
 //! (nearest rank) may run over it by the file's `p95_slack`, the rule the C# Shots gates used.
 
 use std::collections::BTreeMap;
@@ -112,6 +113,18 @@ pub fn judge(name: &str, label: &str, budget: Budget, slack: f64, mut samples: S
     Verdict { pass, line }
 }
 
+/// `every 7 key escape` is a step for every seventh iteration (the first included); a plain step is for each.
+fn every(rest: &str) -> anyhow::Result<(usize, String)> {
+    match rest.strip_prefix("every ") {
+        Some(more) => {
+            let (n, step) = more.trim().split_once(' ').context("every <n> <step>")?;
+            let n = n.parse::<usize>().ok().filter(|n| *n > 0).context("every <n>: a number above 0")?;
+            Ok((n, step.trim().to_string()))
+        }
+        None => Ok((1, rest.to_string())),
+    }
+}
+
 /// A parsed `gate … end` block.
 #[derive(Debug, PartialEq)]
 pub struct Gate {
@@ -119,11 +132,12 @@ pub struct Gate {
     pub label: String,
     pub warmup: usize,
     pub runs: usize,
-    before: Vec<String>,
-    after: Vec<String>,
+    before: Vec<(usize, String)>,
+    after: Vec<(usize, String)>,
     verb: String,
     args: String,
     until: Option<String>,
+    settle_ms: Option<u64>,
 }
 
 impl Gate {
@@ -151,8 +165,8 @@ impl Gate {
         for line in body {
             let (head, rest) = line.split_once(' ').map_or((*line, ""), |(h, r)| (h, r.trim()));
             match head {
-                "before" => before.push(rest.to_string()),
-                "after" => after.push(rest.to_string()),
+                "before" => before.push(every(rest)?),
+                "after" => after.push(every(rest)?),
                 "time" if time.is_some() => bail!("a gate has one `time` step"),
                 "time" => time = Some(rest.to_string()),
                 _ => bail!("in a gate, a line starts with before, time or after: {line}"),
@@ -163,11 +177,15 @@ impl Gate {
             Some((action, until)) => (action.trim(), Some(until.trim().to_string())),
             None => (time.as_str(), None),
         };
+        let (action, settle_ms) = match action.rsplit_once(" settle ") {
+            Some((action, ms)) => (action.trim(), Some(ms.trim().parse::<u64>().context("settle <ms>")?)),
+            None => (action, None),
+        };
         let (verb, args) = action.split_once(' ').map_or((action, ""), |(v, a)| (v, a.trim()));
         if !["key", "type", "click", "right", "hover", "scroll", "set"].contains(&verb) {
             bail!("`time {verb}` isn't something to measure: key, type, click, right, hover, scroll or set");
         }
-        Ok(Gate { name, label, warmup, runs, before, after, verb: verb.into(), args: args.into(), until })
+        Ok(Gate { name, label, warmup, runs, before, after, verb: verb.into(), args: args.into(), until, settle_ms })
     }
 
     /// The request for iteration `i`.
@@ -194,7 +212,7 @@ impl Gate {
             }
             other => bail!("`time {other}`"),
         };
-        Ok(Request::Timed { action: Box::new(action), until: self.until.clone() })
+        Ok(Request::Timed { action: Box::new(action), until: self.until.clone(), settle_ms: self.settle_ms })
     }
 
     /// Runs the warm-up and the timed iterations. `step` runs an ordinary scenario step (the `before` and `after` lines).
@@ -207,8 +225,10 @@ impl Gate {
         let budget = budgets.get(&self.name)?;
         let mut samples = Samples { cpu: Vec::new(), wall: Vec::new(), warmup: self.warmup, thread_cpu: true };
         for i in 0..self.warmup + self.runs {
-            for line in &self.before {
-                step(line).with_context(|| format!("before: {line}"))?;
+            for (every, line) in &self.before {
+                if i % every == 0 {
+                    step(line).with_context(|| format!("before: {line}"))?;
+                }
             }
             let reply = send(self.request(i)?).with_context(|| format!("iteration {i} of {}", self.name))?;
             let timing: Timing = serde_json::from_str(&reply).with_context(|| format!("reading the timing: {reply}"))?;
@@ -217,8 +237,10 @@ impl Gate {
                 samples.cpu.push(timing.cpu_ms);
                 samples.wall.push(timing.wall_ms);
             }
-            for line in &self.after {
-                step(line).with_context(|| format!("after: {line}"))?;
+            for (every, line) in &self.after {
+                if i % every == 0 {
+                    step(line).with_context(|| format!("after: {line}"))?;
+                }
             }
         }
         Ok(judge(&self.name, &self.label, budget, budgets.slack, samples))
@@ -271,13 +293,23 @@ mod tests {
         let gate = Gate::parse(r##"filter_keystroke warmup 2 runs 7 "Explorer filter""##, &["before key ctrl-f", "time type ab until #results", "after key escape"]).unwrap();
         assert_eq!((gate.warmup, gate.runs, gate.label.as_str()), (2, 7, "Explorer filter"));
         let sent = |i| match gate.request(i).unwrap() {
-            Request::Timed { action, until } => (format!("{action:?}"), until),
+            Request::Timed { action, until, .. } => (format!("{action:?}"), until),
             other => panic!("{other:?}"),
         };
         assert!(sent(0).0.contains("\"a\"") && sent(1).0.contains("\"b\"") && sent(2).0.contains("\"a\""));
         assert_eq!(sent(0).1.as_deref(), Some("#results"));
         let keys = Gate::parse("arrow_step", &["time key down up"]).unwrap();
         assert!(format!("{:?}", keys.request(1).unwrap()).contains("\"up\""));
+    }
+
+    #[test]
+    fn settle_and_every_steps() {
+        let gate = Gate::parse("clear", &["before every 3 key ctrl-a", "before wait 400", "time key escape settle 300 until #empty"]).unwrap();
+        assert_eq!(gate.settle_ms, Some(300));
+        assert_eq!(gate.until.as_deref(), Some("#empty"));
+        assert_eq!(gate.before, vec![(3, "key ctrl-a".to_string()), (1, "wait 400".to_string())]);
+        assert!(Gate::parse("x", &["before every 0 key a", "time key a"]).is_err());
+        assert!(Gate::parse("x", &["time key a settle soon"]).is_err());
     }
 
     #[test]

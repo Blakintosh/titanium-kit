@@ -107,13 +107,14 @@ const SETTLE_LIMIT: Duration = Duration::from_secs(5);
 
 /// One measured iteration of a gate. Frames are the platform's own (`next_frame`), so work the input leaves for later
 /// frames, and results that arrive from other threads, are all counted, as the C# gates counted queued jobs and
-/// layout. The number is the UI thread's CPU time from the input to the end of the last frame that had work in it
-/// (more than a resting frame costs); the quiet frames that prove the app is idle are not charged. The first frame
-/// after the input always counts. Presenting is in the frame, so these numbers run a little above the C# ones, which
-/// stopped before the compositor.
+/// layout. The number is the UI thread's CPU time for the input, the first frame after it, and every later frame that
+/// had work in it (cost more than a resting frame); the quiet frames that prove the app is idle are not charged, so a
+/// timer firing 150 ms later is counted without the idle frames before it. Presenting is in the frame, so these numbers
+/// run a little above the C# ones, which stopped before the compositor.
 pub(super) async fn timed(
     action: Request,
     until: Option<String>,
+    settle_ms: Option<u64>,
     window: AnyWindowHandle,
     host: &Host,
     cx: &mut AsyncApp,
@@ -142,8 +143,9 @@ pub(super) async fn timed(
     let wall = Instant::now();
     let start = cycles();
     cx.update_window(window, |_, window, cx| apply_input(&action, host, window, cx)).map_err(|e| e.to_string())??;
-    let mut busy_end = cycles();
+    let mut charged = spent(start, cycles(), wall.elapsed());
     let mut busy_wall = wall.elapsed();
+    let settle = Duration::from_millis(settle_ms.unwrap_or(0));
     let (mut frames, mut quiet) = (0u32, 0u32);
     loop {
         let (before, at) = (cycles(), Instant::now());
@@ -151,14 +153,15 @@ pub(super) async fn timed(
         let (now, took) = (cycles(), at.elapsed());
         frames += 1;
         let wanted = until.as_deref().is_none_or(|selector| seen(window, selector, cx));
-        if frames == 1 || !wanted || spent(before, now, took) > busy_over {
-            busy_end = now;
+        let cost = spent(before, now, took);
+        if frames == 1 || !wanted || cost > busy_over {
+            charged += cost;
             busy_wall = wall.elapsed();
             quiet = 0;
         } else {
             quiet += 1;
         }
-        if frames >= 2 && quiet >= 2 && wanted {
+        if frames >= 2 && quiet >= 2 && wanted && wall.elapsed() >= settle {
             break;
         }
         if wall.elapsed() > SETTLE_LIMIT {
@@ -167,7 +170,7 @@ pub(super) async fn timed(
         }
     }
     let timing = Timing {
-        cpu_ms: spent(start, busy_end, busy_wall),
+        cpu_ms: charged,
         wall_ms: busy_wall.as_secs_f64() * 1000.0,
         frames,
         thread_cpu: clock.is_some(),
