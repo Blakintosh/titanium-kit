@@ -153,6 +153,8 @@ pub struct ScrubNumber {
     scrub: Scrub,
     width: Pixels,
     inherited: bool,
+    /// A comma list typed in is committed as typed rather than refused (a part of a value in parts fills its siblings).
+    list_paste: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -200,6 +202,7 @@ impl ScrubNumber {
             scrub: Scrub::new(false),
             width: px(0.),
             inherited: false,
+            list_paste: false,
             _subscriptions: vec![subscription],
         }
     }
@@ -239,6 +242,12 @@ impl ScrubNumber {
             self.inherited = inherited;
             cx.notify();
         }
+    }
+
+    /// With this on, typed text with a comma that isn't a number is committed as typed (the app reads it as a list)
+    /// instead of keeping the editor open.
+    pub fn set_list_paste(&mut self, on: bool) {
+        self.list_paste = on;
     }
 
     /// Integers scrub in whole steps even with Alt.
@@ -310,7 +319,7 @@ impl ScrubNumber {
         }
         let text = self.input.read(cx).value().trim().to_string();
         if commit && !text.is_empty() && text != self.value.as_ref() {
-            if !is_number(&text) {
+            if !is_number(&text) && !(self.list_paste && text.contains(',')) {
                 self.invalid = true;
                 cx.notify();
                 return false;

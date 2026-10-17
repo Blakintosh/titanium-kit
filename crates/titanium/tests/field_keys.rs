@@ -531,3 +531,23 @@ fn ap_prop_60_61_typing_filters_by_contains_in_a_card_at_least_180_px(cx: &mut T
     })
     .expect("window");
 }
+
+#[gpui_kit::test]
+fn ap_prop_24_a_comma_list_is_committed_as_typed_only_when_the_field_takes_lists(cx: &mut TestAppContext) {
+    let (window, log, field) = number(cx, 300.);
+    focus_number(window, &field, cx);
+    cx.update_window(window, |_, window, cx| {
+        window.press("enter", cx);
+        window.input("1,2,3", cx);
+        window.press("enter", cx);
+        assert!(field.read(cx).is_typing(), "a plain number field refuses a list");
+        window.press("escape", cx);
+        field.update(cx, |f, _| f.set_list_paste(true));
+        window.press("enter", cx);
+        window.input("1,2,3", cx);
+        window.press("enter", cx);
+        assert!(!field.read(cx).is_typing());
+    })
+    .expect("window");
+    assert_eq!(*log.borrow(), [ScrubEvent::Cancel, ScrubEvent::Commit("1,2,3".into())]);
+}
