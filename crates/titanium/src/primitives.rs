@@ -55,6 +55,7 @@ pub struct Stack {
     wrap: bool,
     max_height: Option<f32>,
     min_height: Option<f32>,
+    focus: Option<gpui_kit::FocusHandle>,
     children: Vec<AnyElement>,
 }
 
@@ -93,6 +94,7 @@ impl Stack {
             wrap: false,
             max_height: None,
             min_height: None,
+            focus: None,
             children: Vec::new(),
         }
     }
@@ -148,6 +150,12 @@ impl Stack {
     /// Give the stack an id so Chase can find it (`#id`).
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = Some(id.into());
+        self
+    }
+    /// Tracks a focus handle, so the stack and what's inside it count as focused (a list that keeps a search box's
+    /// suggestions open while it's clicked).
+    pub fn track_focus(mut self, focus: &gpui_kit::FocusHandle) -> Self {
+        self.focus = Some(focus.clone());
         self
     }
     /// A row that runs on to the next line when its children don't fit (pills, chips).
@@ -224,6 +232,9 @@ impl Stack {
         if let Some(h) = self.min_height {
             // The control's height inside the stack's own padding.
             d = d.min_h(gpui_kit::px(h) + self.pad_y.px() * 2.);
+        }
+        if let Some(focus) = &self.focus {
+            d = d.track_focus(focus);
         }
         (d, self.id, self.children)
     }
