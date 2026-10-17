@@ -233,7 +233,7 @@ impl Stack {
             // The control's height inside the stack's own padding.
             d = d.min_h(gpui_kit::px(h) + self.pad_y.px() * 2.);
         }
-        if let Some(focus) = &self.focus {
+        if let (Some(focus), None) = (&self.focus, &self.id) {
             d = d.track_focus(focus);
         }
         (d, self.id, self.children)
@@ -243,10 +243,21 @@ impl Stack {
 impl RenderOnce for Stack {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let scroll = self.scroll;
+        let focus = self.focus.clone();
         let (d, id, children) = self.styled(cx);
+        // A named stack is observed by Chase, and an observed element only records a focus handle given after
+        // `test_support()` (a handle on the bare div leaves the probe with "focus binding was not observed").
         match id {
-            Some(id) if scroll => d.id(id).test_support().overflow_y_scroll().min_h_0().children(children).into_any_element(),
-            Some(id) => d.id(id).test_support().children(children).into_any_element(),
+            Some(id) if scroll => {
+                let d = d.id(id).test_support();
+                let d = if let Some(f) = &focus { d.track_focus(f) } else { d };
+                d.overflow_y_scroll().min_h_0().children(children).into_any_element()
+            }
+            Some(id) => {
+                let d = d.id(id).test_support();
+                let d = if let Some(f) = &focus { d.track_focus(f) } else { d };
+                d.children(children).into_any_element()
+            }
             None => d.children(children).into_any_element(),
         }
     }

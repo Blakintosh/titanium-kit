@@ -155,7 +155,7 @@ impl RenderOnce for Button {
         let grow = self.full_width || self.width.is_some();
         let disabled = self.disabled;
         let tip = disabled.clone().or(self.tooltip);
-        let button = chrome(self.id, self.label, self.kind, self.size, false, grow, disabled, tip, self.busy, self.grab, self.on_click, content, window, cx);
+        let button = chrome(self.id, self.label, self.kind, self.size, false, grow, disabled, tip, self.busy, self.grab, self.on_click, content, true, window, cx);
         match self.width {
             Some(w) => div().flex().flex_none().w(px(w.px())).child(button).into_any_element(),
             None => button.into_any_element(),
@@ -183,6 +183,7 @@ pub struct IconButton {
     disabled: Option<SharedString>,
     on_click: Option<ClickHandler>,
     tooltip: Option<SharedString>,
+    tab_stop: bool,
 }
 
 impl IconButton {
@@ -196,7 +197,14 @@ impl IconButton {
             disabled: None,
             on_click: None,
             tooltip: None,
+            tab_stop: true,
         }
+    }
+    /// Whether Tab stops here (default yes). Off for a button that sits inside a field and has a keyboard shortcut or
+    /// command of its own; a click and a screen reader's Invoke still work.
+    pub fn tab_stop(mut self, tab_stop: bool) -> Self {
+        self.tab_stop = tab_stop;
+        self
     }
     /// What hovering says, when it isn't the accessible name ("Dismiss (Esc)" for "Dismiss message").
     pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
@@ -225,7 +233,7 @@ impl RenderOnce for IconButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let content = div().flex().items_center().justify_center().child(self.icon.small());
         let tip = self.disabled.clone().or(self.tooltip.clone());
-        chrome(self.id, self.label, self.kind, self.size, true, false, self.disabled, tip, false, false, self.on_click, content, window, cx)
+        chrome(self.id, self.label, self.kind, self.size, true, false, self.disabled, tip, false, false, self.on_click, content, self.tab_stop, window, cx)
     }
 }
 
@@ -244,11 +252,12 @@ fn chrome(
     grab: bool,
     on_click: Option<ClickHandler>,
     content: impl IntoElement,
+    tab_stop: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
     crate::chase_hints::element(&id, None, Some(disabled.is_some()));
-    let focus = crate::focus::handle(&id, disabled.is_none(), window, cx);
+    let focus = crate::focus::handle(&id, disabled.is_none() && tab_stop, window, cx);
     if grab && disabled.is_none() && !focus.is_focused(window) {
         let focus = focus.clone();
         window.defer(cx, move |window, cx| focus.focus(window, cx));
