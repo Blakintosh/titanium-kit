@@ -1,7 +1,9 @@
 //! L3 `Dialog`: the one dialog anatomy (blackbird-craft). Header (title, optional subtitle), body, footer with an
 //! inline status on the left and buttons on the right: Cancel, then exactly one primary verb.
 
+use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::dialog::Dialog as KitDialog;
@@ -27,6 +29,35 @@ impl Verb {
         debug_assert!(!BANNED.contains(&label.as_ref()), "dialog buttons name their action, not {label:?}");
         Verb(label)
     }
+}
+
+static DEFAULT_WIDTH: AtomicU8 = AtomicU8::new(0);
+static CONFIRM_FOCUSES_CANCEL: AtomicBool = AtomicBool::new(false);
+
+/// The width a dialog opens at when it doesn't say (480 unless an app says otherwise; Apex's cards are 430).
+pub fn set_default_width(width: Width) {
+    DEFAULT_WIDTH.store(
+        match width {
+            Width::Dialog430 => 1,
+            Width::Dialog560 => 2,
+            _ => 0,
+        },
+        Ordering::Relaxed,
+    );
+}
+
+fn default_width() -> Width {
+    match DEFAULT_WIDTH.load(Ordering::Relaxed) {
+        1 => Width::Dialog430,
+        2 => Width::Dialog560,
+        _ => Width::Dialog480,
+    }
+}
+
+/// Whether [`confirm`] opens with Cancel focused, so a reflexive Enter lands on the safe choice (false unless an app
+/// says otherwise).
+pub fn set_confirm_focuses_cancel(on: bool) {
+    CONFIRM_FOCUSES_CANCEL.store(on, Ordering::Relaxed);
 }
 
 pub type DialogAction = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -64,6 +95,8 @@ pub struct DialogSpec {
     pub hide_primary: bool,
     /// Cancel is disabled (the reason is its tooltip), even with a guard: work that can't be stopped.
     pub cancel_locked: Option<SharedString>,
+    /// Cancel takes the keyboard when the dialog opens (not again on later renders).
+    pub focus_cancel: bool,
 }
 
 impl DialogSpec {
@@ -71,7 +104,7 @@ impl DialogSpec {
         DialogSpec {
             title: title.into(),
             subtitle: None,
-            width: Width::Dialog480,
+            width: default_width(),
             body: body.into_any_element(),
             primary,
             on_primary: Rc::new(on_primary),
@@ -87,6 +120,7 @@ impl DialogSpec {
             on_close: None,
             hide_primary: false,
             cancel_locked: None,
+            focus_cancel: false,
         }
     }
 
@@ -150,6 +184,11 @@ impl DialogSpec {
         self.cancel_locked = reason;
         self
     }
+    /// Opens with Cancel focused: for a choice where the primary can't be undone, Enter or Space lands on the safe one.
+    pub fn focus_cancel(mut self) -> Self {
+        self.focus_cancel = true;
+        self
+    }
     pub fn hide_primary(mut self, hide: bool) -> Self {
         self.hide_primary = hide;
         self
@@ -158,6 +197,7 @@ impl DialogSpec {
 
 /// Opens a dialog whose content is rebuilt from `build` on every render, so busy/error/validation states stay live.
 pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut App) -> DialogSpec + 'static) {
+    let first = Cell::new(true);
     window.open_dialog(cx, move |dialog: KitDialog, window, cx| {
         let spec = build(window, cx);
         let p = Theme::get(cx).palette;
@@ -183,6 +223,10 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
         }
         if let Some(reason) = spec.cancel_locked.clone() {
             cancel = cancel.disabled(reason);
+        }
+        // Once, on the dialog's first draw: later draws mustn't pull the keyboard back from where the user went.
+        if spec.focus_cancel && first.replace(false) {
+            cancel = cancel.focus_now(true);
         }
         let primary = (!spec.informational).then(|| {
             let action = spec.on_primary.clone();
@@ -297,6 +341,7 @@ pub fn confirm(
             window.close_dialog(cx);
             on_confirm(window, cx);
         });
+        let spec = if CONFIRM_FOCUSES_CANCEL.load(Ordering::Relaxed) { spec.focus_cancel() } else { spec };
         if destructive { spec.destructive() } else { spec }
     });
 }

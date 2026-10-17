@@ -188,6 +188,8 @@ pub enum Width {
     FieldMedium,
     Picker380,
     Picker430,
+    /// 430: the width Apex's dialogs open at (see `dialog::set_default_width`).
+    Dialog430,
     Dialog480,
     Dialog560,
     /// The only wide dialog (Publish); listed in xtask/lint/exceptions.toml.
@@ -212,6 +214,7 @@ impl Width {
             Width::FieldMedium => 260.,
             Width::Picker380 => 380.,
             Width::Picker430 => 430.,
+            Width::Dialog430 => 430.,
             Width::Dialog480 => 480.,
             Width::Dialog560 => 560.,
             Width::Wide => 960.,

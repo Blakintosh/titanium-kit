@@ -425,11 +425,24 @@ pub struct StatusBar {
     left: Vec<AnyElement>,
     message: Option<SharedString>,
     right: Option<SharedString>,
+    right_tooltip: Option<SharedString>,
+    wrap: Option<usize>,
 }
 
 impl StatusBar {
     pub fn new() -> Self {
-        StatusBar { progress: None, left: Vec::new(), message: None, right: None }
+        StatusBar { progress: None, left: Vec::new(), message: None, right: None, right_tooltip: None, wrap: None }
+    }
+    /// The status line is small (12 px) and faint, and wraps to `lines` lines before ending in an ellipsis; the bar
+    /// grows to fit them. Without this it is one 14 px line in a 32 px bar.
+    pub fn wrap_message(mut self, lines: usize) -> Self {
+        self.wrap = Some(lines);
+        self
+    }
+    /// What the right-hand text means, on hover ("Mock data").
+    pub fn right_tooltip(mut self, tip: impl Into<SharedString>) -> Self {
+        self.right_tooltip = Some(tip.into());
+        self
     }
     /// `Some(None)` = indeterminate, `Some(Some(f))` = determinate, `None` = idle (the line's space is kept).
     pub fn progress(mut self, progress: Option<Option<f32>>) -> Self {
@@ -478,17 +491,220 @@ impl RenderOnce for StatusBar {
             .border_t_1()
             .border_color(p.border.hsla())
             .child(line)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .h(px(32.))
-                    .px(px(12.))
-                    .gap(px(10.))
-                    .children(self.left)
-                    .children(message.map(|m| crate::primitives::text(crate::tokens::Text::Body, m)))
-                    .child(div().flex_1())
-                    .children(self.right.map(|r| div().text_color(p.muted.hsla()).child(r))),
-            )
+            .child({
+                let wrap = self.wrap;
+                let tip = self.right_tooltip;
+                let row = div().flex().items_center().px(px(12.)).gap(px(10.));
+                let row = if wrap.is_some() { row.min_h(px(32.)).py(px(4.)) } else { row.h(px(32.)) };
+                let message = message.map(|m| match wrap {
+                    Some(lines) => div()
+                        .flex_1()
+                        .min_w_0()
+                        .line_clamp(lines)
+                        .text_ellipsis()
+                        .child(crate::primitives::text(crate::tokens::Text::Caption, m).fg(crate::theme::Fg::Subtle))
+                        .into_any_element(),
+                    None => crate::primitives::text(crate::tokens::Text::Body, m).into_any_element(),
+                });
+                let right = self.right.map(|r| {
+                    let el = div().id("status-right").flex_none().text_color(p.muted.hsla()).child(r);
+                    match tip {
+                        Some(tip) => el
+                            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+                            .into_any_element(),
+                        None => el.into_any_element(),
+                    }
+                });
+                row.children(self.left)
+                    .children(message)
+                    .children(wrap.is_none().then(|| div().flex_1()))
+                    .children(right)
+            })
+    }
+}
+
+// ── Floating pieces: banners that wait while read, and a light-dismiss popup ────────────────────────────────────
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui_kit::deferred;
+
+type HoldHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
+
+/// Tells its owner when the pointer or the keyboard is on its content, and when both have left. Used by a notice that
+/// goes by itself: it waits while it is being read.
+#[derive(IntoElement)]
+pub struct HoldRegion {
+    id: ElementId,
+    child: AnyElement,
+    on_hold: Option<HoldHandler>,
+}
+
+impl HoldRegion {
+    pub fn new(id: impl Into<ElementId>, child: impl IntoElement) -> Self {
+        HoldRegion { id: id.into(), child: child.into_any_element(), on_hold: None }
+    }
+    /// Runs with true when the pointer or keyboard focus arrives, false when neither is left.
+    pub fn on_hold(mut self, handler: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
+        self.on_hold = Some(Rc::new(handler));
+        self
+    }
+}
+
+/// (pointer on it, keyboard in it, what the owner was last told).
+type Held = Rc<Cell<(bool, bool, bool)>>;
+
+impl RenderOnce for HoldRegion {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let held: Held = window.use_keyed_state((self.id.clone(), "held"), cx, |_, _| Rc::new(Cell::new((false, false, false)))).read(cx).clone();
+        let focus = window.use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| cx.focus_handle()).read(cx).clone().tab_stop(false);
+        let handler = self.on_hold.clone();
+        // Focus moves are seen when the region draws: a focus change redraws the window.
+        let (pointer, _, told) = held.get();
+        let keyboard = focus.contains_focused(window, cx);
+        let now = pointer || keyboard;
+        held.set((pointer, keyboard, told));
+        if now != told {
+            held.set((pointer, keyboard, now));
+            if let Some(handler) = handler.clone() {
+                window.defer(cx, move |window, cx| handler(now, window, cx));
+            }
+        }
+        let hover = held.clone();
+        div()
+            .id(self.id)
+            .track_focus(&focus)
+            .on_hover(move |hovered, window, cx| {
+                let (_, keyboard, told) = hover.get();
+                let now = *hovered || keyboard;
+                hover.set((*hovered, keyboard, now));
+                if now != told
+                    && let Some(handler) = &handler
+                {
+                    handler(now, window, cx);
+                }
+            })
+            .child(self.child)
+    }
+}
+
+/// A column of content with banners floating over its foot: centred, at most `max_width` wide, `margin` in from the
+/// edges and the bottom. Over the content, never in a row of its own that would shove the panes under the pointer.
+#[derive(IntoElement)]
+pub struct BannerHost {
+    content: AnyElement,
+    banners: Vec<AnyElement>,
+    max_width: f32,
+    margin: f32,
+}
+
+impl BannerHost {
+    pub fn new(content: impl IntoElement) -> Self {
+        BannerHost { content: content.into_any_element(), banners: Vec::new(), max_width: 760., margin: 16. }
+    }
+    /// The banners, newest first, each drawn on a solid card with a shadow.
+    pub fn banners(mut self, banners: impl IntoIterator<Item = AnyElement>) -> Self {
+        self.banners = banners.into_iter().collect();
+        self
+    }
+    pub fn max_width(mut self, width: f32) -> Self {
+        self.max_width = width;
+        self
+    }
+    pub fn margin(mut self, margin: f32) -> Self {
+        self.margin = margin;
+        self
+    }
+}
+
+impl RenderOnce for BannerHost {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = Theme::get(cx).palette;
+        let host = div().relative().flex().flex_col().flex_1().min_w_0().min_h_0().child(self.content);
+        if self.banners.is_empty() {
+            return host;
+        }
+        let stack = div().flex().flex_col().gap(px(6.)).w_full().max_w(px(self.max_width)).children(
+            self.banners.into_iter().map(|b| div().bg(p.card.hsla()).rounded(Radius::Md.px()).shadow_md().child(b)),
+        );
+        host.child(
+            div().absolute().bottom(px(self.margin)).left(px(self.margin)).right(px(self.margin)).flex().justify_center().child(stack),
+        )
+    }
+}
+
+/// A card under a corner of the window that closes when anything outside it is clicked: What's new, under the mark.
+#[derive(IntoElement)]
+pub struct Popup {
+    id: ElementId,
+    child: AnyElement,
+    at: (f32, f32),
+    width: f32,
+    label: Option<SharedString>,
+    on_dismiss: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+}
+
+impl Popup {
+    /// `at` is the card's top-left corner in the window.
+    pub fn new(id: impl Into<ElementId>, at: (f32, f32), width: f32, child: impl IntoElement) -> Self {
+        Popup { id: id.into(), child: child.into_any_element(), at, width, label: None, on_dismiss: None }
+    }
+    /// The card's accessible name (a group Chase finds as `role:group "<label>"`).
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+    pub fn on_dismiss(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_dismiss = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl RenderOnce for Popup {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = Theme::get(cx).palette;
+        let dismiss = self.on_dismiss;
+        let (left, right) = (dismiss.clone(), dismiss);
+        let named = div()
+            .id((self.id.clone(), "card"))
+            .role(Role::Group)
+            .aria_label(self.label.unwrap_or_default())
+            .test_support();
+        let card = named
+            .absolute()
+            .left(px(self.at.0))
+            .top(px(self.at.1))
+            .w(px(self.width))
+            .p(px(14.))
+            .bg(p.card.hsla())
+            .border_1()
+            .border_color(p.border.hsla())
+            .rounded(Radius::Lg.px())
+            .shadow_md()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .child(self.child);
+        deferred(
+            div()
+                .id(self.id)
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    if let Some(d) = &left {
+                        d(window, cx);
+                    }
+                })
+                .on_mouse_down(MouseButton::Right, move |_, window, cx| {
+                    if let Some(d) = &right {
+                        d(window, cx);
+                    }
+                })
+                .child(card),
+        )
+        .with_priority(10)
     }
 }

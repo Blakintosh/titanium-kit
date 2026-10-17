@@ -72,6 +72,8 @@ pub enum ListHeight {
     Short,
     /// 320 px: the main list of a dialog (the launch config's dvars).
     Medium,
+    /// 380 px: a scroll area of notes in a popup (Apex's What's new).
+    Tall,
 }
 
 impl ListHeight {
@@ -84,6 +86,7 @@ impl ListHeight {
             ListHeight::Fill => None,
             ListHeight::Short => Some(240.),
             ListHeight::Medium => Some(320.),
+            ListHeight::Tall => Some(380.),
         }
     }
 }

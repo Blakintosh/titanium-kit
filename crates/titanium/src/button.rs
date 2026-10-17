@@ -182,6 +182,7 @@ pub struct IconButton {
     size: ControlSize,
     disabled: Option<SharedString>,
     on_click: Option<ClickHandler>,
+    tooltip: Option<SharedString>,
 }
 
 impl IconButton {
@@ -194,7 +195,13 @@ impl IconButton {
             size: ControlSize::default(),
             disabled: None,
             on_click: None,
+            tooltip: None,
         }
+    }
+    /// What hovering says, when it isn't the accessible name ("Dismiss (Esc)" for "Dismiss message").
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(text.into());
+        self
     }
     pub fn kind(mut self, kind: ButtonKind) -> Self {
         self.kind = kind;
@@ -217,7 +224,7 @@ impl IconButton {
 impl RenderOnce for IconButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let content = div().flex().items_center().justify_center().child(self.icon.small());
-        let tip = self.disabled.clone();
+        let tip = self.disabled.clone().or(self.tooltip.clone());
         chrome(self.id, self.label, self.kind, self.size, true, false, self.disabled, tip, false, false, self.on_click, content, window, cx)
     }
 }

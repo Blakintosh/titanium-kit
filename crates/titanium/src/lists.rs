@@ -344,15 +344,21 @@ pub struct Banner {
     rows: Vec<AnyElement>,
     show_rows: bool,
     toggle: Option<(bool, RowClick)>,
+    tooltip: Option<SharedString>,
 }
 
 impl Banner {
     pub fn new(id: impl Into<ElementId>, intent: Intent, icon: Icon, summary: impl Into<SharedString>) -> Self {
-        Banner { id: id.into(), intent, icon, summary: summary.into(), message: None, rows: Vec::new(), show_rows: true, toggle: None }
+        Banner { id: id.into(), intent, icon, summary: summary.into(), message: None, rows: Vec::new(), show_rows: true, toggle: None, tooltip: None }
     }
     /// The reason under the summary ("Dragon isn't installed…").
     pub fn message(mut self, message: impl Into<SharedString>) -> Self {
         self.message = Some(message.into());
+        self
+    }
+    /// Technical detail shown on hover instead of under the summary (an exception's words).
+    pub fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(tooltip.into());
         self
     }
     pub fn rows(mut self, rows: Vec<AnyElement>, show: bool) -> Self {
@@ -377,12 +383,13 @@ impl RenderOnce for Banner {
                 .kind(crate::button::ButtonKind::Ghost)
                 .on_click(move |_, window, cx| handler(window, cx))
         });
-        div()
-            .id(self.id)
-            .role(Role::Group)
-            .aria_label(self.summary.clone())
-            .test_support()
-            .flex()
+        let tip = self.tooltip.clone();
+        let base = div().id(self.id).role(Role::Group).aria_label(self.summary.clone()).test_support();
+        let base = match tip {
+            Some(tip) => base.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)),
+            None => base,
+        };
+        base.flex()
             .flex_col()
             .rounded(Radius::Md.px())
             .border_1()
