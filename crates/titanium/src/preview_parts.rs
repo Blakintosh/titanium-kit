@@ -494,12 +494,13 @@ pub struct CornerGrip {
     on_resize: Option<ResizeHandler>,
     on_release: Option<Handler>,
     on_reset: Option<Handler>,
+    tip: Option<SharedString>,
 }
 
 impl CornerGrip {
     /// `width` and `height` are the sizes now; a drag reports `width − dx` and `height + dy` from the press.
     pub fn new(id: impl Into<ElementId>, width: f32, height: f32, content: impl IntoElement) -> Self {
-        CornerGrip { id: id.into(), content: content.into_any_element(), width, height, on_resize: None, on_release: None, on_reset: None }
+        CornerGrip { id: id.into(), content: content.into_any_element(), width, height, on_resize: None, on_release: None, on_reset: None, tip: None }
     }
 
     pub fn on_resize(mut self, handler: impl Fn(f32, f32, &mut Window, &mut App) + 'static) -> Self {
@@ -514,6 +515,12 @@ impl CornerGrip {
 
     pub fn on_reset(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_reset = Some(Rc::new(handler));
+        self
+    }
+
+    /// What the grip says when the pointer rests on it.
+    pub fn tooltip(mut self, tip: impl Into<SharedString>) -> Self {
+        self.tip = Some(tip.into());
         self
     }
 }
@@ -541,6 +548,7 @@ impl RenderOnce for CornerGrip {
             },
         )
         .size_full();
+        let tip = self.tip.clone();
         let grip = div()
             .id(ElementId::from(key.clone()))
             .role(Role::Splitter)
@@ -565,6 +573,10 @@ impl RenderOnce for CornerGrip {
                 }
                 down.read(cx).set(Some((f32::from(e.position.x), f32::from(e.position.y), w0, h0)));
             });
+        let grip = match tip {
+            Some(tip) => grip.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)),
+            None => grip,
+        };
         let resize_move = resize.clone();
         let tracker = canvas(
             |_, _, _| {},
