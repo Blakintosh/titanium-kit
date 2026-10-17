@@ -314,7 +314,10 @@ impl RenderOnce for MenuButton {
                 }
             }
         };
-        trigger.dropdown_menu(move |menu, window, cx| fill_menu(menu, &entries, window, cx))
+        // The press that opens the menu is a mouse press on the popover around the button. This empty click handler makes
+        // the button advertise Click, so UI Automation gets Invoke (GPUI answers it with a press at the button's centre).
+        // A click handler would also make it a Tab stop, which the window's reading order (AP-WIN-04) doesn't have.
+        trigger.on_click(|_, _, _| {}).tab_stop(false).dropdown_menu(move |menu, window, cx| fill_menu(menu, &entries, window, cx))
     }
 }
 
@@ -596,7 +599,7 @@ impl RenderOnce for SplitButton {
         };
         let row = div().flex().flex_1().items_center().gap(gpui_kit::px(1.)).child(self.main);
         if self.show_menu {
-            row.child(caret.dropdown_menu(move |menu, window, cx| fill_menu(menu, &entries, window, cx)))
+            row.child(caret.on_click(|_, _, _| {}).tab_stop(false).dropdown_menu(move |menu, window, cx| fill_menu(menu, &entries, window, cx)))
         } else {
             row
         }

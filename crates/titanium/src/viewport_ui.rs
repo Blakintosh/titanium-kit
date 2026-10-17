@@ -273,11 +273,18 @@ impl RenderOnce for OverlayChip {
         if self.disabled.is_none()
             && let Some(entries) = self.menu.clone()
         {
+            if self.on_click.is_none() {
+                // Opens on a mouse press; the empty click handler lets UI Automation Invoke it (see MenuButton).
+                button = button.on_click(|_, _, _| {}).tab_stop(false);
+            }
             return button.dropdown_menu(move |menu, window, cx| fill_menu(menu, &entries, window, cx)).into_any_element();
         }
         if self.disabled.is_none()
             && let Some((content, width)) = self.flyout.clone()
         {
+            if self.on_click.is_none() {
+                button = button.on_click(|_, _, _| {}).tab_stop(false);
+            }
             return Popover::new(SharedString::from(format!("{:?}-flyout", self.id)))
                 .anchor(gpui_kit::Anchor::TopRight)
                 .trigger(button)
@@ -338,7 +345,7 @@ impl RenderOnce for OverlayGroup {
             }
         }
         if let Some(tip) = self.tooltip {
-            row = row.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
+            row = row.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx));
         }
         row
     }
@@ -418,7 +425,7 @@ impl RenderOnce for OverlayText {
                 .role(Role::Label)
                 .aria_label(self.text)
                 .test_support()
-                .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx))
+                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
                 .into_any_element(),
             _ => body.into_any_element(),
         }

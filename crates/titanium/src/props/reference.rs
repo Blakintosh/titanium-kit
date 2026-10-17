@@ -695,6 +695,8 @@ impl Render for RefField {
                 .text_color(p.muted.hsla())
                 .hover(move |s| s.bg(p.hover.hsla()).text_color(p.fg.hsla()))
                 .tooltip(super::tip(label))
+                // These answer a mouse press; the empty click handler lets UI Automation Invoke them.
+                .on_click(|_, _, _| {})
                 .child(icon.xsmall())
         };
         let warning = self.problem.clone().map(|problem| {

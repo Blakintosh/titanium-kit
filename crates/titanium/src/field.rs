@@ -26,11 +26,17 @@ pub struct TextField {
     mono: bool,
     locked: bool,
     selectable: bool,
+    name: Option<SharedString>,
 }
 
 impl TextField {
     pub fn new(state: &Entity<TextInput>) -> Self {
-        TextField { state: state.clone(), mono: false, locked: false, selectable: false }
+        TextField { state: state.clone(), mono: false, locked: false, selectable: false, name: None }
+    }
+    /// The accessible name: what the box is for ("Display Name"), since the box holds only its value.
+    pub fn accessible_name(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
+        self
     }
     pub fn mono(mut self) -> Self {
         self.mono = true;
@@ -51,6 +57,9 @@ impl TextField {
 impl RenderOnce for TextField {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let mut input = Input::new(&self.state).disabled(self.locked);
+        if let Some(name) = self.name {
+            input = input.aria_label(name);
+        }
         if self.selectable {
             input = input.readonly(true).appearance(false);
         }

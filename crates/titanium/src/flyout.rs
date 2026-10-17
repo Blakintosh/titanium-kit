@@ -87,7 +87,8 @@ impl RenderOnce for FlyoutButton {
         let width = self.width;
         Popover::new(SharedString::from(format!("{:?}-flyout", self.id)))
             .anchor(gpui_kit::Anchor::TopRight)
-            .trigger(button)
+            // The popover opens on a mouse press; the empty click handler lets UI Automation Invoke it (see MenuButton).
+            .trigger(button.on_click(|_, _, _| {}).tab_stop(false))
             .content(move |_, window, cx| div().w(px(width)).flex().flex_col().gap(px(8.)).child(content(window, cx)))
             .into_any_element()
     }

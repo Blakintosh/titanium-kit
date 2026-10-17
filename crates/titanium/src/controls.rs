@@ -27,6 +27,7 @@ type ActionHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 pub struct Checkbox {
     id: ElementId,
     label: SharedString,
+    name: Option<SharedString>,
     checked: bool,
     disabled: Option<SharedString>,
     mono: bool,
@@ -42,6 +43,7 @@ impl Checkbox {
         Checkbox {
             id: id.into(),
             label: label.into(),
+            name: None,
             checked,
             disabled: None,
             mono: false,
@@ -66,6 +68,12 @@ impl Checkbox {
     /// dash; a click reports `true` (the app decides what that means, usually "all").
     pub fn mixed(mut self) -> Self {
         self.mixed = true;
+        self
+    }
+    /// The accessible name when the visible label isn't it: a row whose box says "On" or "Off" names the property
+    /// ("Do Not Damage Owner"); the state is the check box's toggle state, not its name.
+    pub fn accessible_name(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
         self
     }
     /// The box alone, in a row that already shows what it's for (a dvar's value cell). The label stays its
@@ -120,7 +128,7 @@ impl RenderOnce for Checkbox {
         let mut el = div()
             .id(self.id)
             .role(Role::CheckBox)
-            .aria_label(self.label.clone())
+            .aria_label(self.name.clone().unwrap_or_else(|| self.label.clone()))
             .aria_toggled(if mixed {
                 Toggled::Mixed
             } else if checked {
@@ -205,6 +213,8 @@ impl RenderOnce for Segmented {
                 .role(Role::RadioButton)
                 .aria_label(option.clone())
                 .aria_selected(selected)
+                // UI Automation's SelectionItem for a radio button comes from its toggled state, not aria-selected.
+                .aria_toggled(if selected { Toggled::True } else { Toggled::False })
                 .test_support()
                 .h_full()
                 .px(px(if self.compact { 8. } else { 10. }))

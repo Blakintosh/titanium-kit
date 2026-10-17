@@ -8,7 +8,7 @@ use gpui_kit::component::button::{Button as KitButton, ButtonVariants as _};
 use gpui_kit::component::menu::ContextMenuExt as _;
 use crate::menu::MenuKeys as _;
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::{Sizable as _, Size};
+use gpui_kit::component::{Disableable as _, Sizable as _, Size};
 use gpui_kit::{
     Anchor, AnyElement, App, ElementId, ExternalPaths, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
     SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, img, px,
@@ -110,8 +110,11 @@ impl RenderOnce for UpdateChip {
             trigger = trigger.tooltip(tip);
         }
         let Some(content) = self.content else {
-            if let Some(click) = self.on_click {
-                trigger = trigger.on_click(move |_, window, cx| click(window, cx));
+            match self.on_click {
+                Some(click) => trigger = trigger.on_click(move |_, window, cx| click(window, cx)),
+                // A chip with nothing to do ("No changes") is a status, not a button: disabled, so assistive
+                // technology reads it as unavailable instead of offering an Invoke that does nothing.
+                None => trigger = trigger.disabled(true),
             }
             return trigger.into_any_element();
         };
@@ -119,7 +122,8 @@ impl RenderOnce for UpdateChip {
         let mut popover = Popover::new(SharedString::from(format!("{:?}-flyout", self.id)))
             .anchor(Anchor::TopRight)
             .open(self.open)
-            .trigger(trigger)
+            // Opens on a mouse press; the empty click handler lets UI Automation Invoke it (see MenuButton).
+            .trigger(trigger.on_click(|_, _, _| {}).tab_stop(false))
             .content(move |_, window, cx| div().w(px(width)).flex().flex_col().gap(px(12.)).child(content(window, cx)));
         if let Some(change) = self.on_open_change {
             popover = popover.on_open_change(move |open, window, cx| change(*open, window, cx));

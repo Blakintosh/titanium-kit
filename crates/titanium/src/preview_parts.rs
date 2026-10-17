@@ -282,6 +282,7 @@ impl RenderOnce for ChannelPills {
                 .role(Role::RadioButton)
                 .aria_label(tip.clone())
                 .aria_selected(on)
+                .aria_toggled(if on { gpui_kit::Toggled::True } else { gpui_kit::Toggled::False })
                 .test_support()
                 .min_w(px(34.))
                 .h(px(22.))
@@ -703,9 +704,15 @@ impl RenderOnce for HoldButton {
             return el.opacity(0.45);
         }
         let (press, release, click) = (self.on_press, self.on_release, self.on_click);
-        let (p1, r1, r2, p2, r3, c1) = (press.clone(), release.clone(), release.clone(), press, release, click);
+        let (p1, r1, r2, p2, r3, c1, c2) = (press.clone(), release.clone(), release.clone(), press, release, click.clone(), click);
         let (h1, h2, h3, h4, h5) = (held.clone(), held.clone(), held.clone(), held.clone(), held);
         el.cursor_pointer()
+            // Assistive technology gets one press and release: the click (Enter's).
+            .on_a11y_action(gpui_kit::AccessibleAction::Click, move |_, window, cx| {
+                if let Some(f) = &c2 {
+                    f(window, cx);
+                }
+            })
             .hover(move |s| s.bg(p.hover.hsla()))
             .active(move |s| s.bg(p.accent.with_alpha(0.25).hsla()))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {

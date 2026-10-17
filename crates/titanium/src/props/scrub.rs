@@ -231,6 +231,19 @@ impl ScrubNumber {
         cx.notify();
     }
 
+    /// A value set by assistive technology (UI Automation SetValue): committed as a typed number would be, so the
+    /// app's undo and validation see no difference. Text that isn't a number, an unchanged value and a disabled field
+    /// are ignored.
+    fn set_value_from_assistive_tech(&mut self, text: &str, _window: &mut Window, cx: &mut Context<Self>) {
+        let text = text.trim();
+        if self.disabled.is_some() || text.is_empty() || text == self.value.as_ref() {
+            return;
+        }
+        if is_number(text) || (self.list_paste && text.contains(',')) {
+            cx.emit(ScrubEvent::Commit(SharedString::from(text.to_owned())));
+        }
+    }
+
     pub fn value(&self) -> &SharedString {
         &self.value
     }
@@ -409,6 +422,8 @@ impl ScrubNumber {
             .text_color(p.muted.hsla())
             .hover(move |s| s.bg(p.hover.hsla()).text_color(p.fg.hsla()))
             .child(icon.xsmall())
+            // It answers a mouse press; the empty click handler lets UI Automation Invoke it.
+            .on_click(|_, _, _| {})
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -519,6 +534,18 @@ impl Render for ScrubNumber {
             .role(Role::SpinButton)
             .aria_label(self.label.clone())
             .aria_value(self.value.clone())
+            .when(enabled, |d| {
+                // UI Automation's Value.SetValue / RangeValue.SetValue (AP-PROP-10): the same commit as typing it in.
+                let entity = entity.clone();
+                d.on_a11y_action(gpui_kit::AccessibleAction::SetValue, move |data, window, cx| {
+                    let text = match data {
+                        Some(gpui_kit::accesskit::ActionData::Value(text)) => text.to_string(),
+                        Some(gpui_kit::accesskit::ActionData::NumericValue(n)) => n.to_string(),
+                        _ => return,
+                    };
+                    entity.update(cx, |this, cx| this.set_value_from_assistive_tech(&text, window, cx));
+                })
+            })
             .test_support()
             .when(enabled, |d| d.track_focus(&focus))
             .relative()

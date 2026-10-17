@@ -207,6 +207,15 @@ pub fn caption_tips(maximized: bool) -> [&'static str; 3] {
 const CAPTION_CLOSE: (f32, f32, f32) = (232. / 255., 17. / 255., 35. / 255.);
 const CAPTION_CLOSE_PRESS: (f32, f32, f32) = (241. / 255., 112. / 255., 122. / 255.);
 
+/// What a caption button does when assistive technology invokes it: minimize, maximize or restore, close.
+fn caption_action(index: usize, window: &mut Window) {
+    match index {
+        0 => window.minimize_window(),
+        1 => window.zoom_window(),
+        _ => window.remove_window(),
+    }
+}
+
 fn caption_button(index: usize, size: f32, maximized: bool, cx: &mut App) -> AnyElement {
     use gpui_kit::{Hsla, Rgba, WindowControlArea};
     let p = Theme::get(cx).palette;
@@ -243,9 +252,11 @@ fn caption_button(index: usize, size: f32, maximized: bool, cx: &mut App) -> Any
         .w(px(size))
         .h(px(size))
         .window_control_area(area)
+        // The pointer reaches these through Windows' hit test (caption buttons); assistive technology gets Invoke.
+        .on_a11y_action(gpui_kit::AccessibleAction::Click, move |_, window, _| caption_action(index, window))
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .active(move |s| s.bg(press_bg))
-        .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx))
+        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
         .child(mark)
         .into_any_element()
 }
@@ -330,11 +341,12 @@ fn caption_names(window: &Window) -> Option<AnyElement> {
             .h_full()
             .w(px(CAPTION_WIDTH * names.len() as f32))
             .flex()
-            .children(names.into_iter().map(|name| {
+            .children(names.into_iter().enumerate().map(|(index, name)| {
                 div()
                     .id(SharedString::from(format!("caption-{}", name.to_lowercase())))
                     .role(Role::Button)
                     .aria_label(name)
+                    .on_a11y_action(gpui_kit::AccessibleAction::Click, move |_, window, _| caption_action(index, window))
                     .test_support()
                     .w(px(CAPTION_WIDTH))
                     .h_full()
@@ -658,7 +670,7 @@ impl RenderOnce for StatusBar {
                     let el = div().id("status-right").flex_none().text_color(p.muted.hsla()).child(r);
                     match tip {
                         Some(tip) => el
-                            .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx))
+                            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
                             .into_any_element(),
                         None => el.into_any_element(),
                     }
