@@ -342,7 +342,12 @@ impl<E: gpui_kit::Styled> MatrixStyle for E {}
 
 #[cfg(test)]
 mod tests {
-    use super::moved;
+    use super::{KeyMatrix, moved};
+
+    #[test]
+    fn the_row_height_is_the_grid_plus_the_bar_plus_20() {
+        assert!((KeyMatrix::row_height(3) - (34. * 4. + 56. + 20.)).abs() < 0.01);
+    }
 
     #[test]
     fn arrows_stop_at_the_edges_and_home_end_take_the_row() {

@@ -218,6 +218,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_hint_is_kept_until_the_list_is_reset_and_follows_a_splice() {
+        let state = FlowListState::new(10);
+        state.hint_height(4, 754.);
+        assert_eq!(state.hinted(4), Some(754.));
+        state.splice(0, 1, 3);
+        assert_eq!(state.hinted(6), Some(754.));
+        assert_eq!(state.row_count(), 12);
+        state.reset(5);
+        assert_eq!(state.hinted(6), None);
+    }
+
+    #[test]
     fn hints_move_with_their_rows_and_go_with_replaced_ones() {
         let hints = BTreeMap::from([(2, 754.), (5, 200.)]);
         // Two rows before row 2 are replaced by three: both hinted rows move down one.
