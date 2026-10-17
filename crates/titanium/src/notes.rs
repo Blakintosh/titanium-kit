@@ -506,16 +506,35 @@ pub struct RowSplitter {
     on_resize: Option<SizeHandler>,
     on_release: Option<PlainHandler>,
     on_double: Option<PlainHandler>,
+    hairline: bool,
+    above: bool,
+    label: Option<SharedString>,
 }
 
 impl RowSplitter {
     /// `height` is the lower pane's height now.
     pub fn new(id: impl Into<ElementId>, height: f32) -> Self {
-        RowSplitter { id: id.into(), height, on_resize: None, on_release: None, on_double: None }
+        RowSplitter { id: id.into(), height, on_resize: None, on_release: None, on_double: None, hairline: false, above: false, label: None }
     }
     /// Called with the lower pane's new height as the pointer moves (unclamped: the app decides).
     pub fn on_resize(mut self, handler: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
         self.on_resize = Some(Rc::new(handler));
+        self
+    }
+    /// The 8 px strip carries a line at rest (the hairline between two panes of one card); it thickens to 3 px in the
+    /// accent colour under the pointer.
+    pub fn hairline(mut self) -> Self {
+        self.hairline = true;
+        self
+    }
+    /// The handle sizes the pane *above* it: `height` is that pane's, and dragging down makes it taller.
+    pub fn sizes_above(mut self) -> Self {
+        self.above = true;
+        self
+    }
+    /// The accessible name (default "Resize the notetracks dock").
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
         self
     }
     /// The drag ended.
@@ -537,7 +556,7 @@ impl RenderOnce for RowSplitter {
         // is held, so the release can be told.
         let pressed: Entity<(Pixels, f32, bool)> =
             window.use_keyed_state(ElementId::from(SharedString::from(format!("{key}-pressed"))), cx, |_, _| (px(0.), 0., false));
-        let height = self.height;
+        let (height, above) = (self.height, self.above);
         let (down, moved, released) = (pressed.clone(), pressed.clone(), pressed);
         let double = self.on_double.clone();
         let release = self.on_release.clone();
@@ -545,7 +564,7 @@ impl RenderOnce for RowSplitter {
             .id(self.id)
             .test_support()
             .role(Role::Splitter)
-            .aria_label("Resize the notetracks dock")
+            .aria_label(self.label.unwrap_or_else(|| SharedString::from("Resize the notetracks dock")))
             .aria_value(format!("{height:.0} px"))
             .flex_none()
             .w_full()
@@ -562,7 +581,18 @@ impl RenderOnce for RowSplitter {
                 }
             })
             .on_drag(RowDrag, |_, _, _, cx| cx.new(|_| NoDragPreview))
-            .child(div().absolute().left_0().right_0().top(px(ROW_REACH - 0.5)).h(px(1.)).hover(move |s| s.bg(p.accent.hsla())))
+            .child({
+                let (hairline, accent, rest) = (self.hairline, p.accent.hsla(), p.border.hsla());
+                div()
+                    .id("line")
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(px(ROW_REACH - 0.5))
+                    .h(px(1.))
+                    .bg(if hairline { rest } else { gpui_kit::transparent_black() })
+                    .hover(move |s| if hairline { s.bg(accent).top(px(ROW_REACH - 1.5)).h(px(3.)) } else { s.bg(accent) })
+            })
             .child(
                 canvas(
                     |_, _, _| {},
@@ -586,7 +616,7 @@ impl RenderOnce for RowSplitter {
             handle = handle.on_drag_move(move |e: &DragMoveEvent<RowDrag>, window, cx| {
                 let (pointer, start, _) = *moved.read(cx);
                 let travel: f32 = (e.event.position.y - pointer).into();
-                resize(start - travel, window, cx);
+                resize(if above { start + travel } else { start - travel }, window, cx);
             });
         }
         handle
@@ -697,5 +727,85 @@ mod tests {
     fn scenes_compare_by_value() {
         let a = LanesScene { width: 300., ..Default::default() };
         assert_eq!(a.clone(), a);
+    }
+}
+
+type HeightHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
+
+/// The dock's body: its children stacked top to bottom, reporting its own height so the app can give the lanes the
+/// room the table's whole rows leave (AP-NOTE-08).
+///
+/// # Use when
+/// Apex's notetracks dock (app-specific).
+#[derive(IntoElement)]
+pub struct DockBody {
+    id: ElementId,
+    on_height: Option<HeightHandler>,
+    children: Vec<AnyElement>,
+}
+
+impl DockBody {
+    pub fn new(id: impl Into<ElementId>) -> Self {
+        DockBody { id: id.into(), on_height: None, children: Vec::new() }
+    }
+    /// Called (on the next frame) when the body's height changes.
+    pub fn on_height(mut self, handler: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
+        self.on_height = Some(Rc::new(handler));
+        self
+    }
+    pub fn child(mut self, child: impl IntoElement) -> Self {
+        self.children.push(child.into_any_element());
+        self
+    }
+}
+
+impl RenderOnce for DockBody {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let key = SharedString::from(format!("{:?}-height", self.id));
+        let last: Entity<Cell<f32>> = window.use_keyed_state(ElementId::from(key), cx, |_, _| Cell::new(-1.));
+        let handler = self.on_height;
+        let probe = canvas(
+            move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+                let h = f32::from(bounds.size.height);
+                if let Some(handler) = &handler
+                    && (last.read(cx).get() - h).abs() > 0.5
+                {
+                    last.read(cx).set(h);
+                    let handler = handler.clone();
+                    window.on_next_frame(move |window, cx| handler(h, window, cx));
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .size_full();
+        div().id(self.id).relative().size_full().flex().flex_col().child(probe).children(self.children)
+    }
+}
+
+/// A band of fixed height that scrolls its content vertically (the lanes, when the table keeps its rows).
+///
+/// # Use when
+/// Apex's notetracks dock (app-specific).
+#[derive(IntoElement)]
+pub struct ScrollBand {
+    id: ElementId,
+    height: f32,
+    child: Option<AnyElement>,
+}
+
+impl ScrollBand {
+    pub fn new(id: impl Into<ElementId>, height: f32) -> Self {
+        ScrollBand { id: id.into(), height, child: None }
+    }
+    pub fn child(mut self, child: impl IntoElement) -> Self {
+        self.child = Some(child.into_any_element());
+        self
+    }
+}
+
+impl RenderOnce for ScrollBand {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        div().id(self.id).test_support().h(px(self.height)).flex_none().overflow_y_scroll().children(self.child)
     }
 }
