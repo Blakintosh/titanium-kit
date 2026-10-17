@@ -265,6 +265,15 @@ impl ScrubNumber {
         self.typing
     }
 
+    /// What is typed so far, when typing is open and differs from the value (a commit that has not happened yet).
+    pub fn typed_text(&self, cx: &App) -> Option<String> {
+        if !self.typing {
+            return None;
+        }
+        let text = self.input.read(cx).value().trim().to_string();
+        (!text.is_empty() && text != self.value.as_ref()).then_some(text)
+    }
+
     /// Ctrl+Z with typing open throws the typing away instead of undoing history. Returns whether there was any.
     pub fn discard_typing(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.typing {

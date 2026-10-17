@@ -2,8 +2,9 @@
 
 use std::rc::Rc;
 
+use gpui_kit::component::input::Escape;
 use gpui_kit::{
-    App, ElementId, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, RenderOnce, Role, SharedString,
+    AnyElement, App, ElementId, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, RenderOnce, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
 };
 
@@ -61,10 +62,14 @@ pub struct KeyMatrix {
     on_select: Option<Select>,
     on_clear: Option<Act>,
     on_edit: Option<Act>,
+    editor: Option<(SharedString, AnyElement)>,
 }
 
 /// A square's side.
 const SQUARE: f32 = 34.;
+/// The editor bar under the grid, and the label beside the editor in it.
+pub const BAR_HEIGHT: f32 = 56.;
+pub const BAR_LABEL: f32 = 180.;
 
 impl KeyMatrix {
     /// `cells` are row-major, `rows.len() × columns.len()` of them.
@@ -85,6 +90,7 @@ impl KeyMatrix {
             on_select: None,
             on_clear: None,
             on_edit: None,
+            editor: None,
         }
     }
 
@@ -111,9 +117,21 @@ impl KeyMatrix {
         self
     }
 
+    /// The selected square's editor, in the bar under the grid: `label` ("Row · Column") in a 180 px column, then the
+    /// editor. Esc in the editor (when it did not use the key) brings the keyboard back to the grid.
+    pub fn editor(mut self, label: impl Into<SharedString>, editor: AnyElement) -> Self {
+        self.editor = Some((label.into(), editor));
+        self
+    }
+
     /// The grid's height: a title row and a row of squares per row name.
     pub fn height(rows: usize) -> f32 {
         SQUARE * (rows + 1) as f32
+    }
+
+    /// The height the form reserves for the matrix's row (AP-MTX-05): the grid, the editor bar and 20 px around.
+    pub fn row_height(rows: usize) -> f32 {
+        Self::height(rows) + BAR_HEIGHT + 20.
     }
 }
 
@@ -175,7 +193,8 @@ impl RenderOnce for KeyMatrix {
             grid = grid.child(line_el);
         }
         let (select, clear, edit, at) = (self.on_select, self.on_clear, self.on_edit, self.selected);
-        div()
+        let grid_focus = focus.clone();
+        let grid = div()
             .id(self.id)
             .role(Role::Grid)
             .aria_label(self.label)
@@ -207,7 +226,36 @@ impl RenderOnce for KeyMatrix {
                     }
                 }
             })
-            .child(grid)
+            .child(grid);
+        let Some((label, editor)) = self.editor else { return grid.into_any_element() };
+        let (back, back_key) = (grid_focus.clone(), grid_focus);
+        let bar = div()
+            .h(px(BAR_HEIGHT))
+            .w_full()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.))
+            .on_action(move |_: &Escape, window, cx| back.focus(window, cx))
+            .on_key_down(move |event, window, cx| {
+                if crate::focus::is_press(event, &["escape"]) {
+                    cx.stop_propagation();
+                    back_key.focus(window, cx);
+                }
+            })
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(BAR_LABEL))
+                    .truncate()
+                    .text_size(cap_size)
+                    .line_height(cap_line)
+                    .font_family(ui.family())
+                    .text_color(p.muted.hsla())
+                    .child(label),
+            )
+            .child(div().flex_1().min_w_0().child(editor));
+        div().w_full().flex().flex_col().child(grid).child(bar).into_any_element()
     }
 }
 
@@ -253,7 +301,15 @@ fn square(
                 .line_height(line)
                 .font_family(mono.family())
                 .text_color(if cell.state == MatrixCellState::Problem { p.danger.hsla() } else { p.fg.hsla() })
-                .child(div().truncate().child(cell.text.clone())),
+                .child(
+                    // Too long for the square: the front is cut, so the tail (the file, not the folder) shows.
+                    div()
+                        .max_w_full()
+                        .flex()
+                        .justify_end()
+                        .overflow_hidden()
+                        .child(div().flex_none().whitespace_nowrap().child(cell.text.clone())),
+                ),
         );
     if !cell.tip.is_empty() {
         square = square.tooltip(super::tip(cell.tip.clone()));

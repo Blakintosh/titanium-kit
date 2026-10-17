@@ -112,6 +112,7 @@ pub struct RecordTable {
     rows: Vec<RecordRow>,
     empty: SharedString,
     add: Result<SharedString, SharedString>,
+    focus_add: bool,
     on_key: Option<OnKey>,
     on_action: Option<OnAction>,
     on_press: Option<OnPress>,
@@ -133,6 +134,7 @@ impl RecordTable {
             rows,
             empty: SharedString::default(),
             add: Ok(SharedString::default()),
+            focus_add: false,
             on_key: None,
             on_action: None,
             on_press: None,
@@ -148,6 +150,12 @@ impl RecordTable {
     /// + Add row's tooltip, or (as `Err`) why it is disabled.
     pub fn add_tip(mut self, tip: Result<SharedString, SharedString>) -> Self {
         self.add = tip;
+        self
+    }
+
+    /// The keyboard goes to + Add row when the table is drawn with this true (the last row was removed).
+    pub fn focus_add(mut self, now: bool) -> Self {
+        self.focus_add = now;
         self
     }
 
@@ -419,7 +427,11 @@ impl RenderOnce for RecordTable {
             body = body.child(line);
         }
 
-        let mut add = Button::new(("add-row", 0usize), "Add row").icon(Icon::Plus).kind(ButtonKind::Ghost).size(ControlSize::Compact);
+        let mut add = Button::new(("add-row", 0usize), "Add row")
+            .icon(Icon::Plus)
+            .kind(ButtonKind::Ghost)
+            .size(ControlSize::Compact)
+            .focus_now(self.focus_add);
         add = match self.add {
             Ok(tip) => {
                 let h = self.on_action.clone();

@@ -52,6 +52,7 @@ pub struct Button {
     on_click: Option<ClickHandler>,
     width: Option<Width>,
     hint: Option<SharedString>,
+    grab: bool,
 }
 
 impl Button {
@@ -69,6 +70,7 @@ impl Button {
             on_click: None,
             width: None,
             hint: None,
+            grab: false,
         }
     }
     /// A fixed width (a title bar's command box): the label takes what the icon and hint leave, cut short with "…".
@@ -84,6 +86,11 @@ impl Button {
     /// Take the row's remaining width (the Build split in the steps column).
     pub fn full_width(mut self) -> Self {
         self.full_width = true;
+        self
+    }
+    /// The keyboard goes to this button when it is drawn with `now` true (after the thing it replaces went away).
+    pub fn focus_now(mut self, now: bool) -> Self {
+        self.grab = now;
         self
     }
     pub fn kind(mut self, kind: ButtonKind) -> Self {
@@ -148,7 +155,7 @@ impl RenderOnce for Button {
         let grow = self.full_width || self.width.is_some();
         let disabled = self.disabled;
         let tip = disabled.clone().or(self.tooltip);
-        let button = chrome(self.id, self.label, self.kind, self.size, false, grow, disabled, tip, self.busy, self.on_click, content, window, cx);
+        let button = chrome(self.id, self.label, self.kind, self.size, false, grow, disabled, tip, self.busy, self.grab, self.on_click, content, window, cx);
         match self.width {
             Some(w) => div().flex().flex_none().w(px(w.px())).child(button).into_any_element(),
             None => button.into_any_element(),
@@ -211,7 +218,7 @@ impl RenderOnce for IconButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let content = div().flex().items_center().justify_center().child(self.icon.small());
         let tip = self.disabled.clone();
-        chrome(self.id, self.label, self.kind, self.size, true, false, self.disabled, tip, false, self.on_click, content, window, cx)
+        chrome(self.id, self.label, self.kind, self.size, true, false, self.disabled, tip, false, false, self.on_click, content, window, cx)
     }
 }
 
@@ -227,12 +234,17 @@ fn chrome(
     disabled: Option<SharedString>,
     tip: Option<SharedString>,
     busy: bool,
+    grab: bool,
     on_click: Option<ClickHandler>,
     content: impl IntoElement,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
     let focus = crate::focus::handle(&id, disabled.is_none(), window, cx);
+    if grab && disabled.is_none() && !focus.is_focused(window) {
+        let focus = focus.clone();
+        window.defer(cx, move |window, cx| focus.focus(window, cx));
+    }
     let p = &Theme::get(cx).palette;
     let (bg, fg, border, hover) = match kind {
         ButtonKind::Primary => (Some(p.accent), p.on(Intent::Accent), None, p.accent.with_alpha(0.88)),

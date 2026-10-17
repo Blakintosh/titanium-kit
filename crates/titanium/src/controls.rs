@@ -32,6 +32,8 @@ pub struct Checkbox {
     mono: bool,
     label_hidden: bool,
     mixed: bool,
+    switch: bool,
+    handle: Option<gpui_kit::FocusHandle>,
     on_toggle: Option<ToggleHandler>,
 }
 
@@ -45,8 +47,20 @@ impl Checkbox {
             mono: false,
             label_hidden: false,
             mixed: false,
+            switch: false,
+            handle: None,
             on_toggle: None,
         }
+    }
+    /// Drawn as a small switch (a pill with a knob) rather than a box: a record table's On/Off cell.
+    pub fn switch(mut self) -> Self {
+        self.switch = true;
+        self
+    }
+    /// The keyboard target, when the app needs to move the keyboard here itself.
+    pub fn focus_handle(mut self, handle: gpui_kit::FocusHandle) -> Self {
+        self.handle = Some(handle);
+        self
     }
     /// Neither checked nor unchecked: a "select all" box over a list some of whose rows are ticked. Drawn with a
     /// dash; a click reports `true` (the app decides what that means, usually "all").
@@ -78,11 +92,24 @@ impl Checkbox {
 impl RenderOnce for Checkbox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let can_toggle = self.disabled.is_none() && self.on_toggle.is_some();
-        let focus = crate::focus::handle(&self.id, can_toggle, window, cx);
+        let focus = match &self.handle {
+            Some(h) => h.clone().tab_index(0).tab_stop(can_toggle),
+            None => crate::focus::handle(&self.id, can_toggle, window, cx),
+        };
         let p = &Theme::get(cx).palette;
         let (size, line, weight, face) = if self.mono { Text::Mono.metrics() } else { Text::Body.metrics() };
         let mut boxed = div().size(px(14.)).rounded(px(3.)).flex().items_center().justify_center();
-        boxed = if self.mixed {
+        boxed = if self.switch {
+            // A 24 × 14 pill; the knob sits at the end when on.
+            let knob = div().size(px(10.)).rounded(px(5.)).bg(if self.checked { p.on(Intent::Accent).hsla() } else { p.muted.hsla() });
+            let mut track = div().w(px(24.)).h(px(14.)).rounded(px(7.)).px(px(2.)).flex().items_center();
+            track = if self.checked {
+                track.justify_end().bg(p.accent.hsla())
+            } else {
+                track.justify_start().border_1().border_color(p.border_strong.hsla()).bg(p.raised.hsla())
+            };
+            track.child(knob)
+        } else if self.mixed {
             boxed.bg(p.accent.hsla()).text_color(p.on(Intent::Accent).hsla()).child(Icon::Minus.xsmall())
         } else if self.checked {
             boxed.bg(p.accent.hsla()).text_color(p.on(Intent::Accent).hsla()).child(Icon::Check.xsmall())

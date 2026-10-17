@@ -1,6 +1,8 @@
 //! L3 `FlowList`: a virtualised list whose rows have their own heights (a form whose rows are one line, a section
 //! heading, or a list editor eight lines tall).
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
@@ -15,7 +17,7 @@ use crate::tokens::Text;
 /// What a [`FlowList`] keeps between frames: how many rows it has, the heights it has measured and where it is
 /// scrolled. The view that owns the list holds one and tells it when its rows change.
 #[derive(Clone)]
-pub struct FlowListState(ListState);
+pub struct FlowListState(ListState, Rc<RefCell<BTreeMap<usize, f32>>>);
 
 impl std::fmt::Debug for FlowListState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -27,7 +29,10 @@ impl FlowListState {
     /// A list of `count` rows. Rows not yet measured count as [`Self::ROW_HINT`] px (for the scroll bar, and for
     /// scrolling to a row) until they've been drawn.
     pub fn new(count: usize) -> Self {
-        FlowListState(ListState::new(count, ListAlignment::Top, px(320.)).with_uniform_item_height(px(Self::ROW_HINT)))
+        FlowListState(
+            ListState::new(count, ListAlignment::Top, px(320.)).with_uniform_item_height(px(Self::ROW_HINT)),
+            Rc::default(),
+        )
     }
 
     /// What a row not yet drawn is taken to measure: one form row.
@@ -36,6 +41,7 @@ impl FlowListState {
     /// The rows are different now (another view, a filter): `count` of them, scrolled to the top.
     pub fn reset(&self, count: usize) {
         self.0.reset_with_uniform_height(count, px(Self::ROW_HINT));
+        self.1.borrow_mut().clear();
     }
 
     /// The rows are the same ones but some may have changed height (a list grew a line): measure them again,
@@ -47,8 +53,28 @@ impl FlowListState {
     /// Rows `start..end` were replaced by `count` new ones; the rest keep their measured heights.
     pub fn splice(&self, start: usize, end: usize, count: usize) {
         self.0.splice(start..end, count);
+        let shifted = shift_hints(&self.1.borrow(), start, end, count);
+        *self.1.borrow_mut() = shifted;
         // New rows get the hint too (rows already drawn keep their heights), so scrolling to one lands.
         let _hinted = self.0.clone().with_uniform_item_height(px(Self::ROW_HINT));
+    }
+
+    /// Row `row` is expected to be `height` px tall (a record table, a key matrix), until it is drawn: the scroll bar
+    /// and a jump to a row below it then count its real height rather than one form row's. Idempotent: telling it
+    /// the same height again does nothing, so it can be said on every frame.
+    pub fn hint_height(&self, row: usize, height: f32) {
+        if row >= self.0.item_count() || self.1.borrow().get(&row).is_some_and(|h| (h - height).abs() < 0.5) {
+            return;
+        }
+        self.1.borrow_mut().insert(row, height);
+        // A row spliced in has no hint yet, so the uniform pass reaches only it.
+        self.0.splice(row..row + 1, 1);
+        let _hinted = self.0.clone().with_uniform_item_height(px(height));
+    }
+
+    /// The height `row` was hinted at, if it was.
+    pub fn hinted(&self, row: usize) -> Option<f32> {
+        self.1.borrow().get(&row).copied()
     }
 
     pub fn row_count(&self) -> usize {
@@ -69,6 +95,15 @@ impl FlowListState {
     pub fn first_visible(&self) -> usize {
         self.0.logical_scroll_top().item_ix
     }
+}
+
+/// The hints after rows `start..end` were replaced by `count`: those inside are gone, those after move with their rows.
+fn shift_hints(hints: &BTreeMap<usize, f32>, start: usize, end: usize, count: usize) -> BTreeMap<usize, f32> {
+    hints
+        .iter()
+        .filter(|&(&row, _)| row < start || row >= end)
+        .map(|(&row, &h)| (if row >= end { row - (end - start) + count } else { row }, h))
+        .collect()
 }
 
 type RowBuilder = Rc<dyn Fn(usize, &mut Window, &mut App) -> AnyElement>;
@@ -176,4 +211,21 @@ pub fn stories() -> crate::story::Stories {
                 .into_any_element()
         },
     }]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hints_move_with_their_rows_and_go_with_replaced_ones() {
+        let hints = BTreeMap::from([(2, 754.), (5, 200.)]);
+        // Two rows before row 2 are replaced by three: both hinted rows move down one.
+        let got = shift_hints(&hints, 0, 2, 3);
+        assert_eq!(got, BTreeMap::from([(3, 754.), (6, 200.)]));
+        // Row 2 itself replaced: its hint goes.
+        assert_eq!(shift_hints(&hints, 2, 3, 1), BTreeMap::from([(5, 200.)]));
+        // Rows after the hints leave them be.
+        assert_eq!(shift_hints(&hints, 8, 9, 0), hints);
+    }
 }

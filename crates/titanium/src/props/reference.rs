@@ -219,6 +219,12 @@ impl RefField {
         }
     }
 
+    /// What is typed, when it differs from the value (a commit that has not happened yet).
+    pub fn typed_text(&self, cx: &App) -> Option<String> {
+        let text = self.input.read(cx).value();
+        (text != self.value).then(|| text.to_string())
+    }
+
     /// Ctrl+Z with typing pending throws the typing away. Returns whether there was any.
     pub fn discard_typing(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.input.read(cx).value() == self.value {
