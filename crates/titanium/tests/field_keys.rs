@@ -551,3 +551,196 @@ fn ap_prop_24_a_comma_list_is_committed_as_typed_only_when_the_field_takes_lists
     .expect("window");
     assert_eq!(*log.borrow(), [ScrubEvent::Cancel, ScrubEvent::Commit("1,2,3".into())]);
 }
+
+// ── Sizes, marks and buttons (AP-PROP-29, -42, -45, -52, -53, -58, -63, -66) ─────────────────────────
+
+#[gpui_kit::test]
+fn ap_prop_45_a_value_changed_under_an_open_number_editor_drops_the_typing(cx: &mut TestAppContext) {
+    let (window, _, field) = number(cx, 300.);
+    focus_number(window, &field, cx);
+    cx.update_window(window, |_, window, cx| {
+        window.press("enter", cx);
+        window.input("9", cx);
+        assert!(field.read(cx).is_typing());
+        field.update(cx, |f, cx| f.set_value("7", window, cx));
+        assert!(!field.read(cx).is_typing(), "the user was editing something that is no longer there");
+        assert_eq!(field.read(cx).value().as_ref(), "7");
+    })
+    .expect("window");
+}
+
+#[gpui_kit::test]
+fn ap_prop_52_53_the_swatch_is_36_px_and_the_picker_232(cx: &mut TestAppContext) {
+    let (window, _, swatch) = swatch(cx);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(f32::from(window.find("swatch").bounds().size.width), 36.);
+        swatch.read(cx).focus_handle(cx).focus(window, cx);
+        window.press("enter", cx);
+        window.render_frame(cx);
+        assert_eq!(f32::from(window.find("picker").bounds().size.width), 232. + 24., "232 px of content inside a 12 px padding");
+    })
+    .expect("window");
+}
+
+#[gpui_kit::test]
+fn ap_prop_58_browse_hides_below_150_px_and_says_why_it_is_disabled(cx: &mut TestAppContext) {
+    let make = |width: f32, browse: Browse, cx: &mut TestAppContext| {
+        host::<PathField, PathEvent>(cx, width, move |window, cx| {
+            let mut f = PathField::new("Model", "a\\\\b.xmodel_bin", "", window, cx);
+            f.set_browse(browse, cx);
+            f
+        })
+    };
+    let (window, log, _) = make(300., Browse::Ready("Choose a file in model_export".into()), cx);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("browse").label(), Some("Choose a file in model_export"));
+        window.click("browse", cx);
+    })
+    .expect("window");
+    assert_eq!(*log.borrow(), [PathEvent::Browse]);
+    let (window, _, _) = make(300., Browse::Disabled("Browsing needs the BO3 install. This is mock data.".into()), cx);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("browse").label(), Some("Browsing needs the BO3 install. This is mock data."));
+    })
+    .expect("window");
+    let (window, _, _) = make(140., Browse::Ready("x".into()), cx);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert!(window.try_find("browse").is_none(), "below 150 px there is no Browse");
+    })
+    .expect("window");
+}
+
+#[gpui_kit::test]
+fn ap_prop_63_the_reference_buttons_say_what_they_do_and_hide_below_120_px(cx: &mut TestAppContext) {
+    let (window, log, field) = reference(cx, "mdl_01", models());
+    cx.update_window(window, |_, window, cx| {
+        field.update(cx, |f, cx| f.set_can_follow(true, cx));
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("all").label(), Some("All xmodel assets (Alt+↓)"));
+        assert_eq!(window.find("open").label(), Some("Open mdl_01 (F12, or Ctrl+click the name)"));
+        window.click("open", cx);
+    })
+    .expect("window");
+    assert_eq!(*log.borrow(), [RefEvent::Follow("mdl_01".into())]);
+    let (narrow, _, field) = host::<RefField, RefEvent>(cx, 100., |window, cx| {
+        let source: RefSource = Rc::new(|_, _, _| Task::ready(Vec::new()));
+        RefField::new("Model", None, "xmodel", "mdl_01", source, window, cx)
+    });
+    cx.update_window(narrow, |_, window, cx| {
+        field.update(cx, |f, cx| f.set_can_follow(true, cx));
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert!(window.try_find("all").is_none() && window.try_find("open").is_none(), "both hide below 120 px");
+    })
+    .expect("window");
+}
+
+#[gpui_kit::test]
+fn ap_prop_66_the_reference_list_shows_ten_lines_in_a_card_of_360_to_560_px(cx: &mut TestAppContext) {
+    let (window, _, field) = reference(cx, "", models());
+    focus_ref(window, &field, cx);
+    cx.update_window(window, |_, window, cx| window.press("alt-down", cx)).expect("window");
+    settle(window, cx);
+    cx.update_window(window, |_, window, cx| {
+        let card = window.find("suggestions").bounds();
+        assert_eq!(f32::from(card.size.width), 360., "a field narrower than 360 px gets 360");
+        assert_eq!(f32::from(window.find(("suggestion", 0usize)).bounds().size.height), 24.);
+        assert!(
+            window.try_find(("suggestion", 9usize)).is_some() && window.try_find(("suggestion", 11usize)).is_none(),
+            "ten lines and the part of the next"
+        );
+        // The wheel scrolls three lines a notch.
+        window.scroll("suggestions", gpui_kit::ScrollDelta::Lines(gpui_kit::point(0., -3.)), cx);
+        assert!(window.try_find(("suggestion", 0usize)).is_none() && window.try_find(("suggestion", 3usize)).is_some());
+    })
+    .expect("window");
+}
+
+type Clicks = Rc<RefCell<Vec<&'static str>>>;
+
+struct MarkRow {
+    problem: Option<&'static str>,
+    disabled: Option<&'static str>,
+    was: Option<&'static str>,
+    parent: bool,
+    clicks: Clicks,
+}
+
+impl Render for MarkRow {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let (undo, up) = (self.clicks.clone(), self.clicks.clone());
+        let mut row = PropertyRow::new("row", "Damage", LabelColumn::fit(100.))
+            .problem(self.problem)
+            .on_undo(move |_, _| undo.borrow_mut().push("undo"))
+            .on_use_parent(move |_, _| up.borrow_mut().push("parent"));
+        if let Some(reason) = self.disabled {
+            row = row.disabled(reason);
+        }
+        if let Some(was) = self.was {
+            row = row.changed(was);
+        }
+        if self.parent {
+            row = row.parent_value("10");
+        }
+        div().w(px(600.)).child(row)
+    }
+}
+
+fn mark_row(cx: &mut TestAppContext, row: impl FnOnce(Clicks) -> MarkRow) -> (AnyWindowHandle, Clicks) {
+    let clicks: Clicks = Rc::new(RefCell::new(Vec::new()));
+    let made = row(clicks.clone());
+    let window = open(cx, move |_, cx| cx.new(|_| made));
+    (window, clicks)
+}
+
+#[gpui_kit::test]
+fn ap_prop_42_the_mark_slot_shows_a_warning_for_a_problem_and_a_ban_for_a_disabled_row(cx: &mut TestAppContext) {
+    let blank = |clicks| MarkRow { problem: None, disabled: None, was: None, parent: false, clicks };
+    let (window, _) = mark_row(cx, |c| MarkRow { problem: Some("‘x’ is not a number"), disabled: Some("Disabled"), ..blank(c) });
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("mark").label(), Some("‘x’ is not a number"), "a problem wins the slot");
+    })
+    .expect("window");
+    let (window, _) = mark_row(cx, |c| MarkRow { disabled: Some("Disabled by the deffile"), ..blank(c) });
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("mark").label(), Some("Disabled by the deffile"));
+    })
+    .expect("window");
+    let (window, _) = mark_row(cx, blank);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("mark").is_none(), "no mark when there is nothing to say");
+    })
+    .expect("window");
+}
+
+#[gpui_kit::test]
+fn ap_prop_29_undo_shows_on_a_changed_row_and_use_parent_on_an_overriding_one(cx: &mut TestAppContext) {
+    let (window, clicks) = mark_row(cx, |clicks| MarkRow { problem: None, disabled: None, was: Some("5"), parent: true, clicks });
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("undo").label(), Some("Undo change (was 5)"));
+        assert!(window.try_find("use-parent").is_none(), "the parent arrow shows only while the row has not changed this session");
+        window.click("undo", cx);
+    })
+    .expect("window");
+    assert_eq!(*clicks.borrow(), ["undo"]);
+    let (window, clicks) = mark_row(cx, |clicks| MarkRow { problem: None, disabled: None, was: None, parent: true, clicks });
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("undo").is_none());
+        assert_eq!(window.find("use-parent").label(), Some("Overrides parent value: 10\nClick to revert to the inherited value."));
+        window.click("use-parent", cx);
+    })
+    .expect("window");
+    assert_eq!(*clicks.borrow(), ["parent"]);
+}
