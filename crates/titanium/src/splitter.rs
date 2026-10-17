@@ -95,16 +95,29 @@ pub struct Splitter {
     max: f32,
     on_resize: Option<Resize>,
     on_reset: Option<Reset>,
+    hairline: bool,
+    label: Option<SharedString>,
 }
 
 impl Splitter {
     /// `width` is the sized pane's width now; the handle reports widths between `min` and `max`.
     pub fn new(id: impl Into<ElementId>, edge: Edge, width: f32, min: f32, max: f32) -> Self {
-        Splitter { id: id.into(), edge, width, min, max, on_resize: None, on_reset: None }
+        Splitter { id: id.into(), edge, width, min, max, on_resize: None, on_reset: None, hairline: false, label: None }
     }
     /// Called with the new width as the pointer moves.
     pub fn on_resize(mut self, handler: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
         self.on_resize = Some(Rc::new(handler));
+        self
+    }
+    /// The 8 px strip carries a line at rest (the hairline between two panes of one card); it thickens to 3 px in the
+    /// accent colour under the pointer and while dragged.
+    pub fn hairline(mut self) -> Self {
+        self.hairline = true;
+        self
+    }
+    /// The accessible name (default "Resize the panes").
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
         self
     }
     /// Called on a double-click: the app puts the pane back to its default width.
@@ -140,12 +153,13 @@ impl RenderOnce for Splitter {
         let resize = self.on_resize.clone();
         let reset = self.on_reset.clone();
         let accent = p.accent.hsla();
+        let (hairline, rest) = (self.hairline, p.border.hsla());
         let mut handle = div()
             .id(self.id)
             .group(key.clone())
             .test_support()
             .role(Role::Splitter)
-            .aria_label("Resize the panes")
+            .aria_label(self.label.unwrap_or_else(|| SharedString::from("Resize the panes")))
             .aria_value(format!("{width:.0} px"))
             .flex_none()
             .h_full()
@@ -165,6 +179,7 @@ impl RenderOnce for Splitter {
             .child(
                 div()
                     .id("line")
+                    .bg(if hairline { rest } else { gpui_kit::transparent_black() })
                     .absolute()
                     .top_0()
                     .bottom_0()
@@ -172,8 +187,8 @@ impl RenderOnce for Splitter {
                     .w(px(1.))
                     // The whole strip lights the line; a press keeps it lit until the release, however far the
                     // pointer strays from the strip while it drags.
-                    .group_hover(key.clone(), move |s| s.bg(accent))
-                    .group_active(key, move |s| s.bg(accent)),
+                    .group_hover(key.clone(), move |s| if hairline { s.bg(accent).left(px(REACH - 1.5)).w(px(3.)) } else { s.bg(accent) })
+                    .group_active(key, move |s| if hairline { s.bg(accent).left(px(REACH - 1.5)).w(px(3.)) } else { s.bg(accent) }),
             );
         if let Some(resize) = resize {
             handle = handle.on_drag_move(move |e: &DragMoveEvent<HandleDrag>, window, cx| {

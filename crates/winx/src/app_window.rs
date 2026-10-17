@@ -197,3 +197,19 @@ fn main_window(pid: u32) -> Option<HWND> {
     let _ = unsafe { EnumWindows(Some(visit), LPARAM((&raw mut search) as isize)) };
     search.found
 }
+
+/// Makes `owner` the owner of the top-level window `window` (raw `HWND` values), as Avalonia's `Show(owner)` does: the
+/// owned window stays above its owner, minimizes and closes with it. False when either handle is not a window.
+pub fn set_owner(window: isize, owner: isize) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GWLP_HWNDPARENT, IsWindow, SetWindowLongPtrW};
+    let (child, parent) = (HWND(window as *mut std::ffi::c_void), HWND(owner as *mut std::ffi::c_void));
+    // SAFETY: both are checked to be live windows first; setting the owner of a top-level window is a plain Win32 call
+    // (GWLP_HWNDPARENT sets the owner, not a parent, for top-level windows).
+    unsafe {
+        if !IsWindow(Some(child)).as_bool() || !IsWindow(Some(parent)).as_bool() {
+            return false;
+        }
+        SetWindowLongPtrW(child, GWLP_HWNDPARENT, owner);
+    }
+    true
+}

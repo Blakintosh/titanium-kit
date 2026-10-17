@@ -16,14 +16,37 @@ use crate::tokens::{Radius, Space};
 /// The main window's options. With `mica` the window asks Windows for the Mica backdrop (only pass it when
 /// Windows will grant it, so the window never shows as black glass; see `Theme::set_backdrop`).
 pub fn window_options(mica: bool, placement: Option<WindowPlacement>, cx: &App) -> WindowOptions {
+    window_options_sized(mica, placement, MIN_WINDOW, None, cx)
+}
+
+/// [`window_options`] for an app with its own smallest size, and a first-run size it opens at, centred, when there is
+/// no saved `placement` (cut down to fit the display, so a small screen is never opened onto). A saved size below
+/// `min` is ignored, as a bad one.
+pub fn window_options_sized(
+    mica: bool,
+    placement: Option<WindowPlacement>,
+    min: (f32, f32),
+    first_run: Option<(f32, f32)>,
+    cx: &App,
+) -> WindowOptions {
     let mut options = KitTitleBar::window_options();
     if mica {
         options.window_background = gpui_kit::WindowBackgroundAppearance::MicaBackdrop;
     }
-    options.window_min_size = Some(gpui_kit::size(px(MIN_WINDOW.0), px(MIN_WINDOW.1)));
+    options.window_min_size = Some(gpui_kit::size(px(min.0), px(min.1)));
     let displays: Vec<Bounds<Pixels>> = cx.displays().iter().map(|d| d.visible_bounds()).collect();
-    options.window_bounds = placement.and_then(|p| restore_bounds(p, &displays));
+    options.window_bounds = placement.and_then(|p| restore_bounds(p, min, &displays)).or_else(|| {
+        let screen = displays.first()?;
+        let (w, h) = first_run_size(first_run?, min, screen);
+        Some(gpui_kit::WindowBounds::Windowed(Bounds::centered(None, gpui_kit::size(px(w), px(h)), cx)))
+    });
     options
+}
+
+/// The size a first run opens at: `wanted`, cut down to fit `screen` but never below `min`.
+pub fn first_run_size(wanted: (f32, f32), min: (f32, f32), screen: &Bounds<Pixels>) -> (f32, f32) {
+    let (sw, sh) = (f32::from(screen.size.width), f32::from(screen.size.height));
+    (wanted.0.min(sw).max(min.0), wanted.1.min(sh).max(min.1))
 }
 
 /// The smallest the main window goes, as in the C# app.
@@ -58,10 +81,10 @@ pub fn placement(window: &Window) -> WindowPlacement {
 /// Where to reopen (BB-SET-09): the saved size if it's at least the minimum; the saved place only where the title
 /// bar could still be grabbed (a point just inside its top-left) on some display, otherwise centred on the first
 /// display; maximized if it closed maximized. `None` leaves it to Windows.
-fn restore_bounds(p: WindowPlacement, displays: &[Bounds<Pixels>]) -> Option<gpui_kit::WindowBounds> {
+fn restore_bounds(p: WindowPlacement, min: (f32, f32), displays: &[Bounds<Pixels>]) -> Option<gpui_kit::WindowBounds> {
     #[allow(clippy::cast_possible_truncation)]
     let (w, h, x, y) = (p.width as f32, p.height as f32, p.x as f32, p.y as f32);
-    if w < MIN_WINDOW.0 || h < MIN_WINDOW.1 || !w.is_finite() || !h.is_finite() {
+    if w < min.0 || h < min.1 || !w.is_finite() || !h.is_finite() {
         return None;
     }
     let size = gpui_kit::size(px(w), px(h));
@@ -96,28 +119,40 @@ mod placement_tests {
     #[test]
     fn bb_set_09_restores_where_the_title_bar_can_be_grabbed() {
         let one = [screen(0., 0., 1920., 1040.)];
-        assert_eq!(origin(restore_bounds(at(300., 200.), &one)), (300., 200.));
+        assert_eq!(origin(restore_bounds(at(300., 200.), MIN_WINDOW, &one)), (300., 200.));
         // A monitor left of the primary has negative coordinates and is still a place to restore to.
         let two = [screen(0., 0., 1920., 1040.), screen(-1600., 0., 1600., 860.)];
-        assert_eq!(origin(restore_bounds(at(-1500., 100.), &two)), (-1500., 100.));
+        assert_eq!(origin(restore_bounds(at(-1500., 100.), MIN_WINDOW, &two)), (-1500., 100.));
     }
 
     #[test]
     fn bb_set_09_centres_when_the_saved_place_is_gone() {
         // The monitor it was on has been unplugged: centred on what's left.
         let one = [screen(0., 0., 1920., 1040.)];
-        assert_eq!(origin(restore_bounds(at(-1500., 100.), &one)), (360., 120.));
+        assert_eq!(origin(restore_bounds(at(-1500., 100.), MIN_WINDOW, &one)), (360., 120.));
         // Only the very edge visible isn't enough to grab it.
-        assert_eq!(origin(restore_bounds(at(1900., 100.), &one)), (360., 120.));
+        assert_eq!(origin(restore_bounds(at(1900., 100.), MIN_WINDOW, &one)), (360., 120.));
+    }
+
+    #[test]
+    fn an_app_can_have_its_own_smallest_size_and_first_run_size() {
+        let one = [screen(0., 0., 1920., 1040.)];
+        // 1200 x 800 saved is below an app minimum of 1300 x 700 on width: ignored.
+        assert!(restore_bounds(at(100., 100.), (1300., 700.), &one).is_none());
+        assert!(restore_bounds(at(100., 100.), (1100., 640.), &one).is_some());
+        // A first run opens at the wanted size, cut down to the screen, never below the minimum.
+        assert_eq!(first_run_size((1600., 1000.), (1100., 640.), &one[0]), (1600., 1000.));
+        assert_eq!(first_run_size((1600., 1000.), (1100., 640.), &screen(0., 0., 1366., 728.)), (1366., 728.));
+        assert_eq!(first_run_size((1600., 1000.), (1100., 640.), &screen(0., 0., 1000., 600.)), (1100., 640.));
     }
 
     #[test]
     fn bb_set_09_keeps_maximized_and_ignores_impossible_sizes() {
         let one = [screen(0., 0., 1920., 1040.)];
         let max = WindowPlacement { maximized: true, ..at(100., 100.) };
-        assert!(matches!(restore_bounds(max, &one), Some(gpui_kit::WindowBounds::Maximized(_))));
-        assert!(restore_bounds(WindowPlacement { width: 300., ..at(100., 100.) }, &one).is_none());
-        assert!(restore_bounds(WindowPlacement { height: f64::NAN, ..at(100., 100.) }, &one).is_none());
+        assert!(matches!(restore_bounds(max, MIN_WINDOW, &one), Some(gpui_kit::WindowBounds::Maximized(_))));
+        assert!(restore_bounds(WindowPlacement { width: 300., ..at(100., 100.) }, MIN_WINDOW, &one).is_none());
+        assert!(restore_bounds(WindowPlacement { height: f64::NAN, ..at(100., 100.) }, MIN_WINDOW, &one).is_none());
     }
 }
 
@@ -127,6 +162,7 @@ mod placement_tests {
 pub struct TitleBar {
     left: Vec<AnyElement>,
     right: Vec<AnyElement>,
+    caption: Option<f32>,
 }
 
 impl TitleBar {
@@ -141,11 +177,105 @@ impl TitleBar {
         self.right.push(child.into_any_element());
         self
     }
+    /// A bar `size` px high with its own `size` x `size` caption buttons, whose tooltips and names follow the window's
+    /// state ([`caption_tips`]), in place of Kit's 34 px ones. Windows draws them as caption buttons (Snap layouts
+    /// and double-click on the bar still work).
+    pub fn caption(mut self, size: f32) -> Self {
+        self.caption = Some(size);
+        self
+    }
+}
+
+/// The words on the caption buttons, as tooltip and accessible name: the middle one follows the window's state
+/// (AP-SHELL-19).
+pub fn caption_tips(maximized: bool) -> [&'static str; 3] {
+    ["Minimize", if maximized { "Restore down" } else { "Maximize" }, "Close"]
+}
+
+/// Windows' own red under the pointer on Close, and its press.
+const CAPTION_CLOSE: (f32, f32, f32) = (232. / 255., 17. / 255., 35. / 255.);
+const CAPTION_CLOSE_PRESS: (f32, f32, f32) = (241. / 255., 112. / 255., 122. / 255.);
+
+fn caption_button(index: usize, size: f32, maximized: bool, cx: &mut App) -> AnyElement {
+    use gpui_kit::{Hsla, Rgba, WindowControlArea};
+    let p = Theme::get(cx).palette;
+    let tip = SharedString::from(caption_tips(maximized)[index]);
+    let area = [WindowControlArea::Min, WindowControlArea::Max, WindowControlArea::Close][index];
+    let rgb = |c: (f32, f32, f32)| Hsla::from(Rgba { r: c.0, g: c.1, b: c.2, a: 1. });
+    let (hover_bg, press_bg, hover_fg) = if index == 2 {
+        (rgb(CAPTION_CLOSE), rgb(CAPTION_CLOSE_PRESS), gpui_kit::white())
+    } else {
+        (p.hover.hsla(), p.border.hsla(), p.fg.hsla())
+    };
+    let ink = p.muted.hsla();
+    // The glyph, drawn: a bar, a square, two squares, a cross.
+    let mark: AnyElement = match (index, maximized) {
+        (0, _) => div().w(px(10.)).h(px(1.)).bg(ink).into_any_element(),
+        (1, false) => div().size(px(9.)).border_1().border_color(ink).into_any_element(),
+        (1, true) => div()
+            .relative()
+            .size(px(10.))
+            .child(div().absolute().right_0().top_0().size(px(7.)).border_1().border_color(ink))
+            .child(div().absolute().left_0().bottom_0().size(px(7.)).border_1().border_color(ink).bg(p.base.hsla()))
+            .into_any_element(),
+        _ => div().text_color(ink).child(crate::icon::Icon::Close.xsmall()).into_any_element(),
+    };
+    div()
+        .id(SharedString::from(format!("caption-{}", ["minimize", "maximize", "close"][index])))
+        .role(Role::Button)
+        .aria_label(tip.clone())
+        .test_support()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w(px(size))
+        .h(px(size))
+        .window_control_area(area)
+        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+        .active(move |s| s.bg(press_bg))
+        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+        .child(mark)
+        .into_any_element()
 }
 
 impl RenderOnce for TitleBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = &Theme::get(cx).palette;
+        let p = Theme::get(cx).palette;
+        if let Some(size) = self.caption {
+            let maximized = window.is_maximized();
+            let buttons: Vec<AnyElement> = if cfg!(target_os = "windows") {
+                (0..3).map(|i| caption_button(i, size, maximized, cx)).collect()
+            } else {
+                Vec::new()
+            };
+            return div()
+                .id("title-bar")
+                .flex()
+                .flex_none()
+                .items_center()
+                .w_full()
+                .h(px(size))
+                .bg(p.base.hsla())
+                .child(
+                    div()
+                        .id("bar")
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_center()
+                        .h_full()
+                        .gap(px(2.))
+                        .pl(px(2.))
+                        .window_control_area(gpui_kit::WindowControlArea::Drag)
+                        .child(div().mr(px(6.)).text_color(p.fg.hsla()).child(crate::mark::mark(crate::mark::MarkSize::Small, cx)))
+                        .children(self.left)
+                        .child(div().flex_1())
+                        .children(self.right),
+                )
+                .children(buttons)
+                .into_any_element();
+        }
         KitTitleBar::new().bg(p.base.hsla()).border_b_0().child(
             div()
                 .flex()
@@ -160,6 +290,7 @@ impl RenderOnce for TitleBar {
                 .children(self.right)
                 .children(caption_names(window)),
         )
+        .into_any_element()
     }
 }
 
@@ -241,11 +372,18 @@ pub struct Card {
     height: Option<f32>,
     pad: Option<Space>,
     holed: bool,
+    flat: bool,
 }
 
 impl Card {
     pub fn new() -> Self {
-        Card { children: Vec::new(), grow: false, width: None, height: None, pad: None, holed: false }
+        Card { children: Vec::new(), grow: false, width: None, height: None, pad: None, holed: false, flat: false }
+    }
+    /// A pane inside another card: no surface, border or corners of its own (the card around it has them), only the
+    /// card's layout. A flat card that is `holed` leaves painting around the hole to the card around it.
+    pub fn flat(mut self) -> Self {
+        self.flat = true;
+        self
     }
     /// A card that holds a 3D viewport: its surface is painted around the viewport's hole, not under it
     /// ([`crate::holes::surface_around`]).
@@ -289,17 +427,11 @@ impl Default for Card {
 impl RenderOnce for Card {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = &Theme::get(cx).palette;
-        let mut d = div()
-            .relative()
-            .flex()
-            .flex_col()
-            .min_w_0()
-            .min_h_0()
-            .border_1()
-            .border_color(p.border.hsla())
-            .rounded(Radius::Xl.px())
-            .overflow_hidden();
-        d = if self.holed { d.child(crate::holes::surface_around(crate::theme::Surface::Card, Radius::Xl)) } else { d.bg(p.card.hsla()) };
+        let mut d = div().relative().flex().flex_col().min_w_0().min_h_0().overflow_hidden();
+        if !self.flat {
+            d = d.border_1().border_color(p.border.hsla()).rounded(Radius::Xl.px());
+            d = if self.holed { d.child(crate::holes::surface_around(crate::theme::Surface::Card, Radius::Xl)) } else { d.bg(p.card.hsla()) };
+        }
         if self.grow {
             d = d.flex_1();
         }

@@ -354,3 +354,8 @@ fn listen_mouse(
         });
     }
 }
+
+/// The raw `HWND` of `window` (0 when it has none), for Win32 calls about the window itself.
+pub fn window_hwnd(window: &Window) -> isize {
+    hwnd_of(window)
+}

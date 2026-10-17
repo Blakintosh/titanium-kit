@@ -75,7 +75,17 @@ fn registry(cx: &mut App) -> &mut HoleRegistry {
 /// Window options for a window that hosts holes: Titanium's usual options with a transparent window background.
 /// Open it with [`open_hole_window`]. Mica isn't offered: the backdrop paints an opaque base surface anyway.
 pub fn hole_window_options(placement: Option<WindowPlacement>, cx: &App) -> WindowOptions {
-    let mut options = crate::shell::window_options(false, placement, cx);
+    hole_window_options_sized(placement, crate::shell::MIN_WINDOW, None, cx)
+}
+
+/// [`hole_window_options`] with the app's own smallest size and first-run size ([`crate::shell::window_options_sized`]).
+pub fn hole_window_options_sized(
+    placement: Option<WindowPlacement>,
+    min: (f32, f32),
+    first_run: Option<(f32, f32)>,
+    cx: &App,
+) -> WindowOptions {
+    let mut options = crate::shell::window_options_sized(false, placement, min, first_run, cx);
     options.window_background = gpui_kit::WindowBackgroundAppearance::Transparent;
     options
 }

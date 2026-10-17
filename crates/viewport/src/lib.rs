@@ -35,7 +35,7 @@ mod renderer;
 mod thread;
 
 pub use device::{Gpu, GpuOptions};
-pub use element::{Viewport, ViewportInput, ViewportInputKind, viewport};
+pub use element::{Viewport, ViewportInput, ViewportInputKind, viewport, window_hwnd};
 pub use host::{HostOptions, HostStatus, ViewStats, ViewportHandle, ViewportHost};
 pub use image::{Image, read_texture, render_offscreen};
 pub use renderer::{Frame, Renderer};
