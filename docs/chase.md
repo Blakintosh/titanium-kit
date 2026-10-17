@@ -197,12 +197,15 @@ end
 
 `time` is `key`, `type`, `click`, `right`, `hover`, `scroll` or `set`. `key a b c` presses the next key each iteration and
 `type abc` types the next character; `time click #open until #rows` also waits until `#rows` is visible (needs
-`inspect`). Per iteration the probe waits for the window to rest, applies the input, and draws platform frames until two
-in a row cost no more than a resting frame. The sample is **the UI thread's own CPU time** (`QueryThreadCycleTime`
-through `winx::thread_clock`, calibrated by spinning) from the input to the end of the last frame that had work in it,
-so background-thread work that lands on the UI thread counts and the OS giving the core to another process does not;
-wall time is printed beside it. Presenting is inside the frame, so numbers run a little above Avalonia's, which stopped
-before the compositor. After the warm-up the median must be within the budget and the nearest-rank p95 within
+`inspect`); `settle 400` keeps waiting at least that long (a debounce timer's work lands in it); `before every 7 <step>`
+runs only on every seventh iteration. Per iteration the probe waits for the UI thread to go idle, applies the input,
+and watches the thread until it has been idle for 60 ms. The sample is **the UI thread's own CPU time**
+(`QueryThreadCycleTime` through `winx::thread_clock`, calibrated by spinning) for the input and everything it set off:
+the app draws its own frames (nothing is forced, so only what the input made dirty is drawn), results other threads hand
+back and timers firing later are in the window, and idle time costs nothing. The OS giving the core to another process
+doesn't count either. Wall time, from the input to the last of the work, is printed beside it. Presenting is inside the
+frames, so numbers run a little above Avalonia's, which stopped before the compositor. After the warm-up the median
+must be within the budget and the nearest-rank p95 within
 `p95_slack` times it (the rule Apex's C# Shots used). An entry with `target` reports it without gating on it.
 
 ## Test tiers

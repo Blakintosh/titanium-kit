@@ -70,9 +70,9 @@ pub enum Response {
     Err { message: String },
 }
 
-/// What a [`Request::Timed`] measured. `cpu_ms` is the UI thread's own CPU time for the input and the frames that had
-/// work in it (wall time when `thread_cpu` is false); `wall_ms` is the clock time from the input to the last of those
-/// frames, which includes waiting for vsync, for timers and for other processes.
+/// What a [`Request::Timed`] measured. `cpu_ms` is the UI thread's own CPU time for the input and everything it set
+/// off (wall time when `thread_cpu` is false); `wall_ms` is the clock time from the input to the last of the work,
+/// which includes waiting for vsync, for timers and for other processes. `frames` counts the 8 ms ticks that had work.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Timing {
     pub cpu_ms: f64,

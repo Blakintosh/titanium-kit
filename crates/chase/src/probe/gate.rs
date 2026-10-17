@@ -8,7 +8,7 @@ use gpui_kit::{
 #[cfg(feature = "inspect")]
 use gpui_kit::{MouseButton, MouseMoveEvent};
 
-use super::{Host, next_frame, scroll_target};
+use super::{Host, scroll_target};
 use crate::protocol::{Request, Timing};
 
 #[cfg(windows)]
@@ -105,12 +105,22 @@ fn cpu_ms(_: &Clock, _: u64, _: u64) -> f64 {
 /// How long an iteration may take to settle before it is an error rather than a number.
 const SETTLE_LIMIT: Duration = Duration::from_secs(5);
 
-/// One measured iteration of a gate. Frames are the platform's own (`next_frame`), so work the input leaves for later
-/// frames, and results that arrive from other threads, are all counted, as the C# gates counted queued jobs and
-/// layout. The number is the UI thread's CPU time for the input, the first frame after it, and every later frame that
-/// had work in it (cost more than a resting frame); the quiet frames that prove the app is idle are not charged, so a
-/// timer firing 150 ms later is counted without the idle frames before it. Presenting is in the frame, so these numbers
-/// run a little above the C# ones, which stopped before the compositor.
+/// How often the loops look at the thread's CPU time.
+const TICK: Duration = Duration::from_millis(8);
+
+/// A tick that used no more CPU than this is idle (a blinking caret's frame is under it).
+const QUIET_MS: f64 = 0.4;
+
+/// How long the thread must stay idle to count as settled: more than a frame of any refresh rate, so the frame the
+/// input asked for has been drawn.
+const IDLE_FOR: Duration = Duration::from_millis(60);
+
+/// One measured iteration of a gate: the UI thread's own CPU time for the input and everything it sets off, until the
+/// thread has been idle for `IDLE_FOR`. The app draws its own frames (nothing is forced, so only what the input made
+/// dirty is drawn, as for a user), work other threads hand back and timers that fire later land in the same window,
+/// and idle time costs nothing, so a debounce delay isn't charged. The clock is read every `TICK` while the probe
+/// waits on a timer; presenting is part of the frames, so the numbers run a little above the C# ones, which stopped
+/// before the compositor.
 pub(super) async fn timed(
     action: Request,
     until: Option<String>,
@@ -127,18 +137,24 @@ pub(super) async fn timed(
         Some(c) => cpu_ms(c, from, to),
         None => wall.as_secs_f64() * 1000.0,
     };
-    // The window at rest: what a frame costs when nothing has happened. The first frame settles what the last step left.
-    next_frame(window, cx).await?;
-    let mut rest = f64::MAX;
-    for _ in 0..4 {
-        let (before, at) = (cycles(), Instant::now());
-        next_frame(window, cx).await?;
-        rest = rest.min(spent(before, cycles(), at.elapsed()));
-        if clock.is_none() {
-            break;
+    // Without a thread clock a tick's wall time is all there is, and it is never idle: only `until` can end the wait.
+    let busy = |ms: f64| clock.is_none() || ms > QUIET_MS;
+
+    // Whatever the last step left (a debounce, a load, a frame) finishes first.
+    let before_wait = Instant::now();
+    let mut idle_since = Instant::now();
+    let mut last = cycles();
+    while idle_since.elapsed() < IDLE_FOR && clock.is_some() {
+        cx.background_executor().timer(TICK).await;
+        let now = cycles();
+        if busy(spent(last, now, TICK)) {
+            idle_since = Instant::now();
+        }
+        last = now;
+        if before_wait.elapsed() > SETTLE_LIMIT {
+            return Err(format!("the app didn't go idle for {} ms in {} s before the input", IDLE_FOR.as_millis(), SETTLE_LIMIT.as_secs()));
         }
     }
-    let busy_over = rest * 1.5 + 0.25;
 
     let wall = Instant::now();
     let start = cycles();
@@ -146,22 +162,21 @@ pub(super) async fn timed(
     let mut charged = spent(start, cycles(), wall.elapsed());
     let mut busy_wall = wall.elapsed();
     let settle = Duration::from_millis(settle_ms.unwrap_or(0));
-    let (mut frames, mut quiet) = (0u32, 0u32);
+    let mut idle_since = Instant::now();
+    let (mut ticks, mut last) = (0u32, cycles());
     loop {
-        let (before, at) = (cycles(), Instant::now());
-        next_frame(window, cx).await?;
-        let (now, took) = (cycles(), at.elapsed());
-        frames += 1;
+        cx.background_executor().timer(TICK).await;
+        let now = cycles();
+        let cost = spent(last, now, TICK);
+        last = now;
         let wanted = until.as_deref().is_none_or(|selector| seen(window, selector, cx));
-        let cost = spent(before, now, took);
-        if frames == 1 || !wanted || cost > busy_over {
+        if !wanted || (clock.is_some() && busy(cost)) {
             charged += cost;
             busy_wall = wall.elapsed();
-            quiet = 0;
-        } else {
-            quiet += 1;
+            idle_since = Instant::now();
+            ticks += 1;
         }
-        if frames >= 2 && quiet >= 2 && wanted && wall.elapsed() >= settle {
+        if wanted && idle_since.elapsed() >= IDLE_FOR && wall.elapsed() >= settle && (clock.is_some() || until.is_some()) {
             break;
         }
         if wall.elapsed() > SETTLE_LIMIT {
@@ -172,7 +187,7 @@ pub(super) async fn timed(
     let timing = Timing {
         cpu_ms: charged,
         wall_ms: busy_wall.as_secs_f64() * 1000.0,
-        frames,
+        frames: ticks,
         thread_cpu: clock.is_some(),
     };
     serde_json::to_string(&timing).map_err(|e| e.to_string())

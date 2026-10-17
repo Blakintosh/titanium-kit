@@ -95,13 +95,14 @@ pub struct Samples {
 /// The gate rule: median at or under the budget, p95 at or under the budget times the slack.
 pub fn judge(name: &str, label: &str, budget: Budget, slack: f64, mut samples: Samples) -> Verdict {
     let (median, p95) = median_p95(&mut samples.cpu);
+    let max = samples.cpu.last().copied().unwrap_or(0.0);
     let (wall_median, wall_p95) = median_p95(&mut samples.wall);
     let pass = median <= budget.ms && p95 <= budget.ms * slack;
     let target = budget.target.map_or(String::new(), |t| {
         format!(" · target {t} ms {}", if median <= t { "met" } else { "not met (reported, not gated)" })
     });
     let line = format!(
-        "{} {name}{}  median {median:.2} ms · p95 {p95:.2} ms · budget {} ms (p95 limit {}){target} · wall {wall_median:.1} / {wall_p95:.1} · {} runs after {} warm-up · {}",
+        "{} {name}{}  median {median:.2} ms · p95 {p95:.2} ms · max {max:.2} · budget {} ms (p95 limit {}){target} · wall {wall_median:.1} / {wall_p95:.1} · {} runs after {} warm-up · {}",
         if pass { "PASS" } else { "FAIL" },
         if label.is_empty() { String::new() } else { format!(" \"{label}\"") },
         budget.ms,
