@@ -45,6 +45,7 @@ pub mod holes;
 pub mod slider;
 pub mod splitter;
 pub mod viewport_ui;
+pub mod workspace;
 pub mod stories_props;
 pub mod stories_grid;
 
