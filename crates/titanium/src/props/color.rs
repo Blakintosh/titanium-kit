@@ -73,6 +73,11 @@ pub(crate) fn to_hex([r, g, b, _]: [f32; 4]) -> String {
     format!("#{:02X}{:02X}{:02X}", byte(r), byte(g), byte(b))
 }
 
+/// The hex field takes seven characters (`#RRGGBB`): `text` cut to that, or `None` when it already fits.
+pub(crate) fn hex_limited(text: &str) -> Option<String> {
+    (text.chars().count() > 7).then(|| text.chars().take(7).collect())
+}
+
 /// `#RRGGBB` or `RRGGBB` as 0–1 components.
 pub(crate) fn parse_hex(text: &str) -> Option<[f32; 3]> {
     let digits = text.trim();
@@ -151,6 +156,8 @@ pub struct ColorSwatch {
     fields: Vec<Entity<ScrubNumber>>,
     hex: Entity<TextInput>,
     hex_invalid: bool,
+    /// The last change came from the hex field (its components are whole bytes over 255).
+    from_hex: bool,
     drag: Option<Part>,
     parts: [Bounds<Pixels>; 3],
     swatch_bounds: Bounds<Pixels>,
@@ -188,9 +195,16 @@ impl ColorSwatch {
         });
         subscriptions.push(cx.subscribe_in(&hex, window, |this: &mut Self, _, event: &TextInputEvent, window, cx| match event {
             TextInputEvent::Blur => this.commit_hex(true, window, cx),
-            TextInputEvent::Change if this.hex_invalid => {
-                this.hex_invalid = false;
-                cx.notify();
+            TextInputEvent::Change => {
+                // The hex field holds at most `#RRGGBB`.
+                let text = this.hex.read(cx).value();
+                if let Some(cut) = hex_limited(&text) {
+                    this.hex.update(cx, |input, cx| input.set_value(cut, window, cx));
+                }
+                if this.hex_invalid {
+                    this.hex_invalid = false;
+                    cx.notify();
+                }
             }
             _ => {}
         }));
@@ -218,6 +232,7 @@ impl ColorSwatch {
             fields,
             hex,
             hex_invalid: false,
+            from_hex: false,
             drag: None,
             parts: [Bounds::default(); 3],
             swatch_bounds: Bounds::default(),
@@ -238,6 +253,12 @@ impl ColorSwatch {
 
     pub fn rgba(&self) -> [f32; 4] {
         self.rgba
+    }
+
+    /// Whether the latest [`ColorEvent`] came from the hex field, whose components are whole bytes over 255 (an app
+    /// spells those with six significant digits, as a game tool reads them).
+    pub fn from_hex(&self) -> bool {
+        self.from_hex
     }
 
     pub fn set_disabled(&mut self, reason: Option<SharedString>, cx: &mut Context<Self>) {
@@ -265,6 +286,7 @@ impl ColorSwatch {
         self.rgba = rgba;
         self.sync_fields(window, cx);
         cx.emit(ColorEvent::Change { rgba, continuous });
+        self.from_hex = false;
         cx.notify();
     }
 
@@ -307,7 +329,11 @@ impl ColorSwatch {
             Some([r, g, b]) => {
                 self.hex_invalid = false;
                 self.hsv = Hsv::from_rgb([r, g, b], self.hsv);
-                self.write([r, g, b, self.rgba[3]], false, window, cx);
+                self.from_hex = true;
+                self.rgba = [r, g, b, self.rgba[3]];
+                self.sync_fields(window, cx);
+                cx.emit(ColorEvent::Change { rgba: self.rgba, continuous: false });
+                // `from_hex` stays set until the next change, so the app's handler (which runs after this update) sees it.
             }
             None if revert_if_invalid => {
                 self.hex_invalid = false;
@@ -796,6 +822,12 @@ mod tests {
         assert!(grey.s.abs() < 1e-6);
         let black = Hsv::from_rgb([0., 0., 0.], keep);
         assert_eq!((black.h, black.s, black.v), (210., 0.7, 0.));
+    }
+
+    #[test]
+    fn the_hex_field_holds_seven_characters() {
+        assert_eq!(hex_limited("#0A26B4"), None);
+        assert_eq!(hex_limited("#0A26B4F").as_deref(), Some("#0A26B4"));
     }
 
     #[test]

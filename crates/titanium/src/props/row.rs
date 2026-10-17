@@ -156,6 +156,21 @@ impl PropertyRow {
         self
     }
 
+    /// A last paragraph on the label's tooltip after the default (an extension's "From the X extension. Saved as …").
+    /// Call it after [`Self::tip`].
+    pub fn tip_note(mut self, note: impl Into<SharedString>) -> Self {
+        let note = note.into();
+        if !note.is_empty() {
+            self.tip = Some(match self.tip.take() {
+                Some(tip) => format!("{tip}
+
+{note}").into(),
+                None => note,
+            });
+        }
+        self
+    }
+
     /// The value editor: one of Titanium's editors (a click on the label focuses it).
     pub fn editor<E: Render + Focusable>(mut self, editor: &Entity<E>) -> Self {
         let entity = editor.clone();
@@ -455,7 +470,7 @@ impl<E: gpui_kit::StatefulInteractiveElement> WhenSomeHint for E {}
 
 #[cfg(test)]
 mod tests {
-    use super::LabelColumn;
+    use super::{LabelColumn, PropertyRow};
 
     #[test]
     fn the_label_column_fits_the_widest_label_plus_12_between_140_and_300() {
@@ -463,5 +478,22 @@ mod tests {
         assert_eq!(LabelColumn::fit(200.).px(), 212.);
         assert_eq!(LabelColumn::fit(400.).px(), 300.);
         assert_eq!(LabelColumn::from(crate::tokens::Width::FieldShort).px(), 160.);
+    }
+
+    #[test]
+    fn a_tip_note_is_the_last_paragraph() {
+        let row = PropertyRow::new("r", "Kick", LabelColumn::fit(100.))
+            .tip("wtKick#", "Kick.", "")
+            .tip_note("From the X extension. Saved as wtKick1, wtKick2… in the .gdtx beside the GDT.");
+        assert_eq!(
+            row.tip.as_deref(),
+            Some("wtKick#
+
+Kick.
+
+Default: (empty)
+
+From the X extension. Saved as wtKick1, wtKick2… in the .gdtx beside the GDT.")
+        );
     }
 }
