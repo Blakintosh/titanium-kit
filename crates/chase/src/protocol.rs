@@ -89,6 +89,9 @@ pub struct Timing {
     /// False when the app was still busy when the input went in (it never idled for 60 ms in 5 s before it).
     #[serde(default = "yes")]
     pub rested: bool,
+    /// False when the thread was still busy after 5 s (a sample of the first 5 s of it, so something runs on and on).
+    #[serde(default = "yes")]
+    pub settled: bool,
     /// Why `until` never held, when the wait ran out: how many elements there were and how many matched.
     #[serde(default)]
     pub note: String,

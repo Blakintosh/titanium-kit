@@ -92,6 +92,8 @@ pub struct Samples {
     pub peak: Vec<f64>,
     /// Timed runs that began while the app was still busy.
     pub restless: usize,
+    /// Timed runs where the thread was still busy after 5 s.
+    pub unsettled: usize,
     pub wall: Vec<f64>,
     pub warmup: usize,
     pub thread_cpu: bool,
@@ -124,11 +126,9 @@ pub fn judge(name: &str, label: &str, budget: Budget, slack: f64, measure: Measu
         samples.warmup,
         if samples.thread_cpu { "UI-thread CPU" } else { "wall time (no thread clock)" },
     );
-    let line = format!(
-        "{line} · {} median {other:.2} ms{}",
-        other_name,
-        if samples.restless > 0 { format!(" · {} runs began with the app still busy", samples.restless) } else { String::new() }
-    );
+    let restless = if samples.restless > 0 { format!(" · {} runs began with the app still busy", samples.restless) } else { String::new() };
+    let unsettled = if samples.unsettled > 0 { format!(" · {} runs were still busy after 5 s (their first 5 s are the sample)", samples.unsettled) } else { String::new() };
+    let line = format!("{line} · {other_name} median {other:.2} ms{restless}{unsettled}");
     let mut line = line;
     if std::env::var_os("CHASE_PERF_TRACE").is_some() && !samples.trace.is_empty() {
         let ticks: Vec<String> = samples.trace.iter().map(|[at, cost]| format!("{at:.0}ms:{cost:.1}")).collect();
@@ -260,7 +260,7 @@ impl Gate {
         send: &dyn Fn(Request) -> anyhow::Result<String>,
     ) -> anyhow::Result<Verdict> {
         let budget = budgets.get(&self.name)?;
-        let mut samples = Samples { cpu: Vec::new(), peak: Vec::new(), restless: 0, wall: Vec::new(), warmup: self.warmup, thread_cpu: true, trace: Vec::new() };
+        let mut samples = Samples { cpu: Vec::new(), peak: Vec::new(), restless: 0, unsettled: 0, wall: Vec::new(), warmup: self.warmup, thread_cpu: true, trace: Vec::new() };
         for i in 0..self.warmup + self.runs {
             for (every, line) in &self.before {
                 if i % every == 0 {
@@ -275,6 +275,7 @@ impl Gate {
                 samples.cpu.push(timing.cpu_ms);
                 samples.peak.push(timing.peak_ms.max(0.0));
                 samples.restless += usize::from(!timing.rested);
+                samples.unsettled += usize::from(!timing.settled);
                 samples.wall.push(timing.wall_ms);
             }
             for (every, line) in &self.after {
@@ -316,7 +317,7 @@ mod tests {
     #[test]
     fn the_rule_is_median_within_budget_and_p95_within_slack() {
         let budget = Budget { ms: 16.0, target: None };
-        let run = |cpu: &[f64]| judge("frame", "", budget, 2.0, Measure::Total, Samples { cpu: cpu.to_vec(), peak: cpu.to_vec(), restless: 0, wall: cpu.to_vec(), warmup: 5, thread_cpu: true, trace: Vec::new() }).pass;
+        let run = |cpu: &[f64]| judge("frame", "", budget, 2.0, Measure::Total, Samples { cpu: cpu.to_vec(), peak: cpu.to_vec(), restless: 0, unsettled: 0, wall: cpu.to_vec(), warmup: 5, thread_cpu: true, trace: Vec::new() }).pass;
         assert!(run(&[10.0; 30]));
         // p95 between 16 and 32 passes; above 32 fails; a median over 16 fails however low p95 is.
         let mut some_slow = vec![10.0; 28];
@@ -358,7 +359,7 @@ mod tests {
         assert_eq!(gate.measure, Measure::Peak);
         let budget = Budget { ms: 16.0, target: None };
         // All of the response is 80 ms (a dialog fading in over many frames) but no frame took more than 12.
-        let samples = || Samples { cpu: vec![80.0; 30], peak: vec![12.0; 30], restless: 0, wall: vec![250.0; 30], warmup: 5, thread_cpu: true, trace: Vec::new() };
+        let samples = || Samples { cpu: vec![80.0; 30], peak: vec![12.0; 30], restless: 0, unsettled: 0, wall: vec![250.0; 30], warmup: 5, thread_cpu: true, trace: Vec::new() };
         assert!(judge("frame", "", budget, 2.0, Measure::Peak, samples()).pass);
         let total = judge("frame", "", budget, 2.0, Measure::Total, samples());
         assert!(!total.pass && total.line.contains("worst 16 ms median 12.00"), "{}", total.line);

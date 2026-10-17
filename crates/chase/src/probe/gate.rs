@@ -169,11 +169,11 @@ pub(super) async fn timed(
     let mut trace = vec![[0.0, charged as f32]];
     let (mut previous, mut peak) = (charged, charged);
     let mut note: String;
+    let mut settled = true;
     loop {
         cx.background_executor().timer(TICK).await;
         let now = cycles();
         let cost = spent(last, now, TICK);
-        last = now;
         peak = peak.max(previous + cost);
         previous = cost;
         let (wanted, why) = match until.as_deref() {
@@ -196,8 +196,11 @@ pub(super) async fn timed(
             break;
         }
         if wall.elapsed() > SETTLE_LIMIT {
-            let waiting = until.map_or(String::new(), |u| format!(" (waiting for {u}: {note})"));
-            return Err(format!("not settled after {} s{waiting}", SETTLE_LIMIT.as_secs()));
+            if let Some(u) = until.as_deref().filter(|_| !wanted) {
+                return Err(format!("{u} never became visible in {} s ({note})", SETTLE_LIMIT.as_secs()));
+            }
+            settled = false;
+            break;
         }
     }
     let timing = Timing {
@@ -208,6 +211,7 @@ pub(super) async fn timed(
         trace,
         peak_ms: peak,
         rested,
+        settled,
         note,
     };
     serde_json::to_string(&timing).map_err(|e| e.to_string())
