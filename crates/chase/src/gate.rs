@@ -94,6 +94,8 @@ pub struct Samples {
     pub restless: usize,
     /// Timed runs where the thread was still busy after 5 s.
     pub unsettled: usize,
+    /// Timed runs after which no frame was drawn: the input did nothing.
+    pub blank: usize,
     pub wall: Vec<f64>,
     pub warmup: usize,
     pub thread_cpu: bool,
@@ -112,7 +114,9 @@ pub fn judge(name: &str, label: &str, budget: Budget, slack: f64, measure: Measu
     let (median, p95) = median_p95(gated);
     let max = gated.last().copied().unwrap_or(0.0);
     let (wall_median, wall_p95) = median_p95(&mut samples.wall);
-    let pass = median <= budget.ms && p95 <= budget.ms * slack;
+    // A gate whose input draws nothing measures nothing; it would pass at 0 ms whatever the app does.
+    let blank_runs = samples.blank * 2 > samples.cpu.len();
+    let pass = median <= budget.ms && p95 <= budget.ms * slack && !blank_runs;
     let target = budget.target.map_or(String::new(), |t| {
         format!(" · target {t} ms {}", if median <= t { "met" } else { "not met (reported, not gated)" })
     });
@@ -128,7 +132,12 @@ pub fn judge(name: &str, label: &str, budget: Budget, slack: f64, measure: Measu
     );
     let restless = if samples.restless > 0 { format!(" · {} runs began with the app still busy", samples.restless) } else { String::new() };
     let unsettled = if samples.unsettled > 0 { format!(" · {} runs were still busy after 5 s (their first 5 s are the sample)", samples.unsettled) } else { String::new() };
-    let line = format!("{line} · {other_name} median {other:.2} ms{restless}{unsettled}");
+    let blank = if samples.blank > 0 {
+        format!(" · NO FRAME followed the input in {} of {} runs{}", samples.blank, samples.cpu.len(), if blank_runs { ": it did nothing, so this measures nothing" } else { "" })
+    } else {
+        String::new()
+    };
+    let line = format!("{line} · {other_name} median {other:.2} ms{restless}{unsettled}{blank}");
     let mut line = line;
     if std::env::var_os("CHASE_PERF_TRACE").is_some() && !samples.trace.is_empty() {
         let ticks: Vec<String> = samples.trace.iter().map(|[at, cost]| format!("{at:.0}ms:{cost:.1}")).collect();
@@ -260,7 +269,7 @@ impl Gate {
         send: &dyn Fn(Request) -> anyhow::Result<String>,
     ) -> anyhow::Result<Verdict> {
         let budget = budgets.get(&self.name)?;
-        let mut samples = Samples { cpu: Vec::new(), peak: Vec::new(), restless: 0, unsettled: 0, wall: Vec::new(), warmup: self.warmup, thread_cpu: true, trace: Vec::new() };
+        let mut samples = Samples { cpu: Vec::new(), peak: Vec::new(), restless: 0, unsettled: 0, blank: 0, wall: Vec::new(), warmup: self.warmup, thread_cpu: true, trace: Vec::new() };
         for i in 0..self.warmup + self.runs {
             for (every, line) in &self.before {
                 if i % every == 0 {
@@ -276,6 +285,7 @@ impl Gate {
                 samples.peak.push(timing.peak_ms.max(0.0));
                 samples.restless += usize::from(!timing.rested);
                 samples.unsettled += usize::from(!timing.settled);
+                samples.blank += usize::from(timing.frames == 0);
                 samples.wall.push(timing.wall_ms);
             }
             for (every, line) in &self.after {
@@ -317,7 +327,7 @@ mod tests {
     #[test]
     fn the_rule_is_median_within_budget_and_p95_within_slack() {
         let budget = Budget { ms: 16.0, target: None };
-        let run = |cpu: &[f64]| judge("frame", "", budget, 2.0, Measure::Total, Samples { cpu: cpu.to_vec(), peak: cpu.to_vec(), restless: 0, unsettled: 0, wall: cpu.to_vec(), warmup: 5, thread_cpu: true, trace: Vec::new() }).pass;
+        let run = |cpu: &[f64]| judge("frame", "", budget, 2.0, Measure::Total, Samples { cpu: cpu.to_vec(), peak: cpu.to_vec(), restless: 0, unsettled: 0, blank: 0, wall: cpu.to_vec(), warmup: 5, thread_cpu: true, trace: Vec::new() }).pass;
         assert!(run(&[10.0; 30]));
         // p95 between 16 and 32 passes; above 32 fails; a median over 16 fails however low p95 is.
         let mut some_slow = vec![10.0; 28];
@@ -359,10 +369,21 @@ mod tests {
         assert_eq!(gate.measure, Measure::Peak);
         let budget = Budget { ms: 16.0, target: None };
         // All of the response is 80 ms (a dialog fading in over many frames) but no frame took more than 12.
-        let samples = || Samples { cpu: vec![80.0; 30], peak: vec![12.0; 30], restless: 0, unsettled: 0, wall: vec![250.0; 30], warmup: 5, thread_cpu: true, trace: Vec::new() };
+        let samples = || Samples { cpu: vec![80.0; 30], peak: vec![12.0; 30], restless: 0, unsettled: 0, blank: 0, wall: vec![250.0; 30], warmup: 5, thread_cpu: true, trace: Vec::new() };
         assert!(judge("frame", "", budget, 2.0, Measure::Peak, samples()).pass);
         let total = judge("frame", "", budget, 2.0, Measure::Total, samples());
         assert!(!total.pass && total.line.contains("worst 16 ms median 12.00"), "{}", total.line);
+    }
+
+    #[test]
+    fn a_gate_whose_input_draws_nothing_fails() {
+        let budget = Budget { ms: 16.0, target: None };
+        let samples = |blank| Samples { cpu: vec![0.3; 30], peak: vec![0.3; 30], restless: 0, unsettled: 0, blank, wall: vec![0.1; 30], warmup: 5, thread_cpu: true, trace: Vec::new() };
+        let nothing = judge("frame", "", budget, 2.0, Measure::Total, samples(30));
+        assert!(!nothing.pass && nothing.line.contains("it did nothing"), "{}", nothing.line);
+        // An odd run with no frame is noted, not failed.
+        let odd = judge("frame", "", budget, 2.0, Measure::Total, samples(3));
+        assert!(odd.pass && odd.line.contains("NO FRAME followed the input in 3 of 30"), "{}", odd.line);
     }
 
     #[test]
