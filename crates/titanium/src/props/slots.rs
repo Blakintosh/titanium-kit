@@ -548,3 +548,19 @@ impl Render for SlotList {
             .child(body)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ap_prop_23_a_long_name_is_trimmed_from_the_front_to_the_width_it_has() {
+        // A name that fits stays; one that doesn't keeps its end behind an ellipsis.
+        let name = "mtl_wpn_t7_very_long_prefix_image_on";
+        assert_eq!(fit_front(name, px(1000.), 12.5), name);
+        let fitted = fit_front(name, px(150.), 12.5);
+        assert!(fitted.starts_with('…') && fitted.ends_with("image_on"), "{fitted}");
+        assert!(fitted.chars().count() as f32 * 12.5 * 0.6 <= 150., "{fitted}");
+        assert_eq!(fit_front(name, px(0.), 12.5), name, "no width known yet: no trimming");
+    }
+}
