@@ -205,6 +205,12 @@ pub enum Width {
     Column72,
     /// 96: a value column of a list row (a length, a zone count).
     Column96,
+    /// 64: the notetracks table's Track column.
+    Column64,
+    /// 180: the notetracks table's Action column.
+    Column180,
+    /// 24: the notetracks table's trailing warning column.
+    Column24,
 }
 
 impl Width {
@@ -224,6 +230,9 @@ impl Width {
             Width::Sidebar => 300.,
             Width::Column72 => 72.,
             Width::Column96 => 96.,
+            Width::Column64 => 64.,
+            Width::Column180 => 180.,
+            Width::Column24 => 24.,
         }
     }
 }
