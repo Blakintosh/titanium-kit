@@ -80,6 +80,10 @@ pub struct SuggestField {
     writing: bool,
     disabled: Option<SharedString>,
     inherited: bool,
+    /// A shorter field than a form row's (a line list's items).
+    height: Option<Pixels>,
+    /// Enter that closes no list also reaches the field's parent.
+    enter_through: bool,
     bounds: Bounds<Pixels>,
     opened_at: Option<gpui_kit::Point<Pixels>>,
     _subscriptions: Vec<Subscription>,
@@ -148,6 +152,8 @@ impl SuggestField {
             writing: false,
             disabled: None,
             inherited: false,
+            height: None,
+            enter_through: false,
             bounds: Bounds::default(),
             opened_at: None,
             _subscriptions: subscriptions,
@@ -185,6 +191,44 @@ impl SuggestField {
         self.input.update(cx, |input, cx| input.set_value(value, window, cx));
         self.writing = false;
         self.close(cx);
+    }
+
+    /// The accessible name.
+    pub fn set_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let label = label.into();
+        if self.label != label {
+            self.label = label;
+            cx.notify();
+        }
+    }
+
+    /// The field's height (a form row's by default).
+    pub fn set_height(&mut self, height: Pixels, cx: &mut Context<Self>) {
+        self.height = Some(height);
+        cx.notify();
+    }
+
+    /// With this on, an Enter that had no list to close also goes to the field's parent, after the field committed
+    /// what was typed.
+    pub fn set_enter_through(&mut self, through: bool) {
+        self.enter_through = through;
+    }
+
+    /// What the field shows now, typed or committed.
+    pub fn text(&self, cx: &App) -> SharedString {
+        self.input.read(cx).value()
+    }
+
+    /// Takes the keyboard with the whole value selected.
+    pub fn focus_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.input.read(cx).focus_handle(cx);
+        focus.focus(window, cx);
+        self.input.update(cx, |input, cx| input.select_all(window, cx));
+    }
+
+    /// Whether the suggestion list (or its "Loading…") is open.
+    pub fn is_list_open(&self) -> bool {
+        self.is_open()
     }
 
     pub fn set_inherited(&mut self, inherited: bool, cx: &mut Context<Self>) {
@@ -506,7 +550,7 @@ impl Render for SuggestField {
                 );
             input = input.suffix(all);
         }
-        let mut input = super::mono_input(input, super::field_height());
+        let mut input = super::mono_input(input, self.height.unwrap_or_else(super::field_height));
         if self.inherited {
             input = input.text_color(p.subtle.hsla());
         }
@@ -535,9 +579,13 @@ impl Render for SuggestField {
                 }
             }))
             .on_action(cx.listener(|this, _: &Enter, window, cx| {
+                let was_open = this.is_open();
                 this.close(cx);
                 this.commit_typed(cx);
                 this.input.update(cx, |input, cx| input.select_all(window, cx));
+                if this.enter_through && !was_open {
+                    cx.propagate();
+                }
             }))
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
                 if this.is_open() {

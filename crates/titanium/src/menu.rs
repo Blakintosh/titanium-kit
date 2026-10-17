@@ -36,6 +36,8 @@ pub enum MenuEntry {
         /// The action this item's shortcut is bound to. The menu shows that binding beside the label ("Ctrl+N"), as
         /// Windows menus do; clicking still runs `handler`.
         keys: Option<Rc<dyn Action>>,
+        /// A key the item answers to that isn't an action's binding ("Delete"): shown after the label in brackets.
+        hint: Option<SharedString>,
         handler: MenuHandler,
     },
     Separator,
@@ -61,7 +63,7 @@ impl MenuEntry {
     }
 
     pub fn item(label: impl Into<SharedString>, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        MenuEntry::Item { label: label.into(), checked: false, radio: false, disabled: None, keys: None, handler: Rc::new(handler) }
+        MenuEntry::Item { label: label.into(), checked: false, radio: false, disabled: None, keys: None, hint: None, handler: Rc::new(handler) }
     }
 
     /// Makes this item one of a radio group: when `chosen` it shows a dot, as Windows marks the current choice of a
@@ -97,6 +99,15 @@ impl MenuEntry {
         self
     }
 
+    /// Names a key the item answers to without a binding of its own, after the label: "Use the model's material
+    /// (Delete)".
+    pub fn hint(mut self, text: impl Into<SharedString>) -> Self {
+        if let MenuEntry::Item { hint, .. } = &mut self {
+            *hint = Some(text.into());
+        }
+        self
+    }
+
     pub fn submenu(label: impl Into<SharedString>, entries: Vec<MenuEntry>) -> Self {
         MenuEntry::Submenu { label: label.into(), entries }
     }
@@ -111,8 +122,12 @@ pub(crate) fn fill_menu(
 ) -> PopupMenu {
     for entry in entries {
         menu = match entry {
-            MenuEntry::Item { label, checked, radio, disabled, keys, handler } => {
+            MenuEntry::Item { label, checked, radio, disabled, keys, hint, handler } => {
                 let handler = handler.clone();
+                let label = match hint {
+                    Some(hint) => SharedString::from(format!("{label} ({hint})")),
+                    None => label.clone(),
+                };
                 let label = match disabled {
                     Some(reason) => SharedString::from(format!("{label} — {reason}")),
                     None => label.clone(),

@@ -9,6 +9,7 @@
 mod choice;
 mod color;
 mod line_list;
+mod line_summary;
 mod matrix;
 mod path;
 pub(crate) mod popup;
@@ -21,7 +22,8 @@ mod suggest;
 
 pub use choice::{ChoiceEvent, ChoiceField, ChoiceOption};
 pub use color::{ColorEvent, ColorSwatch, Hsv};
-pub use line_list::{LineItem, LineListEditor, LineListEvent};
+pub use line_list::{ItemCheck, ItemChecker, ItemEditor, LineItem, LineListEditor, LineListEvent, LineListOpen};
+pub use line_summary::{LineSummary, LineSummaryEvent};
 pub use matrix::{KeyMatrix, MatrixCell, MatrixCellState};
 pub use path::{Browse, PathEvent, PathField, collapse_separators, trim_front};
 pub use record_table::{RecordAction, RecordColumn, RecordKey, RecordRow, RecordTable};

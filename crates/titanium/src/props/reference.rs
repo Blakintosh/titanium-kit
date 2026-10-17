@@ -91,6 +91,12 @@ pub struct RefField {
     can_follow: bool,
     disabled: Option<SharedString>,
     inherited: bool,
+    /// What is wrong with the name, shown as a ⚠ beside ▾ (a line list's missing material).
+    problem: Option<SharedString>,
+    /// A shorter field than a form row's (a line list's items).
+    height: Option<Pixels>,
+    /// Enter that closes no list also reaches the field's parent (a line list moves on to its next item).
+    enter_through: bool,
     list: Option<Suggestions>,
     /// Bumped by every question, so only the newest answer lands.
     asked: u64,
@@ -123,9 +129,25 @@ impl RefField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::with_placeholder(label, kind, type_name, value, "", source, window, cx)
+    }
+
+    /// As [`RefField::new`], with `placeholder` in the empty field ("Add a material").
+    #[allow(clippy::too_many_arguments, reason = "the constructor's own arguments and one more")]
+    pub fn with_placeholder(
+        label: impl Into<SharedString>,
+        kind: impl Into<Option<Kind>>,
+        type_name: impl Into<SharedString>,
+        value: impl Into<SharedString>,
+        placeholder: impl Into<SharedString>,
+        source: RefSource,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let value = value.into();
+        let placeholder = placeholder.into();
         let input = cx.new(|cx| {
-            let mut input = TextInput::new(window, cx);
+            let mut input = TextInput::new(window, cx).placeholder(placeholder);
             input.set_value(value.clone(), window, cx);
             input
         });
@@ -161,6 +183,9 @@ impl RefField {
             can_follow: false,
             disabled: None,
             inherited: false,
+            problem: None,
+            height: None,
+            enter_through: false,
             list: None,
             asked: 0,
             waiting: false,
@@ -180,6 +205,52 @@ impl RefField {
             self.inherited = inherited;
             cx.notify();
         }
+    }
+
+    /// The accessible name.
+    pub fn set_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let label = label.into();
+        if self.label != label {
+            self.label = label;
+            cx.notify();
+        }
+    }
+
+    /// A ⚠ beside ▾ with `problem` as its tooltip; `None` clears it.
+    pub fn set_problem(&mut self, problem: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.problem != problem {
+            self.problem = problem;
+            cx.notify();
+        }
+    }
+
+    /// The field's height (a form row's by default).
+    pub fn set_height(&mut self, height: Pixels, cx: &mut Context<Self>) {
+        self.height = Some(height);
+        cx.notify();
+    }
+
+    /// With this on, an Enter that had no list to close or pick from also goes to the field's parent, after the
+    /// field committed what was typed.
+    pub fn set_enter_through(&mut self, through: bool) {
+        self.enter_through = through;
+    }
+
+    /// What the field shows now, typed or committed.
+    pub fn text(&self, cx: &App) -> SharedString {
+        self.input.read(cx).value()
+    }
+
+    /// Takes the keyboard with the whole name selected.
+    pub fn focus_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.input.read(cx).focus_handle(cx);
+        focus.focus(window, cx);
+        self.input.update(cx, |input, cx| input.select_all(window, cx));
+    }
+
+    /// Whether the suggestion list (or its "Loading…") is open.
+    pub fn is_list_open(&self) -> bool {
+        self.is_open()
     }
 
     /// The committed name. Typing in progress is dropped.
@@ -495,12 +566,16 @@ impl RefField {
                 if this.list.is_some() { this.move_highlight(-(LINES as isize - 1), cx) } else { cx.propagate() }
             }))
             .on_action(cx.listener(|this, _: &Enter, window, cx| {
+                let was_open = this.is_open();
                 match this.list.as_ref().and_then(|l| l.highlight) {
                     Some(h) => this.accept(h, window, cx),
                     None => {
                         this.close(cx);
                         this.commit_typed(cx);
                         this.input.update(cx, |input, cx| input.select_all(window, cx));
+                        if this.enter_through && !was_open {
+                            cx.propagate();
+                        }
                     }
                 }
             }))
@@ -560,6 +635,21 @@ impl Render for RefField {
                 .tooltip(super::tip(label))
                 .child(icon.xsmall())
         };
+        let warning = self.problem.clone().map(|problem| {
+            div()
+                .id("problem")
+                .role(Role::Image)
+                .aria_label(problem.clone())
+                .test_support()
+                .flex_none()
+                .size(px(20.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(p.danger.hsla())
+                .tooltip(super::tip(problem))
+                .child(Icon::Warning.xsmall())
+        });
         let buttons = (wide && enabled).then(|| {
             let all = button("all", Icon::ChevronDown, format!("All {} assets (Alt+↓)", self.type_name).into()).on_mouse_down(
                 MouseButton::Left,
@@ -585,13 +675,17 @@ impl Render for RefField {
             });
             div().flex().items_center().gap(px(2.)).children(open).child(all)
         });
+        let buttons = match (warning, buttons) {
+            (None, None) => None,
+            (warning, buttons) => Some(div().flex().items_center().gap(px(2.)).children(warning).children(buttons)),
+        };
         // A type with no family (AP-THEME-03) draws a grey dot.
         let dot = div().size(px(6.)).rounded_full().bg(self.kind.map_or(p.subtle, |k| p.kind(k)).hsla());
         let mut input = Input::new(&self.input).aria_label(self.label.clone()).disabled(!enabled).prefix(dot);
         if let Some(buttons) = buttons {
             input = input.suffix(buttons);
         }
-        input = super::mono_input(input, super::field_height());
+        input = super::mono_input(input, self.height.unwrap_or_else(super::field_height));
         if self.inherited {
             use gpui_kit::Styled as _;
             input = input.text_color(p.subtle.hsla());
