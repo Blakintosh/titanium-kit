@@ -90,9 +90,33 @@ expect #log/scrollbar | not value = fits
 
 - **Actions:** `click`, `right`, `hover`, `key`, `type`, `scroll <px> [sel]`, `drag <dx> <dy> <sel|x,y>`,
   `set <key> <value>`, `wait [ms]`, `mark <sel>`, `timeout <ms>`.
+- **Richer input.** Everything goes through `Window::dispatch_event`, with a frame drawn between the steps of a gesture:
+  - `double-click <sel|x,y>` (`dblclick`; `triple-click` too) sends down and up with click count 1, then 2.
+  - `middle`, `mouse-back` and `mouse-forward` click with that button.
+  - **Modifiers** go in front of a verb, joined with `+`: `ctrl+click`, `shift+click`, `ctrl+shift+right`,
+    `ctrl+double-click`, `shift+drag 0 60 #seam`. The window is told the modifiers are down (a `ModifiersChanged`
+    event, and every mouse event carries them), and they are released after the gesture.
+  - **A key in the middle of a drag:** `drag -40 10 #grip then key Esc` presses the key after the last move and before the
+    release. For a gesture in your own steps use `mouse-down <sel|x,y>`, `mouse-move <dx> <dy>` (a frame per step), keys,
+    `mouse-up` (the left button; `mouse-down` refuses to press twice).
+  - **Holding a key:** `hold Space 500ms` (`1.5s`, or bare milliseconds) presses the key, draws frames for that long, then
+    releases it. After 500 ms it repeats, as the OS repeats a held key (`KeyDownEvent::is_held`), so a button that
+    answers Space clicks again. `key-down <key>` and `key-up <key>` do the two halves. Key names are lenient here:
+    `Space`, `Esc`, `Shift-Tab`, `ctrl+b`.
+  - The same verbs work from the CLI: `chase double-click '#grip'`, `chase hold space 500ms`, `chase ctrl+click '#row'`.
+    `x,y` targets need no `inspect`; selectors do.
 - **Checks:** `expect <sel>`, `expect no <sel>`, and `expect <sel> | <clause>`. A clause is a state (`focused`,
   `selected`, `checked`, `expanded`, `disabled`), `value ~ text` (contains), `value ^= text` (starts with),
   `value = text`, or `moved <dx> <dy>` since its `mark`. `not` before a clause inverts it.
+- **Tooltips and widget state:**
+  - `expect tooltip "text"` (exactly), `expect tooltip ~ text` (contains), `expect tooltip` (any) and `expect no tooltip` after a
+    `hover`. The check retries, so the tooltip's show delay costs nothing. A node under the pointer also carries the
+    text: `expect #lock | tooltip ~ Lock`, and `chase query` prints it as `"tooltip"`. `chase tooltip` prints it.
+  - `expect <sel> | disabled`, `checked` (a menu item's tick, a toggle) and `not disabled` read the node's states. GPUI has
+    no disabled flag for a plain element and GPUI Kit's menu items carry no check, so Titanium reports them through
+    `chase::hints` (see below).
+  - A slider's node carries its value: `expect role:slider "Field of view" | value = 90`. Numeric clauses compare it:
+    `value >= 40`, `value < 100`, `value > 0.5`, `value <= 3`.
 - **Checks retry** until they hold or the timeout (3 s by default) runs out, so scenarios never sleep.
 - **`expect named <sel>`** passes when every visible match has an accessible name: `expect named role:button`.
 - **Script scenarios** (`scenarios/*.sh`) cover what a scenario can't: restarting the app, or the real window
@@ -113,6 +137,24 @@ FAIL scenarios/menus.chase:9: expect "Copy log"
 ```
 
 It only ever stops its own `target\debug` app, never a release preview or the installed Blackbird.
+
+### Hints: what GPUI can't say (`chase::hints`)
+
+The semantic tree is GPUI's accessibility data, which has gaps. A component that knows better says so through
+`chase::hints`, and the probe folds it into the node:
+
+| Hint | Call | Shows as |
+|---|---|---|
+| A disabled or checked element | `hints::set_by_id(id, Hint { checked, disabled })` (the element id, matched against the node's last path segment) | `disabled` / `checked` in `states` |
+| A menu item's state | `hints::set_by_label(label, Hint { .. })` (the item's accessible name) | the same, on `MenuItem` nodes only |
+| The tooltip that is up | `hints::tooltip_shown(token, text)` from the tooltip view's `render`, `tooltip_gone(token)` from its `Drop` | `Node::tooltip` on the element under the pointer; the `tooltip` request |
+
+Titanium does this for its buttons (disabled), menus built from `MenuEntry` (checked and disabled), sliders (disabled and
+their value) and every tooltip made through `crate::tooltip::view`, when its `test-support` feature is on. It costs
+nothing otherwise. An app's own elements call `chase::hints` directly. A tooltip built straight from Kit's `Tooltip::new`
+is not seen; use `titanium`'s. The probe checks a tooltip is still drawn before reporting it (two frames), because Kit may keep a
+hidden tooltip's view alive. An app's debug build enables it with `titanium/test-support` next to `chase/inspect` (the
+story host's `inspect` feature does).
 
 Titanium exposes what scenarios need, as real accessibility:
 - every scrolling list's track is a `ScrollBar` whose value is `fits` or `120 of 840 px`;

@@ -432,7 +432,7 @@ fn header_row(
         .children(count.map(|n| div().flex_none().font_weight(gpui_kit::FontWeight::NORMAL).text_color(p.subtle.hsla()).child(n.to_string())))
         .child(marks(changed, problem, p));
     if let Some(tip) = tooltip {
-        el = el.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx));
+        el = el.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
     }
     el
 }
@@ -494,13 +494,13 @@ fn marks(changed: bool, problem: bool, p: &Palette) -> gpui_kit::Div {
     if changed {
         dot = dot
             .child(div().size(px(6.)).rounded_full().bg(p.caution.hsla()))
-            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Changed this session").build(window, cx));
+            .tooltip(|window, cx| crate::tooltip::view("Changed this session", window, cx));
     }
     let mut warn = div().id("mark-problem").size(px(14.)).flex().items_center().justify_center().text_color(p.danger.hsla());
     if problem {
         warn = warn
             .child(Icon::Warning.xsmall())
-            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Has validation problems").build(window, cx));
+            .tooltip(|window, cx| crate::tooltip::view("Has validation problems", window, cx));
     }
     div().flex_none().w(px(30.)).flex().items_center().justify_between().child(dot).child(warn)
 }

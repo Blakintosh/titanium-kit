@@ -464,7 +464,7 @@ struct DrawTab<'a> {
 }
 
 fn tooltip(text: SharedString) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView + 'static {
-    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
+    move |window, cx| crate::tooltip::view(text.clone(), window, cx)
 }
 
 fn changed_dot(i: usize, p: &Palette) -> impl IntoElement + use<> {

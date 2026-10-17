@@ -247,6 +247,7 @@ fn chrome(
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
+    crate::chase_hints::element(&id, None, Some(disabled.is_some()));
     let focus = crate::focus::handle(&id, disabled.is_none(), window, cx);
     if grab && disabled.is_none() && !focus.is_focused(window) {
         let focus = focus.clone();
@@ -298,7 +299,7 @@ fn chrome(
     // A disabled control explains itself; an icon-only control names itself.
     let tooltip = tip.or_else(|| square.then(|| label.clone()));
     if let Some(tip) = tooltip {
-        el = el.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx));
+        el = el.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
     }
     if disabled.is_some() {
         el = el.opacity(0.45);

@@ -145,7 +145,7 @@ impl RenderOnce for Checkbox {
             .children((!self.label_hidden).then_some(self.label));
         if let Some(reason) = self.disabled {
             el = el.opacity(0.45).tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(reason.clone()).build(window, cx)
+                crate::tooltip::view(reason.clone(), window, cx)
             });
         } else if let Some(handler) = self.on_toggle {
             let keyboard = handler.clone();
@@ -344,7 +344,7 @@ impl RenderOnce for Dot {
             .flex()
             .items_center()
             .justify_center()
-            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx))
             .child(div().size(px(6.)).rounded_full().bg(self.kind.map_or_else(|| p.intent(self.intent), |k| p.kind(k)).hsla()))
     }
 }

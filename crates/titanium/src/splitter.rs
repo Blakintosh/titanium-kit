@@ -264,7 +264,7 @@ impl RenderOnce for CollapsedPane {
             .text_color(muted)
             .cursor_pointer()
             .hover(move |s| s.bg(hover).text_color(fg))
-            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx))
             .on_click(move |_, window, cx| {
                 if let Some(expand) = &click {
                     expand(window, cx);

@@ -135,7 +135,13 @@ fn run(args: &[String]) -> anyhow::Result<String> {
             [baseline, actual] => diff::run(baseline.as_ref(), actual.as_ref(), flag("--out").as_deref().map(std::path::Path::new)),
             _ => bail!("usage: chase diff <baseline-dir> <actual-dir> [--out dir]"),
         },
-        _ => Ok("usage: chase launch|tree|shot|click|right|hover|drag|key|type|set|wait|scroll|perf|pointer|query|run|diff|quit|check|golden|hot|clean|window|capture|kit-index (see docs/rust/chase.md)".into()),
+        "tooltip" => send(Request::Tooltip),
+        // double-click, middle, mouse-back/-forward, hold, key-down/-up, mouse-down/-move/-up and ctrl+click, shift+drag…
+        other => match scenario::parse_input(other, &positional.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" ")) {
+            Ok(Some(request)) => send(request),
+            Err(error) => Err(error),
+            Ok(None) => Ok("usage: chase launch|tree|shot|click|right|hover|drag|key|type|set|wait|scroll|perf|pointer|query|tooltip|run|diff|quit|check|golden|hot|clean|window|capture|kit-index, plus double-click|middle|mouse-back|mouse-forward|hold|key-down|key-up|mouse-down|mouse-move|mouse-up and mods+click|drag (see docs/chase.md)".into()),
+        },
     }
 }
 

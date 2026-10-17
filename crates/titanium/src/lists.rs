@@ -91,7 +91,7 @@ impl RenderOnce for Glyph {
         if label.is_empty() {
             el
         } else {
-            el.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx))
+            el.tooltip(move |window, cx| crate::tooltip::view(label.clone(), window, cx))
         }
     }
 }
@@ -296,7 +296,7 @@ impl RenderOnce for CheckRow {
         };
         let mut detail = div().id("detail").min_w_0().child(detail_text);
         if let Some(tip) = self.tooltip {
-            detail = detail.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx));
+            detail = detail.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
         }
         div()
             .id(self.id)
@@ -386,7 +386,7 @@ impl RenderOnce for Banner {
         let tip = self.tooltip.clone();
         let base = div().id(self.id).role(Role::Group).aria_label(self.summary.clone()).test_support();
         let base = match tip {
-            Some(tip) => base.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)),
+            Some(tip) => base.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx)),
             None => base,
         };
         base.flex()

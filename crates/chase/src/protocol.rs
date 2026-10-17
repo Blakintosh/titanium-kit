@@ -61,6 +61,61 @@ pub enum Request {
     Timed { action: Box<Request>, #[serde(default)] until: Option<String>, #[serde(default)] settle_ms: Option<u64> },
     /// One wheel scroll of `delta` px (positive scrolls down) over `selector` or the window centre.
     Scroll { selector: Option<String>, delta: f32 },
+    /// A click with more than `Click` can say: any button (`left`, `right`, `middle`, `back`, `forward`), modifiers held
+    /// (`ctrl+shift`), and `clicks` presses in a row (2 is a double-click: down and up with click count 1, then 2).
+    /// `selector` is an element or `x,y` in window pixels.
+    Mouse {
+        selector: String,
+        #[serde(default)]
+        button: String,
+        #[serde(default)]
+        mods: String,
+        #[serde(default = "one")]
+        clicks: u32,
+    },
+    /// `Drag` with modifiers held through the gesture, and a key pressed at the end of the moves, before the release
+    /// (`drag … then key escape`). `button` is as for `Mouse`.
+    DragWith {
+        from: String,
+        by: [f32; 2],
+        #[serde(default)]
+        mods: String,
+        #[serde(default)]
+        then_key: Option<String>,
+        #[serde(default)]
+        button: String,
+    },
+    /// Presses the left button at `at` (an element or `x,y`) and keeps it down, for a gesture that needs steps of its
+    /// own: `MouseMove`s, keys, then `MouseUp`.
+    MouseDown {
+        at: String,
+        #[serde(default)]
+        mods: String,
+    },
+    /// With the button held by `MouseDown`: moves the pointer by `by` from where it is, a frame per step.
+    MouseMove {
+        by: [f32; 2],
+        #[serde(default)]
+        mods: String,
+    },
+    /// Releases the button `MouseDown` holds, where the pointer is.
+    MouseUp {
+        #[serde(default)]
+        mods: String,
+    },
+    /// Holds `keys` (a keystroke, `space`, `shift-w`) down for `ms`, drawing frames meanwhile, then releases it. After
+    /// 500 ms the key repeats as the OS repeats a held key.
+    HoldKey { keys: String, ms: u64 },
+    /// Presses `keys` and leaves them down (a `KeyUp` ends it).
+    KeyDown { keys: String },
+    /// Releases `keys`.
+    KeyUp { keys: String },
+    /// The text of the tooltip that is up, or an error when none is.
+    Tooltip,
+}
+
+fn one() -> u32 {
+    1
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -112,6 +167,88 @@ pub struct Node {
     pub states: Vec<String>,
     pub bounds: [f32; 4],
     pub visible: bool,
+    /// The tooltip that is up, on the element under the pointer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tooltip: Option<String>,
+}
+
+/// Modifier keys as scenarios name them: `ctrl`, `shift`, `alt`, `cmd`/`win`/`meta`, joined with `+`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Mods {
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+    pub platform: bool,
+}
+
+impl Mods {
+    pub fn parse(text: &str) -> Result<Mods, String> {
+        let mut mods = Mods::default();
+        for part in text.split('+').map(str::trim).filter(|p| !p.is_empty()) {
+            match part.to_ascii_lowercase().as_str() {
+                "ctrl" | "control" => mods.ctrl = true,
+                "shift" => mods.shift = true,
+                "alt" | "option" => mods.alt = true,
+                "cmd" | "win" | "windows" | "meta" | "super" => mods.platform = true,
+                other => return Err(format!("unknown modifier `{other}` (ctrl, shift, alt, cmd)")),
+            }
+        }
+        Ok(mods)
+    }
+
+    pub fn any(self) -> bool {
+        self.ctrl || self.shift || self.alt || self.platform
+    }
+}
+
+/// A mouse button by name: `left` (also empty), `right`, `middle`, `back`, `forward`.
+pub fn check_button(name: &str) -> Result<&str, String> {
+    match name {
+        "" | "left" | "right" | "middle" | "back" | "forward" => Ok(name),
+        other => Err(format!("unknown mouse button `{other}` (left, right, middle, back, forward)")),
+    }
+}
+
+/// A key as a scenario may write it (`Space`, `Esc`, `Shift-Tab`, `ctrl+b`) in GPUI's keystroke syntax (`space`,
+/// `escape`, `shift-tab`, `ctrl-b`).
+pub fn normalize_key(text: &str) -> String {
+    let lower = text.trim().to_ascii_lowercase();
+    let separator = if lower.len() > 1 && lower.contains('+') && !lower.ends_with('+') { '+' } else { '-' };
+    // A `-` key itself (`-`, `ctrl--`) is not a separator.
+    let (modifiers, key) = match lower.rfind(separator) {
+        Some(at) if at + 1 < lower.len() => (&lower[..at], &lower[at + 1..]),
+        Some(at) if at > 0 && lower[..at].ends_with(separator) => (&lower[..at - 1], &lower[at..]),
+        Some(at) if at > 0 => (&lower[..at], &lower[at..]),
+        _ => ("", lower.as_str()),
+    };
+    let key = match key {
+        "esc" => "escape",
+        "del" => "delete",
+        "return" => "enter",
+        "pgup" => "pageup",
+        "pgdn" => "pagedown",
+        "spacebar" => "space",
+        other => other,
+    };
+    let modifiers: Vec<&str> = modifiers.split(separator).filter(|m| !m.is_empty()).collect();
+    if modifiers.is_empty() { key.to_string() } else { format!("{}-{key}", modifiers.join("-")) }
+}
+
+/// `500ms`, `1.5s`, or a bare number of milliseconds.
+pub fn parse_duration_ms(text: &str) -> Result<u64, String> {
+    let text = text.trim();
+    let (number, scale) = match text.strip_suffix("ms") {
+        Some(n) => (n, 1.0),
+        None => match text.strip_suffix('s') {
+            Some(n) => (n, 1000.0),
+            None => (text, 1.0),
+        },
+    };
+    let value: f64 = number.trim().parse().map_err(|_| format!("`{text}` is not a duration (500ms, 1.5s)"))?;
+    if !(0.0..=600_000.0).contains(&value) {
+        return Err(format!("`{text}` is out of range"));
+    }
+    Ok((value * scale).round() as u64)
 }
 
 impl Node {
@@ -192,7 +329,44 @@ mod tests {
             states: vec![],
             bounds: [0., 0., 10., 10.],
             visible: true,
+            tooltip: None,
         }
+    }
+
+    #[test]
+    fn modifiers_buttons_keys_and_durations() {
+        assert_eq!(Mods::parse("ctrl+shift").unwrap(), Mods { ctrl: true, shift: true, ..Mods::default() });
+        assert!(!Mods::parse("").unwrap().any());
+        assert!(Mods::parse("Cmd").unwrap().platform);
+        assert!(Mods::parse("hyper").is_err());
+        assert_eq!(check_button("middle"), Ok("middle"));
+        assert!(check_button("side").is_err());
+        assert_eq!(normalize_key("Esc"), "escape");
+        assert_eq!(normalize_key("Space"), "space");
+        assert_eq!(normalize_key("Shift-Tab"), "shift-tab");
+        assert_eq!(normalize_key("ctrl+b"), "ctrl-b");
+        assert_eq!(normalize_key("ctrl-p"), "ctrl-p");
+        assert_eq!(normalize_key("ctrl+Del"), "ctrl-delete");
+        assert_eq!(normalize_key("-"), "-");
+        assert_eq!(normalize_key("ctrl--"), "ctrl--");
+        assert_eq!(parse_duration_ms("500ms"), Ok(500));
+        assert_eq!(parse_duration_ms("1.5s"), Ok(1500));
+        assert_eq!(parse_duration_ms("250"), Ok(250));
+        assert!(parse_duration_ms("soon").is_err());
+    }
+
+    #[test]
+    fn new_requests_round_trip_and_old_lines_still_read() {
+        let json = serde_json::to_string(&Request::Mouse { selector: "#a".into(), button: "middle".into(), mods: "ctrl".into(), clicks: 2 }).unwrap();
+        assert!(json.contains(r#""verb":"mouse""#));
+        // A line from a client that predates the new fields.
+        let old: Request = serde_json::from_str(r##"{"verb":"mouse","selector":"#a"}"##).unwrap();
+        assert!(matches!(old, Request::Mouse { clicks: 1, .. }));
+        let drag: Request = serde_json::from_str(r##"{"verb":"drag_with","from":"#a","by":[1.0,2.0]}"##).unwrap();
+        assert!(matches!(drag, Request::DragWith { then_key: None, .. }));
+        let node: Node =
+            serde_json::from_str(r#"{"path":"a","role":null,"label":null,"value":null,"states":[],"bounds":[0,0,1,1],"visible":true}"#).unwrap();
+        assert_eq!(node.tooltip, None);
     }
 
     #[test]

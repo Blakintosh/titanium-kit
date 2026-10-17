@@ -24,6 +24,7 @@ use crate::protocol::Node;
 use crate::protocol::{Request, Response, Session, sessions_dir};
 
 mod gate;
+mod input;
 
 /// Handles `chase set <key> <value>` (theme, story, size, …). Returns a one-line confirmation.
 pub type SetHandler = Box<dyn Fn(&str, &str, &mut Window, &mut App) -> Result<String, String>>;
@@ -94,10 +95,13 @@ async fn handle(request: Request, window: AnyWindowHandle, host: &Host, cx: &mut
     };
     match request {
         #[cfg(feature = "inspect")]
-        Request::Tree => on_window(cx, &mut |window: &mut Window, _: &mut App| {
+        Request::Tree => {
+            settle_tooltip(window, cx).await?;
+            on_window(cx, &mut |window: &mut Window, _: &mut App| {
             let nodes = nodes(window);
             Ok(nodes.iter().map(Node::line).collect::<Vec<_>>().join("\n"))
-        }),
+            })
+        }
         #[cfg(feature = "inspect")]
         Request::Shot { selector, out } => {
             next_frame(window, cx).await?;
@@ -106,13 +110,30 @@ async fn handle(request: Request, window: AnyWindowHandle, host: &Host, cx: &mut
         #[cfg(feature = "inspect")]
         request @ Request::Click { .. } => on_window(cx, &mut |window: &mut Window, cx: &mut App| gate::apply_input(&request, host, window, cx)),
         #[cfg(feature = "inspect")]
-        Request::Query { selector } => on_window(cx, &mut |window: &mut Window, _: &mut App| query(window, &selector)),
+        Request::Query { selector } => {
+            settle_tooltip(window, cx).await?;
+            on_window(cx, &mut |window: &mut Window, _: &mut App| query(window, &selector))
+        }
         #[cfg(feature = "inspect")]
         Request::Pointer => on_window(cx, &mut |window: &mut Window, _: &mut App| Ok(pointer(window))),
         #[cfg(feature = "inspect")]
         request @ Request::Hover { .. } => on_window(cx, &mut |window: &mut Window, cx: &mut App| gate::apply_input(&request, host, window, cx)),
         #[cfg(feature = "inspect")]
-        Request::Drag { from, by } => drag(&from, by, window, cx).await,
+        Request::Drag { from, by } => input::drag(&from, by, "", "", None, window, cx).await,
+        Request::DragWith { from, by, mods, then_key, button } => input::drag(&from, by, &button, &mods, then_key.as_deref(), window, cx).await,
+        Request::Mouse { selector, button, mods, clicks } => {
+            on_window(cx, &mut |window: &mut Window, cx: &mut App| input::mouse(window, &selector, &button, &mods, clicks, cx))
+        }
+        Request::MouseDown { at, mods } => on_window(cx, &mut |window: &mut Window, cx: &mut App| input::mouse_down(window, &at, &mods, cx)),
+        Request::MouseMove { by, .. } => input::mouse_move(by, window, cx).await,
+        Request::MouseUp { .. } => on_window(cx, &mut |window: &mut Window, cx: &mut App| input::mouse_up(window, cx)),
+        Request::HoldKey { keys, ms } => input::hold_key(&keys, ms, window, cx).await,
+        Request::KeyDown { keys } => on_window(cx, &mut |window: &mut Window, cx: &mut App| input::key_down(window, &keys, cx)),
+        Request::KeyUp { keys } => on_window(cx, &mut |window: &mut Window, cx: &mut App| input::key_up(window, &keys, cx)),
+        Request::Tooltip => {
+            settle_tooltip(window, cx).await?;
+            crate::hints::tooltip().ok_or_else(|| "no tooltip is showing".to_string())
+        }
         #[cfg(not(feature = "inspect"))]
         Request::Tree
         | Request::Shot { .. }
@@ -144,6 +165,18 @@ async fn handle(request: Request, window: AnyWindowHandle, host: &Host, cx: &mut
     }
 }
 
+/// Finds out whether the tooltip Titanium last noted is still up (see `hints::begin_frame_check`). Free when none was.
+async fn settle_tooltip(window: AnyWindowHandle, cx: &mut AsyncApp) -> Result<(), String> {
+    if crate::hints::tooltip().is_none() {
+        return Ok(());
+    }
+    crate::hints::begin_frame_check();
+    next_frame(window, cx).await?;
+    next_frame(window, cx).await?;
+    crate::hints::expire_unseen();
+    Ok(())
+}
+
 /// Waits until the window has drawn a fresh frame.
 async fn next_frame(window: AnyWindowHandle, cx: &mut AsyncApp) -> Result<(), String> {
     let (tx, rx) = bounded::<()>(1);
@@ -159,7 +192,7 @@ async fn next_frame(window: AnyWindowHandle, cx: &mut AsyncApp) -> Result<(), St
 
 #[cfg(feature = "inspect")]
 fn nodes(window: &Window) -> Vec<Node> {
-    test_support::snapshots(window)
+    let mut nodes: Vec<Node> = test_support::snapshots(window)
         .into_iter()
         .map(|s| {
             let mut states = Vec::new();
@@ -179,9 +212,19 @@ fn nodes(window: &Window) -> Vec<Node> {
                 states.push("focused".into());
             }
             let b = s.bounds();
+            let path = compact_path(s.path());
+            let role = s.role().map(|r| format!("{r:?}"));
+            // What the app noted that GPUI can't say: disabled, and menu items' check marks.
+            let hint = crate::hints::lookup(path.rsplit('/').next().unwrap_or(""), role.as_deref(), s.label());
+            if hint.checked == Some(true) && !states.iter().any(|x| x == "checked") {
+                states.push("checked".into());
+            }
+            if hint.disabled == Some(true) && !states.iter().any(|x| x == "disabled") {
+                states.push("disabled".into());
+            }
             Node {
-                path: compact_path(s.path()),
-                role: s.role().map(|r| format!("{r:?}")),
+                path,
+                role,
                 label: s.label().map(str::to_string),
                 value: s.value().map(str::to_string),
                 states,
@@ -192,9 +235,23 @@ fn nodes(window: &Window) -> Vec<Node> {
                     f32::from(b.size.height),
                 ],
                 visible: s.visible(),
+                tooltip: None,
             }
         })
-        .collect()
+        .collect();
+    // The tooltip that is up belongs to the smallest visible element under the pointer.
+    if let Some(text) = crate::hints::tooltip() {
+        let p = window.mouse_position();
+        let (x, y) = (f32::from(p.x), f32::from(p.y));
+        let under = nodes
+            .iter_mut()
+            .filter(|n| n.visible && x >= n.bounds[0] && x < n.bounds[0] + n.bounds[2] && y >= n.bounds[1] && y < n.bounds[1] + n.bounds[3])
+            .min_by(|a, b| (a.bounds[2] * a.bounds[3]).total_cmp(&(b.bounds[2] * b.bounds[3])));
+        if let Some(node) = under {
+            node.tooltip = Some(text);
+        }
+    }
+    nodes
 }
 
 #[cfg(feature = "inspect")]
@@ -249,72 +306,6 @@ fn pointer(window: &Window) -> String {
     match under {
         Some(node) => format!("pointer ({x:.0},{y:.0}) over {}", node.line()),
         None => format!("pointer ({x:.0},{y:.0}) over nothing observed"),
-    }
-}
-
-/// Like a real mouse: a frame is drawn between every step. Some handlers read the drag state when they paint
-/// (GPUI Kit's resize handles do), so a drag squeezed into one frame isn't what users do.
-#[cfg(feature = "inspect")]
-async fn drag(from: &str, by: [f32; 2], window: AnyWindowHandle, cx: &mut AsyncApp) -> Result<String, String> {
-    let step = |cx: &mut AsyncApp, f: &mut dyn FnMut(&mut Window, &mut App) -> Result<(), String>| {
-        cx.update_window(window, |_, window, cx| f(window, cx)).map_err(|e| e.to_string())?
-    };
-    let mut start = point(px(0.), px(0.));
-    step(cx, &mut |window, cx| {
-        start = match from.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?))) {
-            Some((x, y)) => point(px(x), px(y)),
-            None => {
-                let [x, y, w, h] = find(window, from)?.bounds;
-                point(px(x + w / 2.), px(y + h / 2.))
-            }
-        };
-        drag_event(window, DragStep::Press(start), cx);
-        Ok(())
-    })?;
-    const STEPS: usize = 12;
-    let mut position = start;
-    for i in 1..=STEPS {
-        next_frame(window, cx).await?;
-        let t = i as f32 / STEPS as f32;
-        position = point(start.x + px(by[0]) * t, start.y + px(by[1]) * t);
-        step(cx, &mut |window, cx| {
-            drag_event(window, DragStep::Move(position), cx);
-            Ok(())
-        })?;
-    }
-    next_frame(window, cx).await?;
-    step(cx, &mut |window, cx| {
-        drag_event(window, DragStep::Release(position), cx);
-        Ok(())
-    })?;
-    Ok(format!("dragged from {start:?} by {by:?}"))
-}
-
-#[cfg(feature = "inspect")]
-enum DragStep {
-    Press(Point<gpui_kit::Pixels>),
-    Move(Point<gpui_kit::Pixels>),
-    Release(Point<gpui_kit::Pixels>),
-}
-
-#[cfg(feature = "inspect")]
-fn drag_event(window: &mut Window, step: DragStep, cx: &mut App) {
-    let modifiers = Modifiers::default();
-    let left = MouseButton::Left;
-    match step {
-        DragStep::Press(position) => {
-            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers }), cx);
-            window.dispatch_event(
-                PlatformInput::MouseDown(MouseDownEvent { button: left, position, modifiers, click_count: 1, first_mouse: false }),
-                cx,
-            );
-        }
-        DragStep::Move(position) => {
-            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: Some(left), modifiers }), cx);
-        }
-        DragStep::Release(position) => {
-            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: left, position, modifiers, click_count: 1 }), cx);
-        }
     }
 }
 

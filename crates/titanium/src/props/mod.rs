@@ -38,7 +38,7 @@ use gpui_kit::{AnyView, App, SharedString, Window};
 /// A text tooltip, built when it shows.
 pub(crate) fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
-    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
+    move |window, cx| crate::tooltip::view(text.clone(), window, cx)
 }
 
 /// Below this width a field drops its buttons (− +, ▾ →): the value needs the room, and the keys still work.

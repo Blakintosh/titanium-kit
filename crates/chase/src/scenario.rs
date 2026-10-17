@@ -20,10 +20,12 @@
 //! Actions: `click`, `right`, `hover`, `key`, `type`, `scroll <px> [sel]`, `drag <dx> <dy> <sel|x,y>`,
 //! `set <key> <value>`, `wait [ms]`, `mark <sel>` (remembers bounds for `moved`), `timeout <ms>`, and
 //! `shot <name>` (the window, into `--shots <dir>`, for `chase diff`).
+//! Richer input (see `parse_input`): `double-click`, `middle`, `mouse-back`/`-forward`, modifiers in front (`ctrl+click`,
+//! `shift+drag`), `drag … then key Esc`, `mouse-down`/`mouse-move`/`mouse-up`, `hold <key> <duration>`, `key-down`/`key-up`.
 //! Checks: `expect <sel>` (a visible match), `expect no <sel>`, `expect named <sel>` (every visible match has an
-//! accessible name), and `expect <sel> | <clause>` where the clause is
+//! accessible name), `expect tooltip ["text" | ~ text]`, `expect no tooltip`, and `expect <sel> | <clause>` where the clause is
 //! a state (`focused`, `selected`, `checked`, `expanded`, `disabled`), `value ~ <text>` (contains),
-//! `value ^= <text>` (starts with), `value = <text>`, or `moved <dx> <dy>` since its `mark` (within 1.5 px).
+//! `value ^= <text>` (starts with), `value = <text>`, `value >= <n>` (also `<=`, `>`, `<`), `tooltip ~ <text>`, or `moved <dx> <dy>` since its `mark` (within 1.5 px).
 //! `not` before any clause inverts it: `expect #log/scrollbar | not value = fits`. Checks retry until they
 //! hold or the timeout (3 s by default) runs out, so a scenario never sleeps for animations.
 
@@ -32,7 +34,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail};
-use chase::protocol::{Node, Request};
+use chase::protocol::{Mods, Node, Request, check_button, normalize_key, parse_duration_ms};
 
 use crate::gate::{Budgets, Gate, Verdict};
 
@@ -127,6 +129,9 @@ fn step(
         send(Request::Wait)?;
         Ok(())
     };
+    if let Some(request) = parse_input(verb, rest)? {
+        return action(request);
+    }
     match verb {
         "click" => action(Request::Click { selector: rest.into(), right: false }),
         "right" => action(Request::Click { selector: rest.into(), right: true }),
@@ -187,6 +192,74 @@ fn step(
     }
 }
 
+/// The input verbs that go beyond a plain `click`, `right`, `hover` and `drag`, as one probe request. `None` for any
+/// other verb (and for the plain ones, which keep their original requests).
+///
+/// - `double-click` (`dblclick`), `triple-click`, `middle`, `mouse-back`, `mouse-forward`, each `<selector|x,y>`;
+/// - any of those, `click` and `right` with modifiers in front: `ctrl+click`, `shift+click`, `ctrl+shift+right`;
+/// - `drag <dx> <dy> <selector|x,y>` with modifiers (`shift+drag`) and/or `then key <key>` after the target, which
+///   presses the key at the end of the moves and before the release;
+/// - `mouse-down <selector|x,y>`, `mouse-move <dx> <dy>`, `mouse-up` (modifiers allowed): a gesture in your own steps;
+/// - `hold <key> <duration>` (`hold space 500ms`), and `key-down <key>` / `key-up <key>`.
+pub fn parse_input(verb: &str, rest: &str) -> anyhow::Result<Option<Request>> {
+    let (mods, base) = match verb.rsplit_once('+') {
+        Some((mods, base)) => (mods, base),
+        None => ("", verb),
+    };
+    Mods::parse(mods).map_err(|e| anyhow!(e))?;
+    let click = |button: &str, clicks: u32| -> anyhow::Result<Option<Request>> {
+        if rest.is_empty() {
+            bail!("{verb} what? a selector or x,y");
+        }
+        Ok(Some(Request::Mouse { selector: rest.into(), button: check_button(button).map_err(|e| anyhow!(e))?.into(), mods: mods.into(), clicks }))
+    };
+    match base {
+        "click" if !mods.is_empty() => click("left", 1),
+        "right" if !mods.is_empty() => click("right", 1),
+        "double-click" | "dblclick" => click("left", 2),
+        "triple-click" => click("left", 3),
+        "middle" => click("middle", 1),
+        "mouse-back" => click("back", 1),
+        "mouse-forward" => click("forward", 1),
+        "drag" if !mods.is_empty() || rest.contains(" then key ") => {
+            let (target, then_key) = match rest.rsplit_once(" then key ") {
+                Some((target, key)) => (target.trim(), Some(normalize_key(key))),
+                None => (rest, None),
+            };
+            let mut parts = target.splitn(3, ' ');
+            let (dx, dy, from) = (parts.next(), parts.next(), parts.next());
+            let (Some(dx), Some(dy), Some(from)) = (dx, dy, from) else { bail!("drag <dx> <dy> <selector|x,y> [then key <key>]") };
+            Ok(Some(Request::DragWith {
+                from: from.into(),
+                by: [dx.parse().context("dx")?, dy.parse().context("dy")?],
+                mods: mods.into(),
+                then_key,
+                button: String::new(),
+            }))
+        }
+        "mouse-down" => {
+            if rest.is_empty() {
+                bail!("mouse-down <selector|x,y>");
+            }
+            Ok(Some(Request::MouseDown { at: rest.into(), mods: mods.into() }))
+        }
+        "mouse-move" => {
+            let mut parts = rest.split_whitespace().map(str::parse::<f32>);
+            let (Some(Ok(dx)), Some(Ok(dy))) = (parts.next(), parts.next()) else { bail!("mouse-move <dx> <dy>") };
+            Ok(Some(Request::MouseMove { by: [dx, dy], mods: mods.into() }))
+        }
+        "mouse-up" => Ok(Some(Request::MouseUp { mods: mods.into() })),
+        "hold" => {
+            let (key, time) = rest.rsplit_once(' ').context("hold <key> <duration>, e.g. hold space 500ms")?;
+            Ok(Some(Request::HoldKey { keys: normalize_key(key), ms: parse_duration_ms(time).map_err(|e| anyhow!(e))? }))
+        }
+        "key-down" if !rest.is_empty() => Ok(Some(Request::KeyDown { keys: normalize_key(rest) })),
+        "key-up" if !rest.is_empty() => Ok(Some(Request::KeyUp { keys: normalize_key(rest) })),
+        _ if !mods.is_empty() => bail!("`{verb}`: modifiers go before click, right, double-click, middle, drag or mouse-down"),
+        _ => Ok(None),
+    }
+}
+
 /// A check, retried until it holds or `timeout` runs out. The error is the last reason it didn't hold.
 fn expect(
     rest: &str,
@@ -217,6 +290,12 @@ fn check(rest: &str, marks: &HashMap<String, [f32; 4]>, send: &dyn Fn(Request) -
       ")))
         };
     }
+    if rest == "tooltip" || rest.starts_with("tooltip ") {
+        return tooltip_check(rest["tooltip".len()..].trim(), false, send);
+    }
+    if rest == "no tooltip" {
+        return tooltip_check("", true, send);
+    }
     if let Some(selector) = rest.strip_prefix("no ") {
         let found = visible(selector, send)?;
         return match found.first() {
@@ -244,6 +323,31 @@ fn check(rest: &str, marks: &HashMap<String, [f32; 4]>, send: &dyn Fn(Request) -
     }
 }
 
+/// `expect tooltip`, `expect tooltip "text"` (exactly), `expect tooltip ~ text` (contains), `expect no tooltip`.
+fn tooltip_check(wanted: &str, none: bool, send: &dyn Fn(Request) -> anyhow::Result<String>) -> anyhow::Result<()> {
+    let shown = send(Request::Tooltip).ok();
+    if none {
+        return match shown {
+            None => Ok(()),
+            Some(text) => Err(anyhow!("a tooltip is showing: {text:?}")),
+        };
+    }
+    let Some(text) = shown else { return Err(anyhow!("no tooltip is showing (hover first; one takes a moment to appear)")) };
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let (contains, wanted) = match wanted.strip_prefix('~') {
+        Some(rest) => (true, rest.trim()),
+        None => (false, wanted),
+    };
+    let wanted = wanted.trim_matches('"');
+    if (contains && text.contains(wanted)) || text == wanted {
+        Ok(())
+    } else {
+        Err(anyhow!("wanted tooltip {wanted:?}, but it says {text:?}"))
+    }
+}
+
 /// Whether `clause` holds for `node`, and what was actually there (for the failure message).
 fn clause_holds(node: &Node, clause: &str, mark: Option<&[f32; 4]>, selector: &str) -> anyhow::Result<(bool, String)> {
     let value = node.value.clone().unwrap_or_default();
@@ -259,6 +363,27 @@ fn clause_holds(node: &Node, clause: &str, mark: Option<&[f32; 4]>, selector: &s
     }
     if clause == "value =" {
         return Ok((value.is_empty(), seen_value));
+    }
+    for op in ["value >= ", "value <= ", "value > ", "value < "] {
+        if let Some(limit) = clause.strip_prefix(op) {
+            let limit: f64 = limit.trim().parse().with_context(|| format!("{op}<number>"))?;
+            let Some(number) = value.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()) else {
+                return Ok((false, format!("the value {:?} is not a number", node.value)));
+            };
+            let holds = match op {
+                "value >= " => number >= limit,
+                "value <= " => number <= limit,
+                "value > " => number > limit,
+                _ => number < limit,
+            };
+            return Ok((holds, seen_value));
+        }
+    }
+    if let Some(text) = clause.strip_prefix("tooltip ~ ") {
+        return Ok((node.tooltip.as_deref().is_some_and(|t| t.contains(text)), format!("its tooltip is {:?}", node.tooltip)));
+    }
+    if let Some(text) = clause.strip_prefix("tooltip = ") {
+        return Ok((node.tooltip.as_deref() == Some(text), format!("its tooltip is {:?}", node.tooltip)));
     }
     if let Some(by) = clause.strip_prefix("moved ") {
         let mut parts = by.split_whitespace().map(str::parse::<f32>);
@@ -295,6 +420,105 @@ fn the_one<'a>(found: &'a [Node], selector: &str) -> anyhow::Result<&'a Node> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+
+    fn json(request: Option<Request>) -> String {
+        serde_json::to_string(&request.expect("an input verb")).unwrap()
+    }
+
+    #[test]
+    fn input_verbs_become_requests() {
+        let mouse = |verb, rest| json(parse_input(verb, rest).unwrap());
+        assert_eq!(mouse("double-click", "#grip"), r##"{"verb":"mouse","selector":"#grip","button":"left","mods":"","clicks":2}"##);
+        assert_eq!(mouse("dblclick", "10,20"), r#"{"verb":"mouse","selector":"10,20","button":"left","mods":"","clicks":2}"#);
+        assert_eq!(
+            mouse("ctrl+click", "role:row \"a\""),
+            r#"{"verb":"mouse","selector":"role:row \"a\"","button":"left","mods":"ctrl","clicks":1}"#
+        );
+        assert!(mouse("ctrl+shift+right", "#r").contains(r#""button":"right","mods":"ctrl+shift""#));
+        assert!(mouse("middle", "#r").contains(r#""button":"middle""#));
+        assert!(mouse("mouse-back", "#r").contains(r#""button":"back""#));
+        assert!(mouse("mouse-forward", "#r").contains(r#""button":"forward""#));
+        assert!(mouse("ctrl+double-click", "#r").contains(r#""mods":"ctrl","clicks":2"#));
+        assert!(parse_input("click", "#plain").unwrap().is_none(), "a plain click keeps its original request");
+        assert!(parse_input("right", "#plain").unwrap().is_none());
+        assert!(parse_input("drag", "0 60 #plain").unwrap().is_none());
+        assert!(parse_input("key", "ctrl-p").unwrap().is_none());
+        assert!(parse_input("hyper+click", "#x").is_err());
+        assert!(parse_input("shift+key", "a").is_err(), "modifiers only go before mouse verbs");
+        assert!(parse_input("double-click", "").is_err());
+    }
+
+    #[test]
+    fn drags_carry_modifiers_and_a_key_before_the_release() {
+        let drag = |verb, rest| json(parse_input(verb, rest).unwrap());
+        assert_eq!(
+            drag("shift+drag", "0 60 #seam"),
+            r##"{"verb":"drag_with","from":"#seam","by":[0.0,60.0],"mods":"shift","then_key":null,"button":""}"##
+        );
+        let esc = drag("drag", "-40 10 role:splitter \"Resize\" then key Esc");
+        assert!(esc.contains(r#""from":"role:splitter \"Resize\"""#) && esc.contains(r#""then_key":"escape""#), "{esc}");
+        assert!(drag("ctrl+drag", "5 5 10,10 then key shift-a").contains(r#""then_key":"shift-a""#));
+        assert!(parse_input("drag", "0 60 then key escape").is_err(), "the target is missing");
+    }
+
+    #[test]
+    fn held_keys_and_buttons() {
+        let one = |verb, rest| json(parse_input(verb, rest).unwrap());
+        assert_eq!(one("hold", "Space 500ms"), r#"{"verb":"hold_key","keys":"space","ms":500}"#);
+        assert_eq!(one("hold", "shift-w 1.5s"), r#"{"verb":"hold_key","keys":"shift-w","ms":1500}"#);
+        assert!(parse_input("hold", "space").is_err());
+        assert!(parse_input("hold", "space soon").is_err());
+        assert_eq!(one("key-down", "Ctrl+Space"), r#"{"verb":"key_down","keys":"ctrl-space"}"#);
+        assert_eq!(one("key-up", "Space"), r#"{"verb":"key_up","keys":"space"}"#);
+        assert_eq!(one("mouse-down", "#seam"), r##"{"verb":"mouse_down","at":"#seam","mods":""}"##);
+        assert_eq!(one("shift+mouse-down", "#seam"), r##"{"verb":"mouse_down","at":"#seam","mods":"shift"}"##);
+        assert_eq!(one("mouse-move", "0 -30"), r#"{"verb":"mouse_move","by":[0.0,-30.0],"mods":""}"#);
+        assert_eq!(one("mouse-up", ""), r#"{"verb":"mouse_up","mods":""}"#);
+        assert!(parse_input("mouse-move", "0").is_err());
+    }
+
+    /// Runs `expect <rest>` against a probe that has `tooltip` showing (or not).
+    fn expect_with_tooltip(rest: &str, tooltip: Option<&str>) -> anyhow::Result<()> {
+        let asked = RefCell::new(Vec::new());
+        let send = |request: Request| -> anyhow::Result<String> {
+            asked.borrow_mut().push(format!("{request:?}"));
+            match request {
+                Request::Tooltip => tooltip.map(str::to_string).ok_or_else(|| anyhow!("no tooltip is showing")),
+                _ => Ok("[]".into()),
+            }
+        };
+        check(rest, &HashMap::new(), &send)
+    }
+
+    #[test]
+    fn tooltip_checks() {
+        assert!(expect_with_tooltip("tooltip", Some("Lock the preview")).is_ok());
+        assert!(expect_with_tooltip("tooltip \"Lock the preview\"", Some("Lock the preview")).is_ok());
+        assert!(expect_with_tooltip("tooltip \"Lock\"", Some("Lock the preview")).is_err(), "exact unless ~");
+        assert!(expect_with_tooltip("tooltip ~ Lock the", Some("Lock the preview")).is_ok());
+        assert!(expect_with_tooltip("tooltip ~ Unlock", Some("Lock the preview")).is_err());
+        assert!(expect_with_tooltip("tooltip", None).is_err());
+        assert!(expect_with_tooltip("no tooltip", None).is_ok());
+        assert!(expect_with_tooltip("no tooltip", Some("x")).is_err());
+    }
+
+    #[test]
+    fn numeric_and_tooltip_clauses() {
+        let mut n = node("40", &["disabled"], 0.);
+        assert!(clause_holds(&n, "value >= 40", None, "#s").unwrap().0);
+        assert!(clause_holds(&n, "value > 39.5", None, "#s").unwrap().0);
+        assert!(!clause_holds(&n, "value < 40", None, "#s").unwrap().0);
+        assert!(clause_holds(&n, "value <= 40", None, "#s").unwrap().0);
+        assert!(clause_holds(&n, "disabled", None, "#s").unwrap().0);
+        n.value = Some("fits".into());
+        assert!(!clause_holds(&n, "value > 1", None, "#s").unwrap().0, "a value that is not a number never passes");
+        n.tooltip = Some("Resize the preview".into());
+        assert!(clause_holds(&n, "tooltip ~ Resize", None, "#s").unwrap().0);
+        assert!(clause_holds(&n, "tooltip = Resize the preview", None, "#s").unwrap().0);
+        assert!(!clause_holds(&n, "tooltip = Resize", None, "#s").unwrap().0);
+    }
+
 
     fn node(value: &str, states: &[&str], y: f32) -> Node {
         Node {
@@ -305,6 +529,7 @@ mod tests {
             states: states.iter().map(|s| s.to_string()).collect(),
             bounds: [0., y, 10., 100.],
             visible: true,
+            tooltip: None,
         }
     }
 

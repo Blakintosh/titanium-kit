@@ -104,10 +104,12 @@ impl RenderOnce for Slider {
         if (state.read(cx).value().start() - value).abs() > f32::EPSILON {
             state.update(cx, |s, cx| s.set_value(value, window, cx));
         }
+        crate::chase_hints::element(&self.id, None, Some(self.disabled));
         div()
             .id(self.id)
             .role(Role::Slider)
             .aria_label(self.label)
+            .aria_value(format!("{}", state.read(cx).value().start()))
             .test_support()
             .flex_1()
             .min_w_0()

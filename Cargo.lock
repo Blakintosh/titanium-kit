@@ -6858,6 +6858,7 @@ name = "titanium"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chase",
  "gpui-kit",
  "image",
  "serde",

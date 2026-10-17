@@ -132,6 +132,7 @@ pub(crate) fn fill_menu(
                     Some(reason) => SharedString::from(format!("{label} — {reason}")),
                     None => label.clone(),
                 };
+                crate::chase_hints::menu_item(&label, *checked, disabled.is_some());
                 let mut item = PopupMenuItem::new(label);
                 if let Some(action) = keys {
                     // Kit draws the action's binding; the handler below still runs on click instead of the action.

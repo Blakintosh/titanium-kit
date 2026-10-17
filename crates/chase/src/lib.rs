@@ -4,6 +4,7 @@
 //! called `.test_support()`), renders the window to an image, and dispatches input through GPUI's own
 //! event path. The `chase` binary is the client.
 
+pub mod hints;
 pub mod protocol;
 
 #[cfg(feature = "probe")]

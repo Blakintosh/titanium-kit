@@ -245,7 +245,7 @@ impl RenderOnce for DataGrid {
                                 .aria_label(problem.clone())
                                 .test_support()
                                 .tooltip(move |window, cx| {
-                                    gpui_kit::component::tooltip::Tooltip::new(problem.clone()).build(window, cx)
+                                    crate::tooltip::view(problem.clone(), window, cx)
                                 })
                                 .child(Icon::Warning.small()),
                         ),

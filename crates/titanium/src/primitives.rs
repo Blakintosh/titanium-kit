@@ -327,7 +327,7 @@ impl RenderOnce for Label {
         match self.tooltip {
             Some(tip) => d
                 .id(SharedString::from(format!("tip:{}", self.content)))
-                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx))
                 .child(self.content)
                 .into_any_element(),
             None => d.child(self.content).into_any_element(),

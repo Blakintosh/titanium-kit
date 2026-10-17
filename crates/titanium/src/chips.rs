@@ -155,7 +155,7 @@ impl RenderOnce for ChipSearchField {
                 .cursor_pointer()
                 .text_color(p.muted.hsla())
                 .hover(move |s| s.bg(hover.hsla()))
-                .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Clear search (Esc)").build(window, cx))
+                .tooltip(|window, cx| crate::tooltip::view("Clear search (Esc)", window, cx))
                 .child(Icon::Close.xsmall())
                 // The press must not reach the box, which would put the caret back in the text.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -262,7 +262,7 @@ fn chip_view<F: Fn(ChipEvent, &mut Window, &mut App) + 'static>(i: usize, chip: 
                 .cursor_pointer()
                 .text_color(p.muted.hsla())
                 .hover(move |s| s.bg(hover.hsla()))
-                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(remove.clone()).build(window, cx))
+                .tooltip(move |window, cx| crate::tooltip::view(remove.clone(), window, cx))
                 .child(Icon::Close.xsmall())
                 // The press must not reach the box, which would focus the text.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

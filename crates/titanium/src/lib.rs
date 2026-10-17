@@ -2,6 +2,8 @@
 //!
 //! App code imports `titanium::prelude::*` and nothing from GPUI or GPUI Kit directly.
 
+mod chase_hints;
+mod tooltip;
 pub mod button;
 pub mod color;
 pub mod controls;
