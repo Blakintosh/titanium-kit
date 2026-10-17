@@ -75,6 +75,9 @@ pub mod actions {
     pub use gpui_kit::component::input::{Enter as InputEnter, Escape as InputEscape, MoveDown as InputMoveDown, MoveUp as InputMoveUp};
     /// A text field's own Ctrl+Z / Ctrl+Y: a view whose undo comes first catches them with `KeyScope::capture_action`.
     pub use gpui_kit::component::input::{Redo as InputRedo, Undo as InputUndo};
+    /// A text field's own Tab and Shift+Tab (it takes them before any key handler above it sees them): a view that
+    /// walks its own cells catches them with `KeyScope::capture_action`.
+    pub use gpui_kit::component::input::{IndentInline as InputTab, OutdentInline as InputTabBack};
 }
 
 /// Opening dialogs and the palette over a window.
