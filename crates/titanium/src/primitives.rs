@@ -482,3 +482,16 @@ impl RenderOnce for Measured {
 pub fn cached_view<V: gpui_kit::Render>(view: &gpui_kit::Entity<V>, width: crate::tokens::Width) -> AnyElement {
     view.clone().cached(gpui_kit::StyleRefinement::default().w(gpui_kit::px(width.px())).min_h_0().flex_none().flex().flex_col()).into_any_element()
 }
+
+/// A child view that takes the room left along its parent's axis (as `.grow()` does), drawn from the last frame until
+/// the view notifies: for a heavy pane (an editor's form, the Explorer) beside something that redraws on its own. The
+/// view's root should `.fill()`: it is laid out in the box this gives it, never measured.
+///
+/// # Use when
+/// A heavy, self-contained view under a view that isn't cached itself. A cached view that redraws redraws every cached
+/// view inside it, so caching pays only below an uncached one.
+/// # Don't use when
+/// The view's size depends on its content, or it holds a native viewport: a reused frame doesn't punch its hole.
+pub fn cached_grow<V: gpui_kit::Render>(view: &gpui_kit::Entity<V>) -> AnyElement {
+    view.clone().cached(gpui_kit::StyleRefinement::default().flex_1().min_w_0().min_h_0().flex().flex_col()).into_any_element()
+}
