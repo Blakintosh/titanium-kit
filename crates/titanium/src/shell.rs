@@ -100,6 +100,17 @@ fn restore_bounds(p: WindowPlacement, min: (f32, f32), displays: &[Bounds<Pixels
 }
 
 #[cfg(test)]
+mod caption_tests {
+    use super::*;
+
+    #[test]
+    fn ap_shell_19_the_middle_caption_button_follows_the_window_state() {
+        assert_eq!(caption_tips(false), ["Minimize", "Maximize", "Close"]);
+        assert_eq!(caption_tips(true), ["Minimize", "Restore down", "Close"]);
+    }
+}
+
+#[cfg(test)]
 mod placement_tests {
     use super::*;
 
