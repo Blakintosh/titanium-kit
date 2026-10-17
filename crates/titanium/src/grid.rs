@@ -10,6 +10,7 @@ use gpui_kit::{
 };
 
 use crate::hscroll::{HScroll, HScrollBar};
+use crate::icon::Icon;
 use crate::theme::Theme;
 use crate::tokens::Text;
 
@@ -58,6 +59,15 @@ type Lead = Rc<dyn Fn(usize, &mut Window, &mut App) -> AnyElement>;
 type CellFn = Rc<dyn Fn(usize, usize, &mut Window, &mut App) -> AnyElement>;
 type Flag = Rc<dyn Fn(usize) -> bool>;
 type Name = Rc<dyn Fn(usize, usize, &App) -> SharedString>;
+type Marks = Rc<dyn Fn(usize, usize, &App) -> CellMark>;
+
+/// What a cell wears besides its content: a change bar on its left edge (the value differs from where the session
+/// began) and a ⚠ at its right with the problem as its tooltip.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CellMark {
+    pub changed: bool,
+    pub problem: Option<SharedString>,
+}
 
 /// A grid: a header row, then a row per item, each with a fixed first cell (the item's name) and a cell per column.
 /// The first column stays while the rest scroll sideways (Shift+wheel, a sideways wheel, or the bar under the grid);
@@ -91,6 +101,7 @@ pub struct DataGrid {
     cell: Option<CellFn>,
     selected: Option<Flag>,
     names: Option<Name>,
+    marks: Option<Marks>,
     empty: Option<SharedString>,
     buffer: f32,
 }
@@ -122,6 +133,7 @@ impl DataGrid {
             cell: None,
             selected: None,
             names: None,
+            marks: None,
             empty: None,
             // Columns this far either side of the pane are built too, so a sideways scroll shows them at once.
             buffer: widest.max(240.),
@@ -176,6 +188,12 @@ impl DataGrid {
         self
     }
 
+    /// Each cell's marks: a 2 x 18 change bar at its left edge and a ⚠ with the problem at its right.
+    pub fn cell_marks(mut self, marks: impl Fn(usize, usize, &App) -> CellMark + 'static) -> Self {
+        self.marks = Some(Rc::new(marks));
+        self
+    }
+
     /// What the grid says when it has no rows: one plain sentence.
     pub fn empty(mut self, message: impl Into<SharedString>) -> Self {
         self.empty = Some(message.into());
@@ -192,18 +210,21 @@ impl RenderOnce for DataGrid {
         let (range, before, after) = scroll.visible(&self.widths, self.buffer);
         let offset = scroll.offset();
         let hairline = p.border.hsla();
+        let (danger, caution) = (p.danger.hsla(), p.caution.hsla());
         let lead_width = self.lead_width;
         let widths = self.widths.clone();
 
         // The scrolling part of a row (or the header): the cells in view, shifted by the offset.
         let strip = Rc::new({
             let range = range.clone();
-            move |cells: Vec<AnyElement>, names: Option<(usize, &Name, &App)>| {
+            move |cells: Vec<AnyElement>, names: Option<(usize, &Name, Option<&Marks>, &App)>| {
                 let mut inner =
                     div().flex().flex_row().flex_none().h_full().ml(px(-offset)).child(div().flex_none().w(px(before)));
                 for (cell, c) in cells.into_iter().zip(range.clone()) {
-                    let base = div()
+                    let mark = names.and_then(|(r, _, m, cx)| m.map(|m| m(r, c, cx))).unwrap_or_default();
+                    let mut base = div()
                         .flex_none()
+                        .relative()
                         .w(px(widths[c]))
                         .h_full()
                         .min_w_0()
@@ -212,10 +233,31 @@ impl RenderOnce for DataGrid {
                         .items_center()
                         .overflow_hidden()
                         .border_r_1()
-                        .border_color(hairline)
-                        .child(cell);
+                        .border_color(hairline);
+                    base = match mark.problem {
+                        Some(problem) => base.child(div().flex_1().min_w_0().child(cell)).child(
+                            div()
+                                .id(SharedString::from(format!("mark-{c}")))
+                                .flex_none()
+                                .ml(px(4.))
+                                .text_color(danger)
+                                .role(Role::Image)
+                                .aria_label(problem.clone())
+                                .test_support()
+                                .tooltip(move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(problem.clone()).build(window, cx)
+                                })
+                                .child(Icon::Warning.small()),
+                        ),
+                        None => base.child(cell),
+                    };
+                    if mark.changed {
+                        base = base.child(
+                            div().absolute().left_0().top_0().h_full().flex().items_center().child(div().w(px(2.)).h(px(18.)).bg(caution)),
+                        );
+                    }
                     inner = inner.child(match names {
-                        Some((r, f, cx)) => base
+                        Some((r, f, _, cx)) => base
                             .id(SharedString::from(format!("cell-{r}-{c}")))
                             .role(Role::Cell)
                             .aria_label(f(r, c, cx))
@@ -283,6 +325,7 @@ impl RenderOnce for DataGrid {
                 .into_any_element()
         } else {
             let (lead, cell, selected, names) = (self.lead.clone(), self.cell.clone(), self.selected.clone(), self.names.clone());
+            let marks = self.marks.clone();
             let row_height = self.row_height;
             let range = range.clone();
             let selected_bg = p.accent.with_alpha(0.10).hsla();
@@ -307,7 +350,7 @@ impl RenderOnce for DataGrid {
                         row = row.bg(selected_bg);
                     }
                     row.child(lead_cell(first))
-                        .child(div().flex_1().min_w_0().h_full().overflow_hidden().child(strip(cells, names.as_ref().map(|n| (r, n, &*cx)))))
+                        .child(div().flex_1().min_w_0().h_full().overflow_hidden().child(strip(cells, names.as_ref().map(|n| (r, n, marks.as_ref(), &*cx)))))
                         .into_any_element()
                 })
                 .collect()

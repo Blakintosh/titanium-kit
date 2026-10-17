@@ -95,7 +95,7 @@ pub mod prelude {
     pub use crate::field::{SearchField, TextField, TextInput, TextInputEvent, text_input};
     pub use crate::icon::Icon;
     pub use crate::flow_list::{FlowList, FlowListState};
-    pub use crate::grid::{DataGrid, GridState};
+    pub use crate::grid::{CellMark, DataGrid, GridState};
     pub use crate::hscroll::{HScroll, HScrollBar};
     pub use crate::list::{ListHeight, RowHeight, VirtualList, rows_per_page};
     pub use crate::logview::{LogSource, LogTone, LogView};

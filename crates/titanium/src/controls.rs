@@ -315,12 +315,18 @@ impl RenderOnce for Badge {
 pub struct Dot {
     id: ElementId,
     intent: Intent,
+    kind: Option<crate::theme::Kind>,
     label: SharedString,
 }
 
 impl Dot {
     pub fn new(id: impl Into<ElementId>, intent: Intent, label: impl Into<SharedString>) -> Self {
-        Dot { id: id.into(), intent, label: label.into() }
+        Dot { id: id.into(), intent, kind: None, label: label.into() }
+    }
+
+    /// A dot in an asset family's colour (the type glyph beside a name).
+    pub fn kind(id: impl Into<ElementId>, kind: crate::theme::Kind, label: impl Into<SharedString>) -> Self {
+        Dot { id: id.into(), intent: Intent::Accent, kind: Some(kind), label: label.into() }
     }
 }
 
@@ -339,7 +345,7 @@ impl RenderOnce for Dot {
             .items_center()
             .justify_center()
             .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
-            .child(div().size(px(6.)).rounded_full().bg(p.intent(self.intent).hsla()))
+            .child(div().size(px(6.)).rounded_full().bg(self.kind.map_or_else(|| p.intent(self.intent), |k| p.kind(k)).hsla()))
     }
 }
 
