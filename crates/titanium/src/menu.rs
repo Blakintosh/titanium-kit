@@ -19,6 +19,9 @@ use crate::tokens::ControlSize;
 
 pub type MenuHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
+/// An app-drawn menu line (see [`MenuEntry::Element`]).
+pub type ElementRender = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
+
 /// One line in a menu.
 #[derive(Clone)]
 pub enum MenuEntry {
@@ -46,7 +49,7 @@ pub enum MenuEntry {
     /// content follows the app's state while the menu is open. With `keep_open`, a click on the line (its own handler
     /// runs) leaves the menu open, so the line can update in place.
     Element {
-        render: Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>,
+        render: ElementRender,
         keep_open: bool,
     },
 }

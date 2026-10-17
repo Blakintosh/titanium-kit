@@ -182,7 +182,7 @@ impl AppUpdateIo {
         } else {
             root.join(entry.replace('/', "\\"))
         };
-        std::path::absolute(&path).unwrap_or(path)
+        lexically_normal(&std::path::absolute(&path).unwrap_or(path))
     }
 
     /// Puts the bundle's files in place: each new file is written beside its target as `.new`, then every existing
@@ -286,6 +286,22 @@ pub(crate) struct Placed {
     pub staged: PathBuf,
     pub had_old: bool,
     pub moved: bool,
+}
+
+/// `path` with its `.` and `..` parts resolved. `absolute` keeps them, so a `..` in a bundle entry would otherwise
+/// climb out of the folder the swap checks it against (AP-UPD-15).
+pub(crate) fn lexically_normal(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }
 
 pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {

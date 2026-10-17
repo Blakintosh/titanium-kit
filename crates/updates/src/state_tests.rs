@@ -169,3 +169,117 @@ fn stale_results_are_ignored() {
     let (m, fx) = run(&updater(), [UpdateEvent::Checked(Ok(release("9.0.0"))), UpdateEvent::Swapped(None), UpdateEvent::Retry]);
     assert_eq!((m.state(), fx.len()), (UpdateState::Idle, 0));
 }
+
+/// Ready for 1.3.0, the bundle on disk.
+fn ready() -> AppUpdater {
+    run(&updater(), [
+        UpdateEvent::Check { user_asked: false },
+        UpdateEvent::Checked(Ok(release("1.3.0"))),
+        UpdateEvent::Downloaded(Ok(PathBuf::from("b.zip"))),
+    ])
+    .0
+}
+
+#[test]
+fn ap_upd_07_a_check_while_one_is_checking_or_downloading_starts_nothing() {
+    let (checking, _) = run(&updater(), [UpdateEvent::Check { user_asked: false }]);
+    let (again, fx) = run(&checking, [UpdateEvent::Check { user_asked: true }]);
+    assert_eq!((again.state(), fx.len()), (UpdateState::Checking, 0));
+    assert!(!again.check_now_enabled(), "Check now is off while it checks");
+    assert_eq!(again.result_text(), "Checking for updates…");
+
+    let downloading = run(&updater(), [UpdateEvent::Check { user_asked: false }, UpdateEvent::Checked(Ok(release("1.3.0")))]).0;
+    assert_eq!(downloading.state(), UpdateState::Downloading);
+    let (again, fx) = run(&downloading, [UpdateEvent::Check { user_asked: true }]);
+    assert_eq!((again.state(), fx.len()), (UpdateState::Downloading, 0));
+}
+
+#[test]
+fn ap_upd_09_the_menu_line_says_what_it_shows_and_why() {
+    let (m, _) = run(&updater(), [UpdateEvent::Check { user_asked: true }, UpdateEvent::Checked(Err(UpdateError::new(CHECK_TITLE, "GitHub didn't answer in time.").brief("GitHub didn't answer")))]);
+    assert!(m.menu_shows_warning() && !m.menu_shows_arrow());
+    assert_eq!(m.menu_status_tip(), Some("GitHub didn't answer in time."), "the full reason is the tooltip");
+
+    let downloading = run(&updater(), [UpdateEvent::Check { user_asked: false }, UpdateEvent::Checked(Ok(release("1.3.0")))]).0;
+    assert!(downloading.menu_shows_arrow() && !downloading.menu_shows_warning());
+    assert_eq!(downloading.menu_status_tip(), None);
+
+    let up_to_date = run(&updater(), [UpdateEvent::Check { user_asked: true }, UpdateEvent::Checked(Ok(release("1.2.0")))]).0;
+    assert!(!up_to_date.menu_shows_arrow() && !up_to_date.menu_shows_warning(), "up to date gets the check mark, not a glyph");
+
+    let ready = ready();
+    assert!(ready.menu_shows_arrow());
+    let (installed, _) = run(&ready, [UpdateEvent::InstallNow, UpdateEvent::Swapped(None)]);
+    assert!(installed.menu_shows_arrow());
+    let (failed, _) = run(&ready, [UpdateEvent::InstallNow, UpdateEvent::Swapped(Some("x".into()))]);
+    assert!(failed.menu_shows_warning() && failed.menu_status_tip().is_none());
+}
+
+#[test]
+fn ap_upd_10_check_now_becomes_retry_after_a_failure_and_gives_way_to_the_status_line() {
+    let (failed, _) = run(&updater(), [UpdateEvent::Check { user_asked: true }, UpdateEvent::Checked(Err(UpdateError::new(CHECK_TITLE, "x")))]);
+    assert_eq!((failed.shows_check_now(), failed.check_now_text()), (true, "Retry"));
+    assert_eq!(run(&failed, [UpdateEvent::Check { user_asked: true }]).0.check_now_text(), "Check now", "a new check says Checking, then the line");
+    assert!(!ready().shows_check_now(), "while there is an update, the status line is the item");
+}
+
+#[test]
+fn ap_upd_13_the_flyout_offers_the_actions_for_its_state() {
+    let ready = ready();
+    assert!(ready.has_actions() && ready.install_enabled() && ready.has_release_link());
+    assert!(!ready.can_retry() && !ready.has_installer_link());
+
+    let (on_close, _) = run(&ready, [UpdateEvent::InstallOnClose(true)]);
+    assert!(on_close.has_actions() && on_close.install_enabled() && on_close.has_release_link());
+
+    let (installed, _) = run(&ready, [UpdateEvent::InstallNow, UpdateEvent::Swapped(None)]);
+    assert!(installed.has_actions() && !installed.has_release_link() && !installed.can_retry());
+
+    let (install_failed, _) = run(&ready, [UpdateEvent::InstallNow, UpdateEvent::Swapped(Some("x".into()))]);
+    assert!(install_failed.has_installer_link() && !install_failed.can_retry());
+
+    let (download_failed, _) = run(&updater(), [
+        UpdateEvent::Check { user_asked: false },
+        UpdateEvent::Checked(Ok(release("1.3.0"))),
+        UpdateEvent::Downloaded(Err(download_error("x"))),
+    ]);
+    assert!(download_failed.can_retry() && download_failed.has_installer_link() && download_failed.has_actions());
+    assert_eq!(download_failed.installer_link_text(), "Open the release page", "no installer asset, so the page");
+
+    let (downloading, _) = run(&updater(), [UpdateEvent::Check { user_asked: false }, UpdateEvent::Checked(Ok(release("1.3.0")))]);
+    assert!(!downloading.has_actions(), "no buttons while it downloads");
+}
+
+#[test]
+fn ap_upd_13_a_blocked_copy_offers_no_install() {
+    let blocked = AppUpdater::new("Apex", "1.2.0", Some("This copy isn't in a Black Ops III bin folder, so it can't update itself.".into()));
+    let (m, _) = run(&blocked, [
+        UpdateEvent::Check { user_asked: false },
+        UpdateEvent::Checked(Ok(release("1.3.0"))),
+        UpdateEvent::Downloaded(Ok(PathBuf::from("b.zip"))),
+    ]);
+    assert!(m.is_install_blocked() && !m.install_enabled());
+    assert_eq!(m.blocked_reason(), Some("This copy isn't in a Black Ops III bin folder, so it can't update itself."));
+}
+
+#[test]
+fn ap_upd_18_dismiss_puts_a_failed_download_away() {
+    let (failed, _) = run(&updater(), [
+        UpdateEvent::Check { user_asked: false },
+        UpdateEvent::Checked(Ok(release("1.3.0"))),
+        UpdateEvent::Downloaded(Err(download_error("The download didn't match its checksum, so it wasn't kept."))),
+    ]);
+    assert_eq!(failed.state(), UpdateState::DownloadFailed);
+    let (gone, fx) = run(&failed, [UpdateEvent::Dismiss]);
+    assert_eq!((gone.state(), fx.len()), (UpdateState::Idle, 0));
+    assert!(!gone.is_shown());
+}
+
+#[test]
+fn ap_upd_18_a_waiting_update_stays_when_the_flyout_closes() {
+    let ready = ready();
+    let (still, _) = run(&ready, [UpdateEvent::Dismiss]);
+    assert_eq!(still.state(), UpdateState::Ready);
+    let (on_close, _) = run(&ready, [UpdateEvent::InstallOnClose(true), UpdateEvent::Dismiss]);
+    assert_eq!(on_close.state(), UpdateState::InstallOnClose);
+}
