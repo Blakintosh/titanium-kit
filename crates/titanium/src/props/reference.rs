@@ -42,7 +42,7 @@ pub enum RefQuery {
 
 /// The app's index, asked for suggestions. Answer at once with `Task::ready(…)`, or later from a background task: a
 /// newer question cancels an older one, and "Loading…" shows if the answer takes more than 150 ms. An empty answer
-/// closes the list.
+/// says so ("No xmodel named ‘x’"), unless the type has no assets at all, which closes it.
 pub type RefSource = Rc<dyn Fn(RefQuery, &mut Window, &mut App) -> Task<Vec<RefSuggestion>>>;
 
 /// What a [`RefField`] asks the app to do.
@@ -61,6 +61,32 @@ struct Suggestions {
     /// What was typed when the list was asked for, for marking the match.
     query: SharedString,
     all: bool,
+    /// Plain copy in place of results ("No xmodel named ‘x’").
+    message: Option<SharedString>,
+}
+
+/// Where the highlight goes when it moves by `by` lines (an arrow is 1, a page 9 or 10): it stays within the list,
+/// and going above the first line clears it, so Enter commits what was typed.
+fn moved(highlight: Option<usize>, by: isize, len: usize) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    let to = highlight.map_or(-1, |h| h as isize) + by;
+    usize::try_from(to).ok().map(|t| t.min(len - 1))
+}
+
+/// The line the whole list opens on (Alt+↓, F4, ▾): the current name, or where it would sort among the names (`key`
+/// lower-cased; the names are in order).
+fn centre_index(items: &[RefSuggestion], key: &str) -> usize {
+    items
+        .iter()
+        .position(|i| i.name.to_lowercase() == key)
+        .unwrap_or_else(|| items.iter().position(|i| i.name.to_lowercase().as_str() > key).unwrap_or(items.len()))
+}
+
+/// What an empty list says: no assets of the type at all (every asset was asked for), or none that match what was typed.
+fn empty_message(type_name: &str, all: bool, typed: &str) -> String {
+    if all { format!("No {type_name} in the loaded GDTs") } else { format!("No {type_name} named ‘{typed}’") }
 }
 
 /// A reference to another asset: a text field with the kind's dot, ▾ to list every asset of the type and → to open
@@ -317,9 +343,17 @@ impl RefField {
         let answer = (self.source)(query.clone(), window, cx);
         self.fetch = Some(cx.spawn_in(window, async move |this, cx| {
             let items = answer.await;
+            // Typing that matches nothing, in a type with no assets at all, has nothing to say: the list stays shut.
+            let mut type_empty = false;
+            if items.is_empty()
+                && matches!(query, RefQuery::Typed(_))
+                && let Ok(all) = this.update_in(cx, |this, window, cx| (this.source)(RefQuery::All, window, cx))
+            {
+                type_empty = all.await.is_empty();
+            }
             this.update(cx, |this, cx| {
                 if this.asked == asked {
-                    this.show(query, items, cx);
+                    this.show(query, items, type_empty, cx);
                 }
             })
             .ok();
@@ -337,30 +371,43 @@ impl RefField {
         }));
     }
 
-    fn show(&mut self, query: RefQuery, items: Vec<RefSuggestion>, cx: &mut Context<Self>) {
+    fn show(&mut self, query: RefQuery, items: Vec<RefSuggestion>, type_empty: bool, cx: &mut Context<Self>) {
         self.waiting = false;
         self.loading = false;
         self.loading_timer = None;
-        if items.is_empty() {
-            self.close(cx);
-            return;
-        }
         let (all, typed) = match &query {
             RefQuery::All => (true, self.value.clone()),
             RefQuery::Typed(text) => (false, text.clone()),
         };
+        if items.is_empty() {
+            if type_empty {
+                self.close(cx);
+                return;
+            }
+            let message = empty_message(&self.type_name, all, &typed);
+            self.list = Some(Suggestions {
+                items,
+                highlight: None,
+                scroll: ListScroll::default(),
+                query: SharedString::default(),
+                all,
+                message: Some(message.into()),
+            });
+            self.opened_at = Some(self.bounds.origin);
+            cx.notify();
+            return;
+        }
         let key = typed.to_lowercase();
         // Only an exact name is highlighted for you: Enter must never trade what was typed for a guess.
         let highlight = items.iter().position(|i| i.name.to_lowercase() == key);
         let mut scroll = ListScroll::default();
         if all {
             // The whole list opens on the current name, or where it would sort.
-            let at = highlight.unwrap_or_else(|| items.iter().position(|i| i.name.to_lowercase() > key).unwrap_or(items.len()));
-            scroll.centre(at, items.len());
+            scroll.centre(centre_index(&items, &key), items.len());
         } else if let Some(h) = highlight {
             scroll.reveal(h, items.len());
         }
-        self.list = Some(Suggestions { items, highlight, scroll, query: if all { SharedString::default() } else { typed }, all });
+        self.list = Some(Suggestions { items, highlight, scroll, query: if all { SharedString::default() } else { typed }, all, message: None });
         self.opened_at = Some(self.bounds.origin);
         cx.notify();
     }
@@ -419,13 +466,8 @@ impl RefField {
     fn move_highlight(&mut self, by: isize, cx: &mut Context<Self>) {
         let Some(list) = self.list.as_mut() else { return };
         let len = list.items.len();
-        list.highlight = match list.highlight {
-            // ↑ above the first line clears the highlight: Enter then commits what was typed.
-            Some(0) if by < 0 => None,
-            Some(i) => Some(i.saturating_add_signed(by).min(len - 1)),
-            None if by > 0 => Some((by as usize - 1).min(len - 1)),
-            None => None,
-        };
+        // ↑ (or a page up) past the first line clears the highlight: Enter then commits what was typed.
+        list.highlight = moved(list.highlight, by, len);
         if let Some(h) = list.highlight {
             list.scroll.reveal(h, len);
         }
@@ -436,7 +478,10 @@ impl RefField {
         let k = &event.keystroke;
         let m = &k.modifiers;
         match (k.key.as_str(), m.alt, m.control || m.shift || m.platform) {
-            ("down", true, false) | ("f4", false, false) => self.toggle_all(window, cx),
+            // With any list open (typed or whole) these close it; with none, they list every asset.
+            ("down", true, false) | ("f4", false, false) => {
+                if self.is_open() { self.close(cx) } else { self.ask(RefQuery::All, window, cx) }
+            }
             ("up", true, false) => self.close(cx),
             ("f12", false, false) => self.follow(cx),
             _ => return,
@@ -467,6 +512,23 @@ impl RefField {
                 .child(div().h(px(LINE)).px(px(12.)).flex().items_center().text_color(p.subtle.hsla()).child("Loading…"))
                 .into_any_element();
         };
+        if let Some(message) = &list.message {
+            return card
+                .child(
+                    div()
+                        .id("message")
+                        .role(Role::Label)
+                        .aria_label(message.clone())
+                        .test_support()
+                        .h(px(LINE))
+                        .px(px(12.))
+                        .flex()
+                        .items_center()
+                        .text_color(p.subtle.hsla())
+                        .child(message.clone()),
+                )
+                .into_any_element();
+        }
         let len = list.items.len();
         let (range, offset) = list.scroll.visible(len);
         let query = list.query.to_lowercase();
@@ -718,7 +780,38 @@ impl Render for RefField {
 
 #[cfg(test)]
 mod tests {
-    use super::match_range;
+    use super::{RefSuggestion, centre_index, empty_message, match_range, moved};
+
+    fn names(n: &[&str]) -> Vec<RefSuggestion> {
+        n.iter().map(|n| RefSuggestion::new(*n, "gdt")).collect()
+    }
+
+    #[test]
+    fn ap_prop_64_the_whole_list_opens_on_the_current_name_or_where_it_would_sort() {
+        let items = names(&["alpha", "bravo", "delta", "echo"]);
+        assert_eq!(centre_index(&items, "delta"), 2, "the current name");
+        assert_eq!(centre_index(&items, "charlie"), 2, "where it would sort");
+        assert_eq!(centre_index(&items, ""), 0, "an empty value opens at the top");
+        assert_eq!(centre_index(&items, "zulu"), 4, "past the end");
+    }
+
+    #[test]
+    fn ap_prop_65_arrows_and_pages_move_the_highlight_and_going_above_the_first_clears_it() {
+        assert_eq!(moved(None, 1, 30), Some(0), "down from nothing lands on the first");
+        assert_eq!(moved(None, 10, 30), Some(9), "a page from nothing moves 10");
+        assert_eq!(moved(Some(2), 9, 30), Some(11));
+        assert_eq!(moved(Some(2), 9, 5), Some(4), "stops at the last line");
+        assert_eq!(moved(Some(0), -1, 30), None, "up above the first clears");
+        assert_eq!(moved(Some(3), -9, 30), None, "a page up past the first clears too");
+        assert_eq!(moved(None, -1, 30), None);
+        assert_eq!(moved(Some(0), 1, 0), None, "an empty list has no highlight");
+    }
+
+    #[test]
+    fn ap_prop_67_an_empty_list_says_why() {
+        assert_eq!(empty_message("xmodel", true, "p7"), "No xmodel in the loaded GDTs");
+        assert_eq!(empty_message("xmodel", false, "p7_x"), "No xmodel named ‘p7_x’");
+    }
 
     #[test]
     fn the_match_is_found_ignoring_case() {
