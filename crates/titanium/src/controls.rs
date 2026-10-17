@@ -357,12 +357,18 @@ pub struct FilterChip {
     intent: Intent,
     active: bool,
     enabled: bool,
+    faint: bool,
     on_toggle: Option<ActionHandler>,
 }
 
 impl FilterChip {
     pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>, intent: Intent) -> Self {
-        FilterChip { id: id.into(), text: text.into(), intent, active: false, enabled: true, on_toggle: None }
+        FilterChip { id: id.into(), text: text.into(), intent, active: false, enabled: true, faint: false, on_toggle: None }
+    }
+    /// A zero count reads faint (text and dot) until it is the active filter.
+    pub fn faint(mut self, faint: bool) -> Self {
+        self.faint = faint;
+        self
     }
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
@@ -384,7 +390,8 @@ impl RenderOnce for FilterChip {
         let can_toggle = self.enabled && self.on_toggle.is_some();
         let focus = crate::focus::handle(&self.id, can_toggle, window, cx);
         let p = Theme::get(cx).palette;
-        let color = p.intent(self.intent);
+        let faint = self.faint && !self.active;
+        let color = if faint { p.subtle } else { p.intent(self.intent) };
         let (size, line, _, face) = Text::Body.metrics();
         let mut el = div()
             .id(self.id)
@@ -404,7 +411,7 @@ impl RenderOnce for FilterChip {
             .line_height(line)
             .font_family(face.family())
             .font_weight(gpui_kit::FontWeight::MEDIUM)
-            .text_color(if self.active { color.hsla() } else { p.fg.hsla() })
+            .text_color(if self.active { color.hsla() } else if faint { p.subtle.hsla() } else { p.fg.hsla() })
             .child(div().size(px(6.)).rounded_full().bg(color.hsla()))
             .child(self.text);
         if self.active {
