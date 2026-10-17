@@ -90,6 +90,8 @@ pub struct Samples {
     pub wall: Vec<f64>,
     pub warmup: usize,
     pub thread_cpu: bool,
+    /// The last iteration's busy ticks (`CHASE_PERF_TRACE=1` prints them under the verdict).
+    pub trace: Vec<[f32; 2]>,
 }
 
 /// The gate rule: median at or under the budget, p95 at or under the budget times the slack.
@@ -111,6 +113,12 @@ pub fn judge(name: &str, label: &str, budget: Budget, slack: f64, mut samples: S
         samples.warmup,
         if samples.thread_cpu { "UI-thread CPU" } else { "wall time (no thread clock)" },
     );
+    let mut line = line;
+    if std::env::var_os("CHASE_PERF_TRACE").is_some() && !samples.trace.is_empty() {
+        let ticks: Vec<String> = samples.trace.iter().map(|[at, cost]| format!("{at:.0}ms:{cost:.1}")).collect();
+        line.push_str(&format!("
+        last run, busy ticks (since the input: CPU ms): {}", ticks.join(" ")));
+    }
     Verdict { pass, line }
 }
 
@@ -224,7 +232,7 @@ impl Gate {
         send: &dyn Fn(Request) -> anyhow::Result<String>,
     ) -> anyhow::Result<Verdict> {
         let budget = budgets.get(&self.name)?;
-        let mut samples = Samples { cpu: Vec::new(), wall: Vec::new(), warmup: self.warmup, thread_cpu: true };
+        let mut samples = Samples { cpu: Vec::new(), wall: Vec::new(), warmup: self.warmup, thread_cpu: true, trace: Vec::new() };
         for i in 0..self.warmup + self.runs {
             for (every, line) in &self.before {
                 if i % every == 0 {
@@ -234,6 +242,7 @@ impl Gate {
             let reply = send(self.request(i)?).with_context(|| format!("iteration {i} of {}", self.name))?;
             let timing: Timing = serde_json::from_str(&reply).with_context(|| format!("reading the timing: {reply}"))?;
             samples.thread_cpu &= timing.thread_cpu;
+            samples.trace = timing.trace;
             if i >= self.warmup {
                 samples.cpu.push(timing.cpu_ms);
                 samples.wall.push(timing.wall_ms);
@@ -277,7 +286,7 @@ mod tests {
     #[test]
     fn the_rule_is_median_within_budget_and_p95_within_slack() {
         let budget = Budget { ms: 16.0, target: None };
-        let run = |cpu: &[f64]| judge("frame", "", budget, 2.0, Samples { cpu: cpu.to_vec(), wall: cpu.to_vec(), warmup: 5, thread_cpu: true }).pass;
+        let run = |cpu: &[f64]| judge("frame", "", budget, 2.0, Samples { cpu: cpu.to_vec(), wall: cpu.to_vec(), warmup: 5, thread_cpu: true, trace: Vec::new() }).pass;
         assert!(run(&[10.0; 30]));
         // p95 between 16 and 32 passes; above 32 fails; a median over 16 fails however low p95 is.
         let mut some_slow = vec![10.0; 28];

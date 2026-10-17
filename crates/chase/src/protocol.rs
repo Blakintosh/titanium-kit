@@ -73,12 +73,15 @@ pub enum Response {
 /// What a [`Request::Timed`] measured. `cpu_ms` is the UI thread's own CPU time for the input and everything it set
 /// off (wall time when `thread_cpu` is false); `wall_ms` is the clock time from the input to the last of the work,
 /// which includes waiting for vsync, for timers and for other processes. `frames` counts the 8 ms ticks that had work.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Timing {
     pub cpu_ms: f64,
     pub wall_ms: f64,
     pub frames: u32,
     pub thread_cpu: bool,
+    /// The ticks that had work: milliseconds since the input, and the CPU the tick used. For finding out why.
+    #[serde(default)]
+    pub trace: Vec<[f32; 2]>,
 }
 
 /// One node of the semantic tree.

@@ -164,6 +164,7 @@ pub(super) async fn timed(
     let settle = Duration::from_millis(settle_ms.unwrap_or(0));
     let mut idle_since = Instant::now();
     let (mut ticks, mut last) = (0u32, cycles());
+    let mut trace = vec![[0.0, charged as f32]];
     loop {
         cx.background_executor().timer(TICK).await;
         let now = cycles();
@@ -175,6 +176,9 @@ pub(super) async fn timed(
             busy_wall = wall.elapsed();
             idle_since = Instant::now();
             ticks += 1;
+            if trace.len() < 400 {
+                trace.push([(busy_wall.as_secs_f64() * 1000.0) as f32, cost as f32]);
+            }
         }
         if wanted && idle_since.elapsed() >= IDLE_FOR && wall.elapsed() >= settle && (clock.is_some() || until.is_some()) {
             break;
@@ -189,6 +193,7 @@ pub(super) async fn timed(
         wall_ms: busy_wall.as_secs_f64() * 1000.0,
         frames: ticks,
         thread_cpu: clock.is_some(),
+        trace,
     };
     serde_json::to_string(&timing).map_err(|e| e.to_string())
 }
