@@ -15,7 +15,9 @@
 //! key (or type the next character) each iteration, wrapping round; `time click <sel> until <sel>` also waits for
 //! the second selector to be visible, and `settle <ms>` keeps drawing for at least that long (work a debounce timer
 //! delivers later). `before every 7 <step>` runs a step on every seventh iteration only. After the warm-up the median must meet the budget and the 95th percentile
-//! (nearest rank) may run over it by the file's `p95_slack`, the rule the C# Shots gates used.
+//! (nearest rank) may run over it by the file's `p95_slack`, the rule the C# Shots gates used. `gate frame peak` gates
+//! the worst single frame (16 ms of CPU) of the response instead of all of it, for one-frame budgets whose response runs
+//! on in a transition (a dialog fading in).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -87,6 +89,9 @@ pub struct Verdict {
 /// What a gate's iterations measured, for [`judge`].
 pub struct Samples {
     pub cpu: Vec<f64>,
+    pub peak: Vec<f64>,
+    /// Timed runs that began while the app was still busy.
+    pub restless: usize,
     pub wall: Vec<f64>,
     pub warmup: usize,
     pub thread_cpu: bool,
@@ -95,9 +100,15 @@ pub struct Samples {
 }
 
 /// The gate rule: median at or under the budget, p95 at or under the budget times the slack.
-pub fn judge(name: &str, label: &str, budget: Budget, slack: f64, mut samples: Samples) -> Verdict {
-    let (median, p95) = median_p95(&mut samples.cpu);
-    let max = samples.cpu.last().copied().unwrap_or(0.0);
+pub fn judge(name: &str, label: &str, budget: Budget, slack: f64, measure: Measure, mut samples: Samples) -> Verdict {
+    let (total_median, _) = median_p95(&mut samples.cpu);
+    let (peak_median, _) = median_p95(&mut samples.peak);
+    let (gated, other, other_name) = match measure {
+        Measure::Total => (&mut samples.cpu, peak_median, "worst 16 ms"),
+        Measure::Peak => (&mut samples.peak, total_median, "all of it"),
+    };
+    let (median, p95) = median_p95(gated);
+    let max = gated.last().copied().unwrap_or(0.0);
     let (wall_median, wall_p95) = median_p95(&mut samples.wall);
     let pass = median <= budget.ms && p95 <= budget.ms * slack;
     let target = budget.target.map_or(String::new(), |t| {
@@ -112,6 +123,11 @@ pub fn judge(name: &str, label: &str, budget: Budget, slack: f64, mut samples: S
         samples.cpu.len(),
         samples.warmup,
         if samples.thread_cpu { "UI-thread CPU" } else { "wall time (no thread clock)" },
+    );
+    let line = format!(
+        "{line} · {} median {other:.2} ms{}",
+        other_name,
+        if samples.restless > 0 { format!(" · {} runs began with the app still busy", samples.restless) } else { String::new() }
     );
     let mut line = line;
     if std::env::var_os("CHASE_PERF_TRACE").is_some() && !samples.trace.is_empty() {
@@ -134,6 +150,13 @@ fn every(rest: &str) -> anyhow::Result<(usize, String)> {
     }
 }
 
+/// What a gate's sample is: all the CPU the response took, or the worst single frame of it (two 8 ms ticks).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Measure {
+    Total,
+    Peak,
+}
+
 /// A parsed `gate … end` block.
 #[derive(Debug, PartialEq)]
 pub struct Gate {
@@ -141,6 +164,7 @@ pub struct Gate {
     pub label: String,
     pub warmup: usize,
     pub runs: usize,
+    pub measure: Measure,
     before: Vec<(usize, String)>,
     after: Vec<(usize, String)>,
     verb: String,
@@ -158,8 +182,12 @@ impl Gate {
         };
         let mut words = words.split_whitespace();
         let name = words.next().context("gate <name> [warmup N] [runs N] [\"label\"]")?.to_string();
-        let (mut warmup, mut runs) = (5, 30);
+        let (mut warmup, mut runs, mut measure) = (5, 30, Measure::Total);
         while let Some(word) = words.next() {
+            if word == "peak" {
+                measure = Measure::Peak;
+                continue;
+            }
             let value = words.next().with_context(|| format!("{word} needs a number"))?.parse::<usize>().with_context(|| format!("{word} needs a number"))?;
             match word {
                 "warmup" => warmup = value,
@@ -194,7 +222,7 @@ impl Gate {
         if !["key", "type", "click", "right", "hover", "scroll", "set"].contains(&verb) {
             bail!("`time {verb}` isn't something to measure: key, type, click, right, hover, scroll or set");
         }
-        Ok(Gate { name, label, warmup, runs, before, after, verb: verb.into(), args: args.into(), until, settle_ms })
+        Ok(Gate { name, label, warmup, runs, measure, before, after, verb: verb.into(), args: args.into(), until, settle_ms })
     }
 
     /// The request for iteration `i`.
@@ -232,7 +260,7 @@ impl Gate {
         send: &dyn Fn(Request) -> anyhow::Result<String>,
     ) -> anyhow::Result<Verdict> {
         let budget = budgets.get(&self.name)?;
-        let mut samples = Samples { cpu: Vec::new(), wall: Vec::new(), warmup: self.warmup, thread_cpu: true, trace: Vec::new() };
+        let mut samples = Samples { cpu: Vec::new(), peak: Vec::new(), restless: 0, wall: Vec::new(), warmup: self.warmup, thread_cpu: true, trace: Vec::new() };
         for i in 0..self.warmup + self.runs {
             for (every, line) in &self.before {
                 if i % every == 0 {
@@ -245,6 +273,8 @@ impl Gate {
             samples.trace = timing.trace;
             if i >= self.warmup {
                 samples.cpu.push(timing.cpu_ms);
+                samples.peak.push(timing.peak_ms.max(0.0));
+                samples.restless += usize::from(!timing.rested);
                 samples.wall.push(timing.wall_ms);
             }
             for (every, line) in &self.after {
@@ -253,7 +283,7 @@ impl Gate {
                 }
             }
         }
-        Ok(judge(&self.name, &self.label, budget, budgets.slack, samples))
+        Ok(judge(&self.name, &self.label, budget, budgets.slack, self.measure, samples))
     }
 }
 
@@ -286,7 +316,7 @@ mod tests {
     #[test]
     fn the_rule_is_median_within_budget_and_p95_within_slack() {
         let budget = Budget { ms: 16.0, target: None };
-        let run = |cpu: &[f64]| judge("frame", "", budget, 2.0, Samples { cpu: cpu.to_vec(), wall: cpu.to_vec(), warmup: 5, thread_cpu: true, trace: Vec::new() }).pass;
+        let run = |cpu: &[f64]| judge("frame", "", budget, 2.0, Measure::Total, Samples { cpu: cpu.to_vec(), peak: cpu.to_vec(), restless: 0, wall: cpu.to_vec(), warmup: 5, thread_cpu: true, trace: Vec::new() }).pass;
         assert!(run(&[10.0; 30]));
         // p95 between 16 and 32 passes; above 32 fails; a median over 16 fails however low p95 is.
         let mut some_slow = vec![10.0; 28];
@@ -320,6 +350,18 @@ mod tests {
         assert_eq!(gate.before, vec![(3, "key ctrl-a".to_string()), (1, "wait 400".to_string())]);
         assert!(Gate::parse("x", &["before every 0 key a", "time key a"]).is_err());
         assert!(Gate::parse("x", &["time key a settle soon"]).is_err());
+    }
+
+    #[test]
+    fn a_peak_gate_is_judged_on_its_worst_frame() {
+        let gate = Gate::parse("frame peak runs 3", &["time key a"]).unwrap();
+        assert_eq!(gate.measure, Measure::Peak);
+        let budget = Budget { ms: 16.0, target: None };
+        // All of the response is 80 ms (a dialog fading in over many frames) but no frame took more than 12.
+        let samples = || Samples { cpu: vec![80.0; 30], peak: vec![12.0; 30], restless: 0, wall: vec![250.0; 30], warmup: 5, thread_cpu: true, trace: Vec::new() };
+        assert!(judge("frame", "", budget, 2.0, Measure::Peak, samples()).pass);
+        let total = judge("frame", "", budget, 2.0, Measure::Total, samples());
+        assert!(!total.pass && total.line.contains("worst 16 ms median 12.00"), "{}", total.line);
     }
 
     #[test]

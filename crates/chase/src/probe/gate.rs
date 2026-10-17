@@ -141,6 +141,7 @@ pub(super) async fn timed(
     let busy = |ms: f64| clock.is_none() || ms > QUIET_MS;
 
     // Whatever the last step left (a debounce, a load, a frame) finishes first.
+    let mut rested = true;
     let before_wait = Instant::now();
     let mut idle_since = Instant::now();
     let mut last = cycles();
@@ -152,7 +153,8 @@ pub(super) async fn timed(
         }
         last = now;
         if before_wait.elapsed() > SETTLE_LIMIT {
-            return Err(format!("the app didn't go idle for {} ms in {} s before the input", IDLE_FOR.as_millis(), SETTLE_LIMIT.as_secs()));
+            rested = false;
+            break;
         }
     }
 
@@ -165,12 +167,20 @@ pub(super) async fn timed(
     let mut idle_since = Instant::now();
     let (mut ticks, mut last) = (0u32, cycles());
     let mut trace = vec![[0.0, charged as f32]];
+    let (mut previous, mut peak) = (charged, charged);
+    let mut note: String;
     loop {
         cx.background_executor().timer(TICK).await;
         let now = cycles();
         let cost = spent(last, now, TICK);
         last = now;
-        let wanted = until.as_deref().is_none_or(|selector| seen(window, selector, cx));
+        peak = peak.max(previous + cost);
+        previous = cost;
+        let (wanted, why) = match until.as_deref() {
+            Some(selector) => seen(window, selector, cx),
+            None => (true, String::new()),
+        };
+        note = why;
         if !wanted || (clock.is_some() && busy(cost)) {
             charged += cost;
             busy_wall = wall.elapsed();
@@ -184,7 +194,7 @@ pub(super) async fn timed(
             break;
         }
         if wall.elapsed() > SETTLE_LIMIT {
-            let waiting = until.map_or(String::new(), |u| format!(" (waiting for {u})"));
+            let waiting = until.map_or(String::new(), |u| format!(" (waiting for {u}: {note})"));
             return Err(format!("not settled after {} s{waiting}", SETTLE_LIMIT.as_secs()));
         }
     }
@@ -194,17 +204,26 @@ pub(super) async fn timed(
         frames: ticks,
         thread_cpu: clock.is_some(),
         trace,
+        peak_ms: peak,
+        rested,
+        note,
     };
     serde_json::to_string(&timing).map_err(|e| e.to_string())
 }
 
-/// Whether `selector` is visible now.
+/// Whether `selector` is visible now, and what was there if not.
 #[cfg(feature = "inspect")]
-fn seen(window: AnyWindowHandle, selector: &str, cx: &mut AsyncApp) -> bool {
-    cx.update_window(window, |_, window, _| super::nodes(window).iter().any(|n| n.visible && n.matches(selector))).unwrap_or(false)
+fn seen(window: AnyWindowHandle, selector: &str, cx: &mut AsyncApp) -> (bool, String) {
+    let looked = cx.update_window(window, |_, window, _| {
+        let all = super::nodes(window);
+        let matching: Vec<_> = all.iter().filter(|n| n.matches(selector)).collect();
+        let visible = matching.iter().filter(|n| n.visible).count();
+        (visible > 0, format!("{} elements, {} match, {visible} of them visible", all.len(), matching.len()))
+    });
+    looked.unwrap_or_else(|e| (false, format!("the window can't be read: {e}")))
 }
 
 #[cfg(not(feature = "inspect"))]
-fn seen(_: AnyWindowHandle, _: &str, _: &mut AsyncApp) -> bool {
-    true
+fn seen(_: AnyWindowHandle, _: &str, _: &mut AsyncApp) -> (bool, String) {
+    (true, String::new())
 }

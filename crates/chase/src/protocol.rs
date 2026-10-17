@@ -82,6 +82,20 @@ pub struct Timing {
     /// The ticks that had work: milliseconds since the input, and the CPU the tick used. For finding out why.
     #[serde(default)]
     pub trace: Vec<[f32; 2]>,
+    /// The most CPU the thread used in any 16 ms (two ticks) from the input on, the input counted in the first: what one
+    /// frame of the response cost, which is what a one-frame budget is about when a transition runs on after it.
+    #[serde(default)]
+    pub peak_ms: f64,
+    /// False when the app was still busy when the input went in (it never idled for 60 ms in 5 s before it).
+    #[serde(default = "yes")]
+    pub rested: bool,
+    /// Why `until` never held, when the wait ran out: how many elements there were and how many matched.
+    #[serde(default)]
+    pub note: String,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// One node of the semantic tree.
