@@ -15,6 +15,8 @@
 //! expect #scrollbar | value ~ of
 //! ```
 //!
+//! `gate` blocks time an interaction against a budgets file (gate.rs, `chase perf run`).
+//!
 //! Actions: `click`, `right`, `hover`, `key`, `type`, `scroll <px> [sel]`, `drag <dx> <dy> <sel|x,y>`,
 //! `set <key> <value>`, `wait [ms]`, `mark <sel>` (remembers bounds for `moved`), `timeout <ms>`, and
 //! `shot <name>` (the window, into `--shots <dir>`, for `chase diff`).
@@ -32,8 +34,21 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, anyhow, bail};
 use chase::protocol::{Node, Request};
 
+use crate::gate::{Budgets, Gate, Verdict};
+
 /// Runs every file in order against the current session. Stops a file at its first failing step.
 pub fn run(files: &[String], shots: Option<&Path>, send: &dyn Fn(Request) -> anyhow::Result<String>) -> anyhow::Result<String> {
+    run_with(files, shots, None, send)
+}
+
+/// Like [`run`], and `gate` blocks run against `budgets`. A gate over budget fails its file after the file's other
+/// gates have run; without `budgets` a gate is an error.
+pub fn run_with(
+    files: &[String],
+    shots: Option<&Path>,
+    budgets: Option<&Budgets>,
+    send: &dyn Fn(Request) -> anyhow::Result<String>,
+) -> anyhow::Result<String> {
     if files.is_empty() {
         bail!("usage: chase run <scenario.chase>…");
     }
@@ -41,13 +56,21 @@ pub fn run(files: &[String], shots: Option<&Path>, send: &dyn Fn(Request) -> any
     let mut failed = 0;
     for file in files {
         let text = std::fs::read_to_string(file).with_context(|| format!("reading {file}"))?;
-        match run_one(&text, shots, send) {
-            Ok(steps) => report.push(format!("PASS {file} ({steps} steps)")),
+        let mut gates = Vec::new();
+        let outcome = run_one(&text, shots, budgets, &mut gates, send);
+        let over = gates.iter().filter(|g| !g.pass).count();
+        match outcome {
+            Ok(steps) if over == 0 => report.push(format!("PASS {file} ({steps} steps)")),
+            Ok(steps) => {
+                failed += 1;
+                report.push(format!("FAIL {file} ({steps} steps): {over} gate(s) over budget"));
+            }
             Err(error) => {
                 failed += 1;
                 report.push(format!("FAIL {file}:{error:#}"));
             }
         }
+        report.extend(gates.iter().map(|g| format!("    {}", g.line)));
     }
     let summary = format!("{} passed, {failed} failed", files.len() - failed);
     report.push(summary);
@@ -57,17 +80,36 @@ pub fn run(files: &[String], shots: Option<&Path>, send: &dyn Fn(Request) -> any
     Ok(report.join("\n"))
 }
 
-fn run_one(text: &str, shots: Option<&Path>, send: &dyn Fn(Request) -> anyhow::Result<String>) -> anyhow::Result<usize> {
+fn run_one(
+    text: &str,
+    shots: Option<&Path>,
+    budgets: Option<&Budgets>,
+    gates: &mut Vec<Verdict>,
+    send: &dyn Fn(Request) -> anyhow::Result<String>,
+) -> anyhow::Result<usize> {
     let mut marks: HashMap<String, [f32; 4]> = HashMap::new();
     let mut timeout = Duration::from_secs(3);
     let mut steps = 0;
-    for (n, raw) in text.lines().enumerate() {
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') {
+    let lines: Vec<(usize, &str)> =
+        text.lines().enumerate().map(|(n, raw)| (n + 1, raw.trim())).filter(|(_, l)| !l.is_empty() && !l.starts_with('#')).collect();
+    let mut at = 0;
+    while at < lines.len() {
+        let (n, line) = lines[at];
+        at += 1;
+        steps += 1;
+        if line == "gate" || line.starts_with("gate ") {
+            let end = lines[at..].iter().position(|(_, l)| *l == "end").ok_or_else(|| anyhow!("{n}: {line}\n    no `end`"))?;
+            let body: Vec<&str> = lines[at..at + end].iter().map(|(_, l)| *l).collect();
+            at += end + 1;
+            let mut run = || -> anyhow::Result<Verdict> {
+                let budgets = budgets.context("a gate needs a budgets file: run it with `chase perf run`")?;
+                let gate = Gate::parse(line.strip_prefix("gate").unwrap_or("").trim(), &body)?;
+                gate.run(budgets, &mut |s| step(s, &mut marks, &mut timeout, shots, send), send)
+            };
+            gates.push(run().map_err(|e| anyhow!("{n}: {line}\n    {e:#}"))?);
             continue;
         }
-        steps += 1;
-        step(line, &mut marks, &mut timeout, shots, send).map_err(|e| anyhow!("{}: {line}\n    {e:#}", n + 1))?;
+        step(line, &mut marks, &mut timeout, shots, send).map_err(|e| anyhow!("{n}: {line}\n    {e:#}"))?;
     }
     Ok(steps)
 }

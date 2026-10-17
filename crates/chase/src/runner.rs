@@ -47,6 +47,7 @@ struct Config {
     stable: Option<Stable>,
     window: Option<Seed>,
     golden: Option<Golden>,
+    perf: Option<PerfConfig>,
     #[serde(default = "default_scenarios")]
     scenarios: String,
 }
@@ -80,6 +81,25 @@ struct Golden {
     themes: Vec<String>,
     #[serde(default = "default_golden_dir")]
     dir: String,
+}
+
+/// `[perf]`: where `chase perf run` finds its gates and budgets. The budgets file is shared by apps (one section each).
+#[derive(Deserialize)]
+struct PerfConfig {
+    #[serde(default = "default_budgets")]
+    budgets: String,
+    /// The table of the budgets file that belongs to this app (`apex`, `blackbird`).
+    section: String,
+    #[serde(default = "default_perf_dir")]
+    dir: String,
+}
+
+fn default_budgets() -> String {
+    "budgets.toml".into()
+}
+
+fn default_perf_dir() -> String {
+    "perf".into()
 }
 
 fn default_scenarios() -> String {
@@ -295,6 +315,56 @@ fn script(project: &Project, scenario: &Path) -> anyhow::Result<String> {
     } else {
         Err(anyhow!("{text}{}", String::from_utf8_lossy(&output.stderr)))
     }
+}
+
+/// `chase perf run [gates.chase…] [--out file] [--allow-debug]`: each gates file in a fresh app on fresh data, checked
+/// against the budgets file named in `[perf]`. Run it from a release build of `chase` and the app (the build is the
+/// caller's: `cargo xtask perf` in Apex). Exits with a failure when a gate is over budget.
+pub fn perf(project: &Project, only: &[String], out: Option<&str>, allow_debug: bool) -> anyhow::Result<String> {
+    if cfg!(debug_assertions) && !allow_debug {
+        bail!("chase perf run measures an optimised build: build with --release and run that chase (or pass --allow-debug to see the numbers anyway)");
+    }
+    let perf = project.config.perf.as_ref().context("chase.toml has no [perf]")?;
+    let budgets_file = project.root.join(&perf.budgets);
+    let budgets = crate::gate::Budgets::load(&budgets_file, &perf.section)?;
+    let files = if only.is_empty() {
+        scenario_files(&project.root.join(&perf.dir))?.into_iter().filter(|p| p.extension().is_some_and(|e| e == "chase")).collect()
+    } else {
+        only.iter().map(PathBuf::from).collect::<Vec<_>>()
+    };
+    let mut transcript = vec![format!(
+        "chase perf run · {} · budgets {} [{}] · p95 may run {}x over · UI-thread CPU, {} gates files",
+        if cfg!(debug_assertions) { "DEBUG build, not comparable with the budgets" } else { "release build" },
+        perf.budgets,
+        perf.section,
+        budgets.slack,
+        files.len()
+    )];
+    project.make_template(false)?;
+    let mut failed = 0;
+    for file in &files {
+        project.fresh_data()?;
+        let shown = file.strip_prefix(&project.root).unwrap_or(file).display().to_string();
+        let outcome = project
+            .launch(None)
+            .and_then(|()| crate::scenario::run_with(&[file.to_string_lossy().into_owned()], None, Some(&budgets), &crate::send));
+        project.quit().ok();
+        match outcome {
+            Ok(report) => transcript.push(report),
+            Err(error) => {
+                failed += 1;
+                transcript.push(format!("{error:#}"));
+            }
+        }
+        line(transcript.last().map_or("", String::as_str));
+        let _ = &shown;
+    }
+    let summary = format!("{} gates files, {failed} failed", files.len());
+    transcript.push(summary.clone());
+    if let Some(out) = out {
+        std::fs::write(out, transcript.join("\n") + "\n").with_context(|| format!("writing {out}"))?;
+    }
+    if failed > 0 { bail!("{summary}") } else { Ok(summary) }
 }
 
 /// `chase golden [--accept|--compare]`: the golden scenario in every theme, compared with the accepted frames.

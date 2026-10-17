@@ -11,6 +11,7 @@
 //! chase wait
 //! chase scroll ['#id'] [--by 600]
 //! chase perf ['#id'] [--steps 240] [--delta 120]
+//! chase perf run [gates.chase…] [--out report.txt]   the `gate` blocks in perf/*.chase against budgets.toml
 //! chase hover 'role:button "Edit"'
 //! chase drag '#split-reach-above' 0 60
 //! chase pointer
@@ -26,6 +27,7 @@
 //! ```
 
 mod diff;
+mod gate;
 mod kit_index;
 mod runner;
 mod scenario;
@@ -105,6 +107,10 @@ fn run(args: &[String]) -> anyhow::Result<String> {
         "scroll" => {
             let delta = flag("--by").map(|s| s.parse()).transpose().context("--by")?.unwrap_or(600.0);
             send(Request::Scroll { selector: first(), delta })
+        }
+        "perf" if first().as_deref() == Some("run") => {
+            let files: Vec<String> = positional.iter().skip(1).map(|s| s.to_string()).collect();
+            runner::perf(&runner::Project::find()?, &files, flag("--out").as_deref(), rest.iter().any(|a| a == "--allow-debug"))
         }
         "perf" => {
             let steps = flag("--steps").map(|s| s.parse()).transpose().context("--steps")?.unwrap_or(240);

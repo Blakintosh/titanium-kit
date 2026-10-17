@@ -172,6 +172,39 @@ Rules learned building it:
 - **Prove a scenario can fail.** Break the behaviour on purpose and watch the scenario fail at the right line
   before trusting a pass.
 
+## Perf gates
+
+`chase perf run [file.chase…] [--out report.txt]` runs the `gate` blocks of an app's `perf/*.chase`, each file in a fresh
+app on fresh data, and fails when a gate is over budget. Run it from a release build (`chase` refuses a debug build
+unless `--allow-debug`); the app's repo does the build (Apex: `cargo xtask perf`). `chase.toml` says where things are:
+
+```toml
+[perf]
+budgets = "budgets.toml"   # shared by apps: one table each ([apex], [blackbird])
+section = "apex"
+dir = "perf"
+```
+
+A gate names a budgets entry and measures one interaction, repeated:
+
+```text
+gate arrow_step warmup 5 runs 30 "Explorer: arrow one row"
+  before key home            # untimed, every iteration (any scenario step)
+  time key down up           # the measured input; down, up, down, up, ...
+  after key escape           # untimed
+end
+```
+
+`time` is `key`, `type`, `click`, `right`, `hover`, `scroll` or `set`. `key a b c` presses the next key each iteration and
+`type abc` types the next character; `time click #open until #rows` also waits until `#rows` is visible (needs
+`inspect`). Per iteration the probe waits for the window to rest, applies the input, and draws platform frames until two
+in a row cost no more than a resting frame. The sample is **the UI thread's own CPU time** (`QueryThreadCycleTime`
+through `winx::thread_clock`, calibrated by spinning) from the input to the end of the last frame that had work in it,
+so background-thread work that lands on the UI thread counts and the OS giving the core to another process does not;
+wall time is printed beside it. Presenting is inside the frame, so numbers run a little above Avalonia's, which stopped
+before the compositor. After the warm-up the median must be within the budget and the nearest-rank p95 within
+`p95_slack` times it (the rule Apex's C# Shots used). An entry with `target` reports it without gating on it.
+
 ## Test tiers
 
 | Tier | What | Where | When | Typical time |
@@ -180,7 +213,7 @@ Rules learned building it:
 | T1 core | Unit, property and golden tests for `bb-core`, `bo3`, `bb-services` and `winx` | the crates themselves | every change | seconds |
 | T2 view | `#[gpui_kit::test]` headless: click, press and input on a screen, then assert entity state, focus, the dispatched command and the AccessKit role/name | `crates/blackbird/tests/<screen>.rs` | every change touching UI | seconds |
 | T3 shots | Each story rendered offscreen in Graphite, Slate, Midnight and Light (plus 1.5× for screens) and compared to baselines with a perceptual tolerance | `xtask shots` | UI changes, and CI | under 1 min |
-| T4 perf | `chase perf` over short transcripts (`perf/*.chase`, one CLI command per line) on fixtures, checked against `budgets.toml` | `xtask perf` | hot-path changes, nightly, before release | 1–3 min |
+| T4 perf | `chase perf run` over `gate` blocks in `perf/*.chase` on fixtures, checked against `budgets.toml` (see Perf gates) | `xtask perf` | hot-path changes, nightly, before release | 1–3 min |
 | T5 smoke | `chase smoke` on the real install | your machine | before each release | about 2 min |
 
 Rules that keep the tiers light:

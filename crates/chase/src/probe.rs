@@ -12,14 +12,18 @@ use anyhow::Context as _;
 #[cfg(feature = "inspect")]
 use gpui_kit::base::test_support;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, AsyncApp, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollWheelEvent, TouchPhase, Window, point, px,
+    AnyWindowHandle, App, AppContext as _, AsyncApp, Keystroke, Modifiers, Pixels, PlatformInput, Point, ScrollDelta, ScrollWheelEvent,
+    TouchPhase, Window, point, px,
 };
+#[cfg(feature = "inspect")]
+use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent};
 use smol::channel::{Sender, bounded, unbounded};
 
 #[cfg(feature = "inspect")]
 use crate::protocol::Node;
 use crate::protocol::{Request, Response, Session, sessions_dir};
+
+mod gate;
 
 /// Handles `chase set <key> <value>` (theme, story, size, …). Returns a one-line confirmation.
 pub type SetHandler = Box<dyn Fn(&str, &str, &mut Window, &mut App) -> Result<String, String>>;
@@ -100,28 +104,13 @@ async fn handle(request: Request, window: AnyWindowHandle, host: &Host, cx: &mut
             on_window(cx, &mut |window: &mut Window, _: &mut App| shot(window, selector.as_deref(), &out))
         }
         #[cfg(feature = "inspect")]
-        Request::Click { selector, right } => on_window(cx, &mut |window: &mut Window, cx: &mut App| {
-            let node = find(window, &selector)?;
-            let [x, y, w, h] = node.bounds;
-            let button = if right { MouseButton::Right } else { MouseButton::Left };
-            click(window, point(px(x + w / 2.), px(y + h / 2.)), button, cx);
-            Ok(format!("clicked {}", node.line()))
-        }),
+        request @ Request::Click { .. } => on_window(cx, &mut |window: &mut Window, cx: &mut App| gate::apply_input(&request, host, window, cx)),
         #[cfg(feature = "inspect")]
         Request::Query { selector } => on_window(cx, &mut |window: &mut Window, _: &mut App| query(window, &selector)),
         #[cfg(feature = "inspect")]
         Request::Pointer => on_window(cx, &mut |window: &mut Window, _: &mut App| Ok(pointer(window))),
         #[cfg(feature = "inspect")]
-        Request::Hover { selector } => on_window(cx, &mut |window: &mut Window, cx: &mut App| {
-            let node = find(window, &selector)?;
-            let [x, y, w, h] = node.bounds;
-            let position = point(px(x + w / 2.), px(y + h / 2.));
-            window.dispatch_event(
-                PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers: Modifiers::default() }),
-                cx,
-            );
-            Ok(format!("hovered {}", node.line()))
-        }),
+        request @ Request::Hover { .. } => on_window(cx, &mut |window: &mut Window, cx: &mut App| gate::apply_input(&request, host, window, cx)),
         #[cfg(feature = "inspect")]
         Request::Drag { from, by } => drag(&from, by, window, cx).await,
         #[cfg(not(feature = "inspect"))]
@@ -138,35 +127,10 @@ async fn handle(request: Request, window: AnyWindowHandle, host: &Host, cx: &mut
             next_frame(window, cx).await?;
             on_window(cx, &mut |window: &mut Window, cx: &mut App| perf(window, selector.as_deref(), steps, delta, keys.as_deref(), cx))
         }
-        Request::Scroll { selector, delta } => on_window(cx, &mut |window: &mut Window, cx: &mut App| {
-            let position = scroll_target(window, selector.as_deref())?;
-            let event = ScrollWheelEvent {
-                position,
-                delta: ScrollDelta::Pixels(point(px(0.), px(-delta))),
-                modifiers: Modifiers::default(),
-                touch_phase: TouchPhase::Moved,
-            };
-            window.dispatch_event(PlatformInput::ScrollWheel(event), cx);
-            Ok(format!("scrolled {delta} px"))
-        }),
-        Request::Key { keys } => on_window(cx, &mut |window: &mut Window, cx: &mut App| {
-            for key in keys.split_whitespace() {
-                let keystroke = Keystroke::parse(key).map_err(|e| format!("{key}: {e}"))?;
-                window.dispatch_keystroke(keystroke, cx);
-            }
-            Ok(format!("pressed {keys}"))
-        }),
-        Request::Type { text } => on_window(cx, &mut |window: &mut Window, cx: &mut App| {
-            for ch in text.chars() {
-                let key = if ch == ' ' { "space".to_string() } else { ch.to_string() };
-                let keystroke = Keystroke::parse(&key).map_err(|e| format!("{ch:?}: {e}"))?;
-                window.dispatch_keystroke(keystroke, cx);
-            }
-            Ok(format!("typed {} characters", text.chars().count()))
-        }),
-        Request::Set { key, value } => {
-            on_window(cx, &mut |window: &mut Window, cx: &mut App| (host.set)(&key, &value, window, cx))
+        request @ (Request::Scroll { .. } | Request::Key { .. } | Request::Type { .. } | Request::Set { .. }) => {
+            on_window(cx, &mut |window: &mut Window, cx: &mut App| gate::apply_input(&request, host, window, cx))
         }
+        Request::Timed { action, until } => gate::timed(*action, until, window, host, cx).await,
         Request::Wait => next_frame(window, cx).await.map(|()| "drawn".into()),
         Request::Quit => {
             // Shortly after replying: quitting ends the process, reply and all.

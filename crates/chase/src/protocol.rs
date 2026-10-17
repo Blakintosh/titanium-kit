@@ -54,6 +54,10 @@ pub enum Request {
     /// thread: input dispatch, then layout and paint (`Window::draw`), then present.
     /// Scroll `selector` `steps` times by `delta`, or with `keys`, press them in turn; time each dispatch and draw.
     Perf { selector: Option<String>, steps: u32, delta: f32, #[serde(default)] keys: Option<String> },
+    /// One measured gate iteration (`gate` blocks in scenarios, `chase perf run`): applies `action` (a key, text,
+    /// click, hover, scroll or set), then draws frames until the app is idle again (and, with `until`, until that
+    /// selector is visible). The reply is a JSON [`Timing`].
+    Timed { action: Box<Request>, #[serde(default)] until: Option<String> },
     /// One wheel scroll of `delta` px (positive scrolls down) over `selector` or the window centre.
     Scroll { selector: Option<String>, delta: f32 },
 }
@@ -63,6 +67,17 @@ pub enum Request {
 pub enum Response {
     Ok { text: String },
     Err { message: String },
+}
+
+/// What a [`Request::Timed`] measured. `cpu_ms` is the UI thread's own CPU time from the input to the last frame that
+/// had work in it (wall time when `thread_cpu` is false); `wall_ms` is the clock time to the same moment, which
+/// includes waiting for vsync and for other processes.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Timing {
+    pub cpu_ms: f64,
+    pub wall_ms: f64,
+    pub frames: u32,
+    pub thread_cpu: bool,
 }
 
 /// One node of the semantic tree.
