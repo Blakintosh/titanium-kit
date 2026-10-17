@@ -167,15 +167,20 @@ pub(super) async fn timed(
     let mut idle_since = Instant::now();
     let (mut ticks, mut last) = (0u32, cycles());
     let mut trace = vec![[0.0, charged as f32]];
-    let (mut previous, mut peak) = (charged, charged);
+    // (ms since the input, CPU so far) at every tick, for the worst 17 ms: Windows timers can fire every 15.6 ms or every
+    // 8, so a window of ticks wouldn't be a frame's worth.
+    let mut curve: Vec<(f64, f64)> = vec![(0.0, 0.0), (wall.elapsed().as_secs_f64() * 1000.0, charged)];
+    let mut running = charged;
     let mut note: String;
     let mut settled = true;
     loop {
         cx.background_executor().timer(TICK).await;
         let now = cycles();
         let cost = spent(last, now, TICK);
-        peak = peak.max(previous + cost);
-        previous = cost;
+        running += cost;
+        if curve.len() < 4000 {
+            curve.push((wall.elapsed().as_secs_f64() * 1000.0, running));
+        }
         let (wanted, why) = match until.as_deref() {
             Some(selector) => seen(window, selector, cx),
             None => (true, String::new()),
@@ -209,12 +214,27 @@ pub(super) async fn timed(
         frames: ticks,
         thread_cpu: clock.is_some(),
         trace,
-        peak_ms: peak,
+        peak_ms: worst_window(&curve, 17.0),
         rested,
         settled,
         note,
     };
     serde_json::to_string(&timing).map_err(|e| e.to_string())
+}
+
+/// The most CPU used inside any `span_ms` of `curve` (ms since the input, CPU so far), counting the input in the first
+/// window. Two neighbouring points are always a window, however far apart: a tick that slept through several frames has
+/// its CPU in it and nowhere to put it.
+fn worst_window(curve: &[(f64, f64)], span_ms: f64) -> f64 {
+    let mut worst = 0.0_f64;
+    let mut from = 0;
+    for to in 1..curve.len() {
+        while from + 1 < to && curve[to].0 - curve[from].0 > span_ms {
+            from += 1;
+        }
+        worst = worst.max(curve[to].1 - curve[from].1);
+    }
+    worst
 }
 
 /// Whether `selector` is visible now, and what was there if not.
@@ -232,4 +252,22 @@ fn seen(window: AnyWindowHandle, selector: &str, cx: &mut AsyncApp) -> (bool, St
 #[cfg(not(feature = "inspect"))]
 fn seen(_: AnyWindowHandle, _: &str, _: &mut AsyncApp) -> (bool, String) {
     (true, String::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::worst_window;
+
+    #[test]
+    fn the_worst_window_is_a_frames_worth_whatever_the_tick_length() {
+        // 8 ms ticks, a 15 ms frame split 9 + 6 across two of them, the input's 1 ms first.
+        let eight = [(0.0, 0.0), (0.5, 1.0), (8.0, 10.0), (16.0, 16.0), (24.0, 16.2)];
+        assert!((worst_window(&eight, 17.0) - 16.0).abs() < 1e-9);
+        // 15.6 ms ticks, two frames of 15 ms each in separate ticks: a window never holds both.
+        let slow = [(0.0, 0.0), (0.5, 1.0), (15.6, 16.0), (31.2, 31.0), (46.8, 31.2)];
+        assert!((worst_window(&slow, 17.0) - 16.0).abs() < 1e-9, "{}", worst_window(&slow, 17.0));
+        // A tick that slept through several frames still holds its CPU.
+        let gap = [(0.0, 0.0), (0.5, 1.0), (60.0, 40.0)];
+        assert!((worst_window(&gap, 17.0) - 39.0).abs() < 1e-9);
+    }
 }
