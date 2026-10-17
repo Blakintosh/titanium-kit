@@ -10,6 +10,24 @@ use crate::release::{CHECK_TITLE, Release, UpdateError, parse_release};
 use crate::state::{UpdateEffect, UpdateEvent, download_error};
 use crate::text::normalize_bundle_path;
 
+/// Why reading the feed failed, as the check says it (AP-UPD-03): the message for the flyout and the brief for the
+/// menu line.
+pub fn check_failure(error: FetchError) -> UpdateError {
+    match error {
+        FetchError::Status(404) => UpdateError::new(CHECK_TITLE, "No release has been published yet.").brief("no release published yet"),
+        FetchError::Status(403 | 429) => {
+            UpdateError::new(CHECK_TITLE, "GitHub is limiting requests. Try again in a while.").brief("GitHub is limiting requests")
+        }
+        FetchError::Status(code) => {
+            UpdateError::new(CHECK_TITLE, format!("GitHub answered {code}. Try again in a while.")).brief(format!("GitHub answered {code}"))
+        }
+        FetchError::Timeout => UpdateError::new(CHECK_TITLE, "GitHub didn't answer in time.").brief("GitHub didn't answer").cause("timed out"),
+        FetchError::BadUrl | FetchError::Io(_) => {
+            UpdateError::new(CHECK_TITLE, "GitHub couldn't be reached. Check your connection.").brief("can't reach GitHub").cause(error)
+        }
+    }
+}
+
 /// Runs the app updater's effects for one app.
 #[derive(Clone, Debug)]
 pub struct AppUpdateIo {
@@ -57,19 +75,7 @@ impl AppUpdateIo {
 
     /// The latest release, or why it couldn't be read.
     pub fn fetch_latest(&self) -> Result<Release, UpdateError> {
-        let json = feed::read_feed(&self.config.feed_url(), self.user_agent(), FEED_TIMEOUT).map_err(|e| match e {
-            FetchError::Status(404) => UpdateError::new(CHECK_TITLE, "No release has been published yet.").brief("no release published yet"),
-            FetchError::Status(403 | 429) => UpdateError::new(CHECK_TITLE, "GitHub is limiting requests. Try again in a while.")
-                .brief("GitHub is limiting requests"),
-            FetchError::Status(code) => UpdateError::new(CHECK_TITLE, format!("GitHub answered {code}. Try again in a while."))
-                .brief(format!("GitHub answered {code}")),
-            FetchError::Timeout => {
-                UpdateError::new(CHECK_TITLE, "GitHub didn't answer in time.").brief("GitHub didn't answer").cause("timed out")
-            }
-            FetchError::BadUrl | FetchError::Io(_) => {
-                UpdateError::new(CHECK_TITLE, "GitHub couldn't be reached. Check your connection.").brief("can't reach GitHub").cause(e)
-            }
-        })?;
+        let json = feed::read_feed(&self.config.feed_url(), self.user_agent(), FEED_TIMEOUT).map_err(check_failure)?;
         parse_release(&json, &self.config)
     }
 

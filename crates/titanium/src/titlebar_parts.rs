@@ -47,6 +47,7 @@ pub struct UpdateChip {
     on_open_change: Option<OpenHandler>,
     on_click: Option<Handler>,
     content: Option<ContentBuilder>,
+    flyout_width: f32,
 }
 
 impl UpdateChip {
@@ -60,7 +61,13 @@ impl UpdateChip {
             on_open_change: None,
             on_click: None,
             content: None,
+            flyout_width: 340.,
         }
+    }
+    /// The flyout's width in px (340 unless an app says otherwise).
+    pub fn flyout_width(mut self, width: f32) -> Self {
+        self.flyout_width = width;
+        self
     }
     /// The leading glyph, coloured by its intent (None = muted).
     pub fn glyph(mut self, icon: Icon, intent: Option<Intent>) -> Self {
@@ -108,11 +115,12 @@ impl RenderOnce for UpdateChip {
             }
             return trigger.into_any_element();
         };
+        let width = self.flyout_width;
         let mut popover = Popover::new(SharedString::from(format!("{:?}-flyout", self.id)))
             .anchor(Anchor::TopRight)
             .open(self.open)
             .trigger(trigger)
-            .content(move |_, window, cx| div().w(px(340.)).flex().flex_col().gap(px(12.)).child(content(window, cx)));
+            .content(move |_, window, cx| div().w(px(width)).flex().flex_col().gap(px(12.)).child(content(window, cx)));
         if let Some(change) = self.on_open_change {
             popover = popover.on_open_change(move |open, window, cx| change(*open, window, cx));
         }

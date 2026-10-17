@@ -8,9 +8,9 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::base::actions::{SelectLeft, SelectRight};
 use gpui_kit::component::{Selectable as _, Sizable as _, Size};
 use gpui_kit::{
-    Action, Anchor, App, AppContext as _, ClickEvent, Context, DismissEvent, ElementId, Entity, FocusHandle, Focusable as _, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled, Subscription,
-    Window, anchored, deferred, div,
+    Action, AnyElement, Anchor, App, AppContext as _, ClickEvent, Context, DismissEvent, ElementId, Entity, FocusHandle, Focusable as _,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled,
+    Subscription, Window, anchored, deferred, div,
 };
 
 use crate::button::{Button, ButtonKind};
@@ -42,9 +42,21 @@ pub enum MenuEntry {
         label: SharedString,
         entries: Vec<MenuEntry>,
     },
+    /// A line the app draws itself (a status line with a glyph, a button). It is drawn again on every redraw, so its
+    /// content follows the app's state while the menu is open. With `keep_open`, a click on the line (its own handler
+    /// runs) leaves the menu open, so the line can update in place.
+    Element {
+        render: Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>,
+        keep_open: bool,
+    },
 }
 
 impl MenuEntry {
+    /// An app-drawn line (see [`MenuEntry::Element`]).
+    pub fn element(keep_open: bool, render: impl Fn(&mut Window, &mut App) -> AnyElement + 'static) -> Self {
+        MenuEntry::Element { render: Rc::new(render), keep_open }
+    }
+
     pub fn item(label: impl Into<SharedString>, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         MenuEntry::Item { label: label.into(), checked: false, radio: false, disabled: None, keys: None, handler: Rc::new(handler) }
     }
@@ -122,6 +134,18 @@ pub(crate) fn fill_menu(
             MenuEntry::Submenu { label, entries } => {
                 let entries = entries.clone();
                 menu.submenu(label.clone(), window, cx, move |m, window, cx| fill_menu(m, &entries, window, cx))
+            }
+            MenuEntry::Element { render, keep_open } => {
+                let (render, keep_open) = (render.clone(), *keep_open);
+                menu.item(PopupMenuItem::element(move |window, cx| {
+                    let line = render(window, cx);
+                    if keep_open {
+                        // The row's own click would close the menu after the line's handler ran: stop it here.
+                        div().w_full().child(line).on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation()).into_any_element()
+                    } else {
+                        line
+                    }
+                }))
             }
         };
     }
@@ -328,6 +352,11 @@ impl MenuBarState {
         if index < self.count {
             self.show(Some(index), window, cx);
         }
+    }
+
+    /// Closes the open menu, if any (for when what it shows has gone stale).
+    pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show(None, window, cx);
     }
 
     /// Left/Right while a menu is open: the neighbouring menu, wrapping at the ends.
