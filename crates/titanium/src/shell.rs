@@ -412,6 +412,11 @@ impl Card {
         self.width = Some(width.px());
         self
     }
+    /// A width the app worked out, in px (a pane fitted to the window).
+    pub fn width_px(mut self, width: f32) -> Self {
+        self.width = Some(width);
+        self
+    }
     pub fn pad(mut self, pad: Space) -> Self {
         self.pad = Some(pad);
         self
