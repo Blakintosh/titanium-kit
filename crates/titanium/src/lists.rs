@@ -121,6 +121,7 @@ pub struct ListRow {
     selected: bool,
     dimmed: bool,
     compact: bool,
+    tooltip: Option<SharedString>,
     on_click: Option<RowClick>,
 }
 
@@ -138,8 +139,14 @@ impl ListRow {
             selected: false,
             dimmed: false,
             compact: false,
+            tooltip: None,
             on_click: None,
         }
+    }
+    /// A tooltip for the whole row (a recent asset's name and full path).
+    pub fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(tooltip.into());
+        self
     }
     /// The item is there but has nothing to show right now (a section the filter emptied): its title goes quiet.
     pub fn dimmed(mut self, dimmed: bool) -> Self {
@@ -240,6 +247,9 @@ impl RenderOnce for ListRow {
         }
         if let Some(handler) = self.on_click {
             row = row.cursor_pointer().on_click(move |_, window, cx| handler(window, cx));
+        }
+        if let Some(tip) = self.tooltip {
+            row = row.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
         }
         row
     }
