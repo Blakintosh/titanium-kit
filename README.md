@@ -28,6 +28,7 @@ The app keeps a `chase.toml` (how to build and start it, its fixture, its golden
 
 ```
 cargo build -p <app> -p chase --features <app>/chase
+# target/ below is the cargo target folder; `cargo metadata` prints it (one folder can serve every workspace)
 target/debug/chase check            # every scenario, each in a fresh app on fresh fixture data
 target/debug/chase golden           # the screens in every theme against the accepted frames
 target/debug/chase hot to.chase     # rebuild, restart, replay to a screen, screenshot (~4 s); --watch
