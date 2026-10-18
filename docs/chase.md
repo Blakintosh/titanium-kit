@@ -207,8 +207,9 @@ SAME    graphite-run-target-menu.png is identical to graphite-batch.png: the s
 
 Rules learned building it:
 - **Probes find each other beside the exe.** The probe and the CLI meet in `chase-sessions` next to their exe
-  (`target/debug`, `target/release`). With one target folder shared by every workspace (`build.target-dir`), apps
-  built in the same profile share that folder too, so run one app's sessions at a time or set `CHASE_SESSIONS`.
+  (`target/debug`, `target/release`). Share intermediate artifacts between workspaces with cargo's `build.build-dir`,
+  not one `target-dir`: with a shared `target-dir` every app's build rewrites the same `chase.exe`, including the one
+  that is running.
 - **Ask cargo where the target folder is.** Chase reads `CARGO_TARGET_DIR`, else `target_directory` from
   `cargo metadata`, else `<root>/target`. Each app's fixture and data live in `chase-fixture/<exe>` and
   `chase-data/<exe>` there, so two apps can share one folder.
