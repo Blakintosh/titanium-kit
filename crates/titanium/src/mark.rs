@@ -10,7 +10,7 @@ use crate::icon::Icon;
 /// Where a mark is drawn, which picks the PNG drawn there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MarkSize {
-    /// 16 px: title bars.
+    /// 20 px: title bars.
     Small,
     /// 52 px: empty states.
     Large,
@@ -31,7 +31,7 @@ pub fn set_app_mark(small: &'static [u8], large: &'static [u8], cx: &mut App) {
 
 pub(crate) fn mark(size: MarkSize, cx: &App) -> AnyElement {
     let side = match size {
-        MarkSize::Small => px(16.),
+        MarkSize::Small => px(20.),
         MarkSize::Large => px(52.),
     };
     match cx.try_global::<AppMark>() {
