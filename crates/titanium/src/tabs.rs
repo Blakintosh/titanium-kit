@@ -346,6 +346,7 @@ impl RenderOnce for TabStrip {
         let state_for_width = state.clone();
         let anchor_for_menu = anchor.clone();
         let keys_emit = emit.clone();
+        let run_focus = focus.clone();
         let strip = div()
             .id(self.id)
             .role(Role::TabList)
@@ -371,7 +372,17 @@ impl RenderOnce for TabStrip {
             })
             .on_key_down(move |event, window, cx| handle_keys(event, selected, count, &anchor_for_menu, &keys_emit, window, cx))
             .children(more_left)
-            .child(div().flex().flex_none().h_full().occlude().children(tabs))
+            // The run occludes the strip behind it, so the strip's own focus-on-press never sees a press on a tab:
+            // give it the keyboard here.
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .h_full()
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| run_focus.focus(window, cx))
+                    .children(tabs),
+            )
             .children(more_right);
         // The list opened by Show all tabs hangs from the strip's right end.
         let list = popup.map(|popup| {
