@@ -13,13 +13,13 @@ use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_kit::{
     Anchor, AnyElement, App, AppContext as _, Bounds, Context, DispatchPhase, DragMoveEvent, ElementId, Entity, FocusHandle, Hsla,
     InteractiveElement as _, IntoElement, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Render, RenderOnce, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, TextAlign, TextRun, Window, anchored, canvas,
+    ScrollDelta, ScrollWheelEvent, SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, TextAlign, TextRun, Window, anchored, canvas,
     deferred, div, fill, point, px, quad, size,
 };
 
 use crate::menu::{MenuEntry, MenuKeys as _, MenuPoint, fill_menu};
 use crate::color::Oklch;
-use crate::theme::{Palette, Theme};
+use crate::theme::{Kind, Palette, Theme};
 use crate::tokens::{Radius, Text};
 
 /// The text style of the lanes' labels, pills and ruler.
@@ -70,6 +70,8 @@ pub struct LanePill {
     pub past_end: bool,
     /// The marker being dragged, left where it was.
     pub faded: bool,
+    /// Its kind, as a stripe on the pill's left edge (a note's action; the xanim's own notes are muted).
+    pub kind: Option<Kind>,
 }
 
 /// Everything the lanes draw, in their own coordinates.
@@ -79,7 +81,12 @@ pub struct LanesScene {
     pub width: f32,
     pub height: f32,
     pub track_left: f32,
+    /// The track's whole width, which can be wider than the lanes (then it scrolls sideways).
     pub track_width: f32,
+    /// How far the track is scrolled sideways; everything but the lane names is placed on the whole track.
+    pub scroll_x: f32,
+    /// How wide the wells draw (0: `track_width`): the lanes' own width less the label column when the track scrolls.
+    pub well_width: f32,
     pub ruler_top: f32,
     pub ruler_height: f32,
     pub bottom: f32,
@@ -120,6 +127,21 @@ pub struct LaneKey {
     pub alt: bool,
 }
 
+/// A wheel turn over the lanes, in their own coordinates: `x` is the pointer's, `dx`/`dy` how far it turned in
+/// pixels (down and right positive).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LanesWheel {
+    pub x: f32,
+    pub dx: f32,
+    pub dy: f32,
+    pub ctrl: bool,
+    pub shift: bool,
+}
+
+/// How many pixels a notch of a line-based wheel turns.
+const WHEEL_NOTCH: f32 = 40.;
+
+type WheelHandler = Rc<dyn Fn(LanesWheel, &mut Window, &mut App) -> bool>;
 type PointerHandler = Rc<dyn Fn(LanesPointer, &mut Window, &mut App)>;
 type KeyHandler = Rc<dyn Fn(&LaneKey, &mut Window, &mut App) -> bool>;
 type WidthHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
@@ -146,6 +168,7 @@ pub struct NoteLanes {
     on_pointer: Option<PointerHandler>,
     on_key: Option<KeyHandler>,
     on_width: Option<WidthHandler>,
+    on_wheel: Option<WheelHandler>,
     menu: Option<MenuSource>,
 }
 
@@ -160,6 +183,7 @@ impl NoteLanes {
             on_pointer: None,
             on_key: None,
             on_width: None,
+            on_wheel: None,
             menu: None,
         }
     }
@@ -178,6 +202,12 @@ impl NoteLanes {
     /// The lanes were laid out at a width other than the scene's: lay them out again for it.
     pub fn on_width(mut self, handler: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
         self.on_width = Some(Rc::new(handler));
+        self
+    }
+
+    /// The wheel over the lanes (scrolling and zooming the track); return true when it was used, so it goes no further.
+    pub fn on_wheel(mut self, handler: impl Fn(LanesWheel, &mut Window, &mut App) -> bool + 'static) -> Self {
+        self.on_wheel = Some(Rc::new(handler));
         self
     }
 
@@ -201,7 +231,12 @@ struct Painter<'a> {
     p: &'a Palette,
 }
 
-impl Painter<'_> {
+impl<'a> Painter<'a> {
+    /// The same painter with the origin moved left by the track's scroll.
+    fn scrolled(&self, dx: f32) -> Painter<'a> {
+        Painter { origin: self.origin - point(px(dx), px(0.)), p: self.p }
+    }
+
     fn at(&self, b: Bounds<Pixels>) -> Bounds<Pixels> {
         Bounds::new(self.origin + b.origin, b.size)
     }
@@ -241,13 +276,7 @@ fn paint_scene(s: &LanesScene, origin: gpui_kit::Point<Pixels>, window: &mut Win
     if s.focus_ring {
         pt.frame(rect(1., 1., s.width - 2., s.height - 2.), transparent, p.accent.hsla(), 2., 4., window);
     }
-    // The ruler: frames at a round step, or why there are none.
-    if let Some(note) = &s.ruler_note {
-        pt.text(note, s.track_left, s.ruler_top + (s.ruler_height - LINE_H) / 2., p.subtle.hsla(), None, window, cx);
-    }
-    for (x, label) in &s.ruler {
-        pt.text(label, *x, s.ruler_top, p.subtle.hsla(), None, window, cx);
-    }
+    let well = if s.well_width > 0. { s.well_width } else { s.track_width };
     for lane in &s.lanes {
         let color = if lane.current { p.fg } else if lane.faint { p.subtle } else { p.muted };
         pt.text(&lane.name, 14., lane.top + 3. + (22. - LINE_H) / 2., color.hsla(), None, window, cx);
@@ -255,29 +284,56 @@ fn paint_scene(s: &LanesScene, origin: gpui_kit::Point<Pixels>, window: &mut Win
             pt.fill(rect(6., lane.top + 7., 2., 14.), p.accent.hsla(), 1., window);
         }
         // A recessed well with an edge, so the lanes read in the light theme too.
-        pt.frame(rect(s.track_left, lane.top, s.track_width, lane.height), p.sunken.hsla(), p.border.hsla(), 1., 4., window);
+        pt.frame(rect(s.track_left, lane.top, well, lane.height), p.sunken.hsla(), p.border.hsla(), 1., 4., window);
     }
-    if let Some(x) = s.parked {
-        // Where the playhead was parked when the drag began: dashed.
-        let mut y = s.ruler_top + s.ruler_height;
-        while y < s.height - s.bottom {
-            pt.fill(rect(x.round(), y, 1., 2.), p.subtle.hsla(), 0., window);
-            y += 4.;
+    // The track: placed on its whole width, scrolled, and cut at the label column and the lanes' right edge.
+    let track = pt.scrolled(s.scroll_x);
+    let mask = gpui_kit::ContentMask { bounds: pt.at(rect(s.track_left, 0., well + 1., s.height)) };
+    window.with_content_mask(Some(mask), |window| {
+        // The ruler: frames at a round step, or why there are none.
+        if let Some(note) = &s.ruler_note {
+            pt.text(note, s.track_left, s.ruler_top + (s.ruler_height - LINE_H) / 2., p.subtle.hsla(), None, window, cx);
         }
-    }
-    for pill in &s.pills {
-        paint_pill(&pt, pill, window, cx);
-    }
-    if let Some(x) = s.playhead {
-        let x = x.round();
-        pt.fill(rect(x - 1., s.ruler_top + 2., 2., s.height - s.ruler_top - s.bottom), p.accent.hsla(), 0., window);
-        pt.fill(rect(x - 6., s.ruler_top, 12., 8.), p.accent.hsla(), 2., window);
-    }
-    if let Some((x, label)) = &s.drop {
-        let w = lane_text_width(label, window) + 10.;
-        let left = (x.round() - w / 2.).clamp(2., (s.width - w - 2.).max(2.));
-        pt.fill(rect(left, s.ruler_top - 2., w, s.ruler_height), p.accent.hsla(), 3., window);
-        pt.text(label, left + 5., s.ruler_top - 2. + (s.ruler_height - LINE_H) / 2., p.on_accent.hsla(), None, window, cx);
+        for (x, label) in &s.ruler {
+            track.text(label, *x, s.ruler_top, p.subtle.hsla(), None, window, cx);
+        }
+        if let Some(x) = s.parked {
+            // Where the playhead was parked when the drag began: dashed.
+            let mut y = s.ruler_top + s.ruler_height;
+            while y < s.height - s.bottom {
+                track.fill(rect(x.round(), y, 1., 2.), p.subtle.hsla(), 0., window);
+                y += 4.;
+            }
+        }
+        for pill in &s.pills {
+            paint_pill(&track, pill, window, cx);
+        }
+        if let Some(x) = s.playhead {
+            let x = x.round();
+            track.fill(rect(x - 1., s.ruler_top + 2., 2., s.height - s.ruler_top - s.bottom), p.accent.hsla(), 0., window);
+            track.fill(rect(x - 6., s.ruler_top, 12., 8.), p.accent.hsla(), 2., window);
+        }
+        if let Some((x, label)) = &s.drop {
+            let w = lane_text_width(label, window) + 10.;
+            let left = (x.round() - w / 2.).clamp(s.scroll_x + s.track_left + 2., (s.scroll_x + s.width - w - 2.).max(2.));
+            track.fill(rect(left, s.ruler_top - 2., w, s.ruler_height), p.accent.hsla(), 3., window);
+            track.text(label, left + 5., s.ruler_top - 2. + (s.ruler_height - LINE_H) / 2., p.on_accent.hsla(), None, window, cx);
+        }
+    });
+}
+
+/// The width of the stripe on a pill's frame edge.
+const STRIPE: f32 = 3.;
+
+/// The stripe's colour: rose for a problem, faint for a sound that can't play here, else the note's kind (the accent
+/// when it has none).
+fn stripe_colour(pill: &LanePill, p: &Palette) -> Oklch {
+    if pill.problem {
+        p.danger
+    } else if pill.silent {
+        p.subtle
+    } else {
+        pill.kind.map_or(p.accent, |k| p.kind(k))
     }
 }
 
@@ -290,19 +346,23 @@ fn paint_pill(pt: &Painter<'_>, pill: &LanePill, window: &mut Window, cx: &mut A
     if pill.read_only {
         let background = if pill.selected { selected_fill } else if pill.hover { hsla(p.hover, a) } else { hsla(p.card, 0.) };
         pt.frame(b, background, edge, 1., 4., window);
+        // The xanim's own notes carry their kind's stripe too, fainter: they are the clip's, not the entry's.
+        if let Some(k) = pill.kind {
+            pt.fill(rect(pill.x, pill.y, STRIPE, pill.h), hsla(p.kind(k), 0.55 * a), 1., window);
+        }
     } else {
         let background = if pill.selected { selected_fill } else if pill.hover { hsla(p.border, a) } else { hsla(p.hover, a) };
         pt.frame(b, background, edge, 1., 4., window);
         // The edge on the note's frame: accent, rose for a problem, faint for a sound that can't play here. A note
         // past the last frame carries it on its right, pointing off the end.
-        let mark = if pill.problem { p.danger } else if pill.silent { p.subtle } else { p.accent };
-        let x = if pill.past_end { pill.x + pill.w - 2. } else { pill.x };
-        pt.fill(rect(x, pill.y, 2., pill.h), hsla(mark, a), 1., window);
+        let mark = stripe_colour(pill, p);
+        let x = if pill.past_end { pill.x + pill.w - STRIPE } else { pill.x };
+        pt.fill(rect(x, pill.y, STRIPE, pill.h), hsla(mark, a), 1., window);
     }
     if let Some(t) = &pill.text {
         let color = if pill.problem { p.danger } else if pill.read_only { p.muted } else { p.fg };
-        let clip = rect(pill.x + 6., pill.y, pill.w - 10., pill.h);
-        pt.text(t, pill.x + 7., pill.y + (pill.h - LINE_H) / 2., hsla(color, a), Some(clip), window, cx);
+        let clip = rect(pill.x + 7., pill.y, pill.w - 11., pill.h);
+        pt.text(t, pill.x + 8., pill.y + (pill.h - LINE_H) / 2., hsla(color, a), Some(clip), window, cx);
     }
 }
 
@@ -410,6 +470,21 @@ impl RenderOnce for NoteLanes {
                     }
                 });
         }
+        if let Some(handler) = self.on_wheel.clone() {
+            let origin = origin.clone();
+            el = el.on_scroll_wheel(move |e: &ScrollWheelEvent, window, cx| {
+                let d = match e.delta {
+                    ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
+                    ScrollDelta::Lines(l) => (l.x * WHEEL_NOTCH, l.y * WHEEL_NOTCH),
+                };
+                // A turn of the wheel away from the user is positive; down and right are positive here.
+                let x = f32::from((e.position - origin.read(cx).get()).x);
+                let wheel = LanesWheel { x, dx: -d.0, dy: -d.1, ctrl: e.modifiers.control, shift: e.modifiers.shift };
+                if handler(wheel, window, cx) {
+                    cx.stop_propagation();
+                }
+            });
+        }
         if let Some(handler) = self.on_key.clone() {
             el = el.on_key_down(move |e, window, cx| {
                 let k = &e.keystroke;
@@ -455,7 +530,7 @@ impl RenderOnce for NoteLanes {
                     }
                     let Some(pill) = keyed.pills.iter().find(|p| p.selected) else { return };
                     cx.stop_propagation();
-                    let at = origin_keys.read(cx).get() + point(px(pill.x + (pill.w / 2.).min(20.)), px(pill.y + pill.h / 2.));
+                    let at = origin_keys.read(cx).get() + point(px(pill.x - keyed.scroll_x + (pill.w / 2.).min(20.)), px(pill.y + pill.h / 2.));
                     crate::menu::right_click_at(at, window, cx);
                 });
                 let origin = origin.clone();
@@ -628,7 +703,39 @@ impl RenderOnce for RowSplitter {
 
 type PressHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// One note's row in the notetracks table: 32 px, a hairline above, hover and selected states, a tooltip (the
+/// The table's row height, the gap between its columns and the padding either side: the header takes the same, so
+/// the columns line up from the header down.
+pub const ROW_HEIGHT: f32 = 30.;
+pub const ROW_GAP: f32 = 12.;
+pub const ROW_PAD: f32 = 14.;
+
+/// The notetracks table's header row: its cells laid out as [`NoteRowFrame`]'s, so each lines up with its column.
+///
+/// # Use when
+/// Apex's notetracks table (app-specific).
+#[derive(IntoElement)]
+pub struct NoteTableHeader {
+    height: f32,
+    children: Vec<AnyElement>,
+}
+
+impl NoteTableHeader {
+    pub fn new(height: f32) -> Self {
+        NoteTableHeader { height, children: Vec::new() }
+    }
+    pub fn child(mut self, child: impl IntoElement) -> Self {
+        self.children.push(child.into_any_element());
+        self
+    }
+}
+
+impl RenderOnce for NoteTableHeader {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        div().h(px(self.height)).flex_none().flex().items_center().gap(px(ROW_GAP)).px(px(ROW_PAD)).children(self.children)
+    }
+}
+
+/// One note's row in the notetracks table: 30 px, a hairline above, hover and selected states, a tooltip (the
 /// note's problem), and a right-click menu. A press anywhere in it (its fields included) tells the app first, and
 /// the field pressed still gets the press.
 ///
@@ -684,12 +791,12 @@ impl RenderOnce for NoteRowFrame {
             .aria_label(self.label)
             .aria_selected(self.selected)
             .test_support()
-            .h(px(32.))
+            .h(px(ROW_HEIGHT))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(12.))
-            .px(px(14.))
+            .gap(px(ROW_GAP))
+            .px(px(ROW_PAD))
             .border_t_1()
             .border_color(p.border.hsla())
             .children(self.children);
