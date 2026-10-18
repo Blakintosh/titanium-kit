@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::base::ElementExt as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::component::input::Escape;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
@@ -296,7 +297,6 @@ impl SlotList {
         let hidden = slot.hidden();
         let overridden = slot.replacement.is_some();
         let (handle, bounds_cell) = self.replace[i].clone();
-        let selected = self.at == i && self.has_focus(window, cx);
         let drawn = slot.drawn().clone();
         let entity = cx.entity();
         let can_open = !hidden && slot.exists;
@@ -328,6 +328,8 @@ impl SlotList {
             .font_family(mono.family())
             .text_size(px(12.5))
             .text_color(if hidden { p.subtle.hsla() } else if slot.exists { p.fg.hsla() } else { p.danger.hsla() })
+            // The name is part of the link: hovering the swatch or the name underlines it in the accent colour.
+            .when(can_open && !choosing_here, |d| d.group_hover(SharedString::from(format!("slot-link-{i}")), move |s| s.text_color(p.accent.hsla()).underline()))
             .child(SharedString::from(fit_front(&drawn, width, 12.5)));
         let name = div().min_w_0().child(name_text);
         let struck = overridden.then(|| {
@@ -356,6 +358,7 @@ impl SlotList {
             .role(Role::Button)
             .aria_label(if can_open { SharedString::from(format!("Open {drawn}")) } else { drawn.clone() })
             .test_support()
+            .group(SharedString::from(format!("slot-link-{i}")))
             .flex_1().min_w_0().flex().items_center().gap(px(8.)).child(swatch).child(names);
         if !choosing_here {
             face = face.tooltip(super::tip(tip));
@@ -421,12 +424,15 @@ impl SlotList {
                 .items_center()
                 .gap(px(4.))
                 .rounded(Radius::Sm.px())
+                // A button: a raised fill and a stronger border, lighter on hover, darker while pressed.
+                .bg(p.raised.hsla())
                 .border_1()
-                .border_color(if focused_button { p.accent.hsla() } else { p.border.hsla() })
+                .border_color(if focused_button { p.accent.hsla() } else { p.border_strong.hsla() })
                 .text_size(px(12.))
                 .text_color(p.fg.hsla())
                 .cursor_pointer()
                 .hover(move |s| s.bg(p.hover.hsla()))
+                .active(move |s| s.bg(p.sunken.hsla()))
                 .tooltip(super::tip("Choose, hide or reset this material (Delete resets it)"))
                 .on_prepaint(move |b, _, _| seen.set(Some(b)))
                 .child("Replace")
@@ -457,7 +463,6 @@ impl SlotList {
             .px(px(4.))
             .pr(room)
             .rounded(Radius::Sm.px())
-            .when_selected(selected, p.accent.with_alpha(0.12).hsla())
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| this.slot_key(i, event, window, cx)))
             .on_mouse_down(
                 MouseButton::Left,
@@ -472,14 +477,6 @@ impl SlotList {
             .into_any_element()
     }
 }
-
-trait WhenSelected: gpui_kit::Styled + Sized {
-    fn when_selected(self, selected: bool, color: gpui_kit::Hsla) -> Self {
-        if selected { self.bg(color) } else { self }
-    }
-}
-
-impl<E: gpui_kit::Styled> WhenSelected for E {}
 
 impl Render for SlotList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
