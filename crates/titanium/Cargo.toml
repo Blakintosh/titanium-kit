@@ -8,6 +8,8 @@ license.workspace = true
 [dependencies]
 gpui-kit.workspace = true
 anyhow.workspace = true
+# Windows' Animation effects setting (motion::sync).
+winx.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # RenderImage frames (preview_parts::bgra_image): the version GPUI itself uses.

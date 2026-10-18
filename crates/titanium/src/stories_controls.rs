@@ -54,7 +54,8 @@ pub fn stories() -> Stories {
                         hstack()
                             .gap(Space::S2)
                             .child(Segmented::new("s1", "Compile mode", vec!["Ents".into(), "Full".into()], 1))
-                            .child(Segmented::new("s2", "Light quality", vec!["Low".into(), "Medium".into(), "High".into()], 1).compact()),
+                            .child(Segmented::new("s2", "Light quality", vec!["Low".into(), "Medium".into(), "High".into()], 1).compact())
+                            .child(Segmented::new("s3", "Links", vec!["Uses".into(), "Used by".into(), "Family".into()], 0).compact().counts(vec![1, 1, 0])),
                     )
                     .into_any_element()
             },

@@ -95,7 +95,7 @@ pub(crate) fn window(rows: Vec<AnyElement>, offset: f32, len: usize) -> Div {
 /// screen.
 pub(crate) fn below(card: impl IntoElement) -> impl IntoElement {
     div().absolute().top_full().left_0().child(deferred(
-        anchored().snap_to_window_with_margin(px(8.)).child(div().mt(px(2.)).child(card)),
+        anchored().snap_to_window_with_margin(px(8.)).child(crate::tokens::motion::enter("popup-enter", div().mt(px(2.)).child(card))),
     ))
 }
 

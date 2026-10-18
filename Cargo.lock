@@ -6863,6 +6863,7 @@ dependencies = [
  "image",
  "serde",
  "serde_json",
+ "winx",
 ]
 
 [[package]]

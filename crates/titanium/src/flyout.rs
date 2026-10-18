@@ -89,7 +89,7 @@ impl RenderOnce for FlyoutButton {
             .anchor(gpui_kit::Anchor::TopRight)
             // The popover opens on a mouse press; the empty click handler lets UI Automation Invoke it (see MenuButton).
             .trigger(button.on_click(|_, _, _| {}).tab_stop(false))
-            .content(move |_, window, cx| div().w(px(width)).flex().flex_col().gap(px(8.)).child(content(window, cx)))
+            .content(move |_, window, cx| crate::tokens::motion::enter("flyout-enter", div().w(px(width)).flex().flex_col().gap(px(8.)).child(content(window, cx))))
             .into_any_element()
     }
 }

@@ -124,7 +124,7 @@ impl RenderOnce for UpdateChip {
             .open(self.open)
             // Opens on a mouse press; the empty click handler lets UI Automation Invoke it (see MenuButton).
             .trigger(trigger.on_click(|_, _, _| {}).tab_stop(false))
-            .content(move |_, window, cx| div().w(px(width)).flex().flex_col().gap(px(12.)).child(content(window, cx)));
+            .content(move |_, window, cx| crate::tokens::motion::enter("flyout-enter", div().w(px(width)).flex().flex_col().gap(px(12.)).child(content(window, cx))));
         if let Some(change) = self.on_open_change {
             popover = popover.on_open_change(move |open, window, cx| change(*open, window, cx));
         }

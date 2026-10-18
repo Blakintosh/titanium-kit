@@ -53,6 +53,7 @@ pub struct Button {
     width: Option<Width>,
     hint: Option<SharedString>,
     grab: bool,
+    show_reason: bool,
 }
 
 impl Button {
@@ -71,6 +72,7 @@ impl Button {
             width: None,
             hint: None,
             grab: false,
+            show_reason: false,
         }
     }
     /// A fixed width (a title bar's command box): the label takes what the icon and hint leave, cut short with "…".
@@ -108,9 +110,17 @@ impl Button {
         self.icon = Some(icon);
         self
     }
-    /// Disables the button. The reason is shown as its tooltip and exposed to accessibility.
+    /// Disables the button. The tooltip stays what it is (its name and shortcut); the reason goes to accessibility as
+    /// the description, so a screen reader still says why. [`Button::show_reason`] puts it in the tooltip too.
     pub fn disabled(mut self, reason: impl Into<SharedString>) -> Self {
         self.disabled = Some(reason.into());
+        self
+    }
+    /// A disabled button also shows its reason as the tooltip. Only for a button nothing else explains, like a
+    /// dialog's blocked primary ("Fix 1 blocker to publish"); a control whose reason is obvious (Paste with an empty
+    /// clipboard) stays quiet.
+    pub fn show_reason(mut self) -> Self {
+        self.show_reason = true;
         self
     }
     /// Explains what the button does when that isn't obvious from its label (a disabled reason still wins).
@@ -154,7 +164,7 @@ impl RenderOnce for Button {
         }
         let grow = self.full_width || self.width.is_some();
         let disabled = self.disabled;
-        let tip = disabled.clone().or(self.tooltip);
+        let tip = if self.show_reason { disabled.clone().or(self.tooltip) } else { self.tooltip };
         let button = chrome(self.id, self.label, self.kind, self.size, false, grow, disabled, tip, self.busy, self.grab, self.on_click, content, true, window, cx);
         match self.width {
             Some(w) => div().flex().flex_none().w(px(w.px())).child(button).into_any_element(),
@@ -232,7 +242,7 @@ impl IconButton {
 impl RenderOnce for IconButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let content = div().flex().items_center().justify_center().child(self.icon.small());
-        let tip = self.disabled.clone().or(self.tooltip.clone());
+        let tip = self.tooltip.clone();
         chrome(self.id, self.label, self.kind, self.size, true, false, self.disabled, tip, false, false, self.on_click, content, self.tab_stop, window, cx)
     }
 }
@@ -305,13 +315,14 @@ fn chrome(
         el = el.border_1().border_color(Theme::hsla(border));
     }
 
-    // A disabled control explains itself; an icon-only control names itself.
+    // An icon-only control names itself. A disabled one keeps that tooltip (its name and shortcut); the reason is
+    // only its accessible description.
     let tooltip = tip.or_else(|| square.then(|| label.clone()));
     if let Some(tip) = tooltip {
         el = el.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
     }
-    if disabled.is_some() {
-        el = el.opacity(0.45);
+    if let Some(reason) = disabled {
+        el = el.opacity(0.45).aria_description(reason);
     } else {
         let hover = Theme::hsla(hover);
         el = if link { el.cursor_pointer().hover(|s| s.underline()) } else { el.cursor_pointer().hover(move |s| s.bg(hover)) };

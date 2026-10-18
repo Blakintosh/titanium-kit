@@ -288,7 +288,7 @@ impl RenderOnce for OverlayChip {
             return Popover::new(SharedString::from(format!("{:?}-flyout", self.id)))
                 .anchor(gpui_kit::Anchor::TopRight)
                 .trigger(button)
-                .content(move |_, window, cx| div().w(px(width)).flex().flex_col().gap(px(8.)).child(content(window, cx)))
+                .content(move |_, window, cx| crate::tokens::motion::enter("flyout-enter", div().w(px(width)).flex().flex_col().gap(px(8.)).child(content(window, cx))))
                 .into_any_element();
         }
         button.into_any_element()

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::dialog::Dialog as KitDialog;
+use gpui_kit::component::dialog::{Dialog as KitDialog, DialogEntrance};
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement, Role, SharedString, StatefulInteractiveElement as _, Styled,
     TestSupportExt as _, Window, div, px,
@@ -198,6 +198,7 @@ impl DialogSpec {
 /// Opens a dialog whose content is rebuilt from `build` on every render, so busy/error/validation states stay live.
 pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut App) -> DialogSpec + 'static) {
     let first = Cell::new(true);
+    crate::tokens::motion::sync(cx);
     window.open_dialog(cx, move |dialog: KitDialog, window, cx| {
         let spec = build(window, cx);
         let p = Theme::get(cx).palette;
@@ -235,7 +236,7 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
                 .busy(spec.busy)
                 .on_click(move |_, window, cx| action(window, cx));
             if let Some(reason) = spec.blocked.clone() {
-                b = b.disabled(reason);
+                b = b.disabled(reason).show_reason();
             }
             b
         });
@@ -287,6 +288,8 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
         let locked = spec.cancel_locked.is_some();
         let closed = spec.on_close.clone();
         dialog
+            // The shared entrance (tokens::motion): fade and settle, the scrim on the same timing.
+            .entrance(DialogEntrance::FadeSlide)
             .w(px(spec.width.px()))
             .close_button(false)
             .on_cancel(move |_, window, cx| !locked && guard.as_ref().is_none_or(|g| g(window, cx)))

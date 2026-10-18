@@ -338,6 +338,14 @@ fn sync_kit(id: ThemeId, p: &Palette, cx: &mut App) {
     c.scrollbar_thumb = h(p.border_strong);
     // Kit draws buttons from a token layer derived from the colours; rebuild it so both agree.
     theme.tokens = gpui_kit::component::ThemeTokens::from(&theme.colors);
+    // Kit's dialogs read their entrance from the theme's motion tokens (see `tokens::motion`).
+    let (x1, y1, x2, y2) = crate::tokens::motion::OPEN_CURVE;
+    if let Ok(easing) = gpui_kit::base::Easing::cubic_bezier(x1, y1, x2, y2) {
+        theme.motion.easing_enter = easing;
+    }
+    theme.motion.duration_normal = crate::tokens::motion::OPEN;
+    theme.motion.distance_short = gpui_kit::rems(crate::tokens::motion::RISE_PX / 16.);
+    crate::tokens::motion::sync(cx);
 }
 
 trait CopiedTheme {

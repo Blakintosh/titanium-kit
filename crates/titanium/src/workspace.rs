@@ -97,7 +97,9 @@ impl RenderOnce for TopRow {
             .border_color(line)
             .window_control_area(WindowControlArea::Drag)
             .child(div().flex().flex_1().min_w_0().items_center().overflow_hidden().children(self.tabs))
-            .children(self.trailing)
+            // Each control blocks the drag region behind it, or Windows takes a press on it for a window drag and the
+            // click never arrives (the same reason as the tab strip's).
+            .children(self.trailing.into_iter().map(|c| div().flex().flex_none().occlude().child(c)))
     }
 }
 

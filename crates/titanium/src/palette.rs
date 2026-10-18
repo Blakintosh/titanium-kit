@@ -4,7 +4,7 @@
 //! placeholder, footer and empty text.
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::dialog::Dialog as KitDialog;
+use gpui_kit::component::dialog::{Dialog as KitDialog, DialogEntrance};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Entity, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Role,
     SharedString, StatefulInteractiveElement, Styled, Subscription, TestSupportExt, Window, div, px, uniform_list,
@@ -215,6 +215,7 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
             i.focus(window, cx);
         })
     });
+    crate::tokens::motion::sync(cx);
     window.open_dialog(cx, move |dialog: KitDialog, window, cx| {
         let p = Theme::get(cx).palette;
         let typed = state.read(cx).query.clone();
@@ -302,6 +303,7 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
         let ok_source = source.clone();
         let close_source = source.clone();
         dialog
+            .entrance(DialogEntrance::FadeSlide)
             .w(px(width))
             .close_button(false)
             .on_close(move |_, window, cx| {

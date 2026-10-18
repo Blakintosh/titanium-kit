@@ -236,3 +236,47 @@ impl Width {
         }
     }
 }
+
+/// Motion: one entrance for every dialog, palette, flyout and popover, so they all feel like the same app.
+///
+/// Open is 160 ms on a strong ease-out: opacity 0 to 1 and a 6 px rise into place. Nothing overshoots. GPUI has no
+/// element transform, so there is no scale (the mock's 0.97 to 1), and an element that is removed when it closes
+/// can't play a close; Kit's dialog also closes at once. The constants for both are here so they can be applied if
+/// either limit goes.
+pub mod motion {
+    use std::time::Duration;
+
+    use gpui_kit::{Animation, AnimationExt as _, AnimationElement, ElementId, IntoElement, Styled, px};
+
+    /// Opening: 160 ms.
+    pub const OPEN: Duration = Duration::from_millis(160);
+    /// Closing: 110 ms, ease-in, opacity 1 to 0 and scale 1 to 0.98. Not played yet (see the module note).
+    pub const CLOSE: Duration = Duration::from_millis(110);
+    /// The open curve, cubic-bezier(0.23, 1, 0.32, 1).
+    pub const OPEN_CURVE: (f32, f32, f32, f32) = (0.23, 1.0, 0.32, 1.0);
+    /// How far below its resting place a surface starts, in px.
+    pub const RISE_PX: f32 = 6.0;
+    /// The scale an opening surface starts at. Needs element transforms, which GPUI lacks.
+    pub const OPEN_SCALE: f32 = 0.97;
+    /// The scale a closing surface ends at. Needs a close animation and transforms.
+    pub const CLOSE_SCALE: f32 = 0.98;
+
+    /// The open curve as a function of progress 0..1.
+    pub fn open_easing() -> impl Fn(f32) -> f32 + 'static {
+        let (x1, y1, x2, y2) = OPEN_CURVE;
+        gpui_kit::base::animation::cubic_bezier(x1, y1, x2, y2)
+    }
+
+    /// Follows the Windows "Animation effects" setting: with it off, everything appears at once. Call when a surface
+    /// is about to open; the check is one cheap system call.
+    pub fn sync(cx: &mut gpui_kit::App) {
+        cx.set_reduce_motion(!winx::accessibility::animations_enabled());
+    }
+
+    /// Wraps a popover's surface in the shared entrance: fades in and rises into place. `id` must differ per surface.
+    pub fn enter<E: IntoElement + Styled + 'static>(id: impl Into<ElementId>, surface: E) -> AnimationElement<E> {
+        surface.with_animation(id, Animation::new(OPEN).with_easing(open_easing()), |surface, t| {
+            surface.relative().top(px(RISE_PX * (1.0 - t))).opacity(t)
+        })
+    }
+}

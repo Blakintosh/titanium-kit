@@ -152,9 +152,8 @@ impl RenderOnce for Checkbox {
             .child(boxed)
             .children((!self.label_hidden).then_some(self.label));
         if let Some(reason) = self.disabled {
-            el = el.opacity(0.45).tooltip(move |window, cx| {
-                crate::tooltip::view(reason.clone(), window, cx)
-            });
+            // The reason is for screen readers; a sighted user sees the dimmed label.
+            el = el.opacity(0.45).aria_description(reason);
         } else if let Some(handler) = self.on_toggle {
             let keyboard = handler.clone();
             let next = mixed || !checked;
@@ -180,16 +179,23 @@ pub struct Segmented {
     options: Vec<SharedString>,
     selected: usize,
     compact: bool,
+    counts: Vec<usize>,
     on_pick: Option<PickHandler>,
 }
 
 impl Segmented {
     /// `label` names the choice for accessibility ("Compile mode").
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, options: Vec<SharedString>, selected: usize) -> Self {
-        Segmented { id: id.into(), label: label.into(), options, selected, compact: false, on_pick: None }
+        Segmented { id: id.into(), label: label.into(), options, selected, compact: false, counts: Vec::new(), on_pick: None }
     }
     pub fn compact(mut self) -> Self {
         self.compact = true;
+        self
+    }
+    /// A count after each option's label, dimmer and in mono ("Uses 1"). One per option, in order; the label stays
+    /// the option's text, so pass "Uses", not "Uses 1".
+    pub fn counts(mut self, counts: Vec<usize>) -> Self {
+        self.counts = counts;
         self
     }
     pub fn on_pick(mut self, handler: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
@@ -205,13 +211,16 @@ impl RenderOnce for Segmented {
         let p = Theme::get(cx).palette;
         let height = if self.compact { px(24.) } else { px(28.) };
         let (size, line, _, face) = if self.compact { Text::Caption.metrics() } else { Text::Body.metrics() };
+        let counts = self.counts;
         let options = self.options.into_iter().enumerate().map(|(i, option)| {
             let selected = i == self.selected;
+            let count = counts.get(i).copied();
+            let name = count.map_or_else(|| option.clone(), |n| SharedString::from(format!("{option} {n}")));
             let handler = self.on_pick.clone();
             let mut seg = div()
                 .id(i)
                 .role(Role::RadioButton)
-                .aria_label(option.clone())
+                .aria_label(name)
                 .aria_selected(selected)
                 // UI Automation's SelectionItem for a radio button comes from its toggled state, not aria-selected.
                 .aria_toggled(if selected { Toggled::True } else { Toggled::False })
@@ -222,7 +231,16 @@ impl RenderOnce for Segmented {
                 .items_center()
                 .text_color(if selected { p.accent.hsla() } else { p.muted.hsla() })
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .child(option);
+                .child(option)
+                .children(count.map(|n| {
+                    div()
+                        .ml(px(6.))
+                        .font_family(Text::MonoSmall.family())
+                        .font_weight(gpui_kit::FontWeight::NORMAL)
+                        .text_size(px(11.5))
+                        .text_color(p.subtle.hsla())
+                        .child(n.to_string())
+                }));
             if i > 0 {
                 seg = seg.border_l_1().border_color(p.border.hsla());
             }
@@ -233,7 +251,9 @@ impl RenderOnce for Segmented {
             }
             seg
         });
-        div()
+        // The group is a row inside a row, so a column parent (which stretches its children) can't stretch it: it
+        // is as wide as its options and sits at the start.
+        let group = div()
             .id(self.id)
             .role(Role::RadioGroup)
             .aria_label(self.label)
@@ -263,7 +283,8 @@ impl RenderOnce for Segmented {
             .text_size(size)
             .line_height(line)
             .font_family(face.family())
-            .children(options)
+            .children(options);
+        div().flex().child(group)
     }
 }
 

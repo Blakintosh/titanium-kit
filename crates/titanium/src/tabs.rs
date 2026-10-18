@@ -338,7 +338,9 @@ impl RenderOnce for TabStrip {
         let popup = state.read(cx).popup.clone();
         let more = (run.hidden_left + run.hidden_right > 0).then(|| overflow_button(&self.id, entries, run));
         let more_on_left = run.hidden_right == 0;
-        let more = more.map(|m| div().flex_none().px(px(4.)).child(m));
+        // `occlude`: the strip usually sits in a window-drag region (Apex's top row). Without it Windows' hit test sees
+        // the caption behind the tab, takes the press for a window drag, and the click never arrives.
+        let more = more.map(|m| div().flex_none().px(px(4.)).occlude().child(m));
         let (more_left, more_right) = if more_on_left { (more, None) } else { (None, more) };
 
         let state_for_width = state.clone();
@@ -369,7 +371,7 @@ impl RenderOnce for TabStrip {
             })
             .on_key_down(move |event, window, cx| handle_keys(event, selected, count, &anchor_for_menu, &keys_emit, window, cx))
             .children(more_left)
-            .child(div().flex().flex_none().h_full().children(tabs))
+            .child(div().flex().flex_none().h_full().occlude().children(tabs))
             .children(more_right);
         // The list opened by Show all tabs hangs from the strip's right end.
         let list = popup.map(|popup| {

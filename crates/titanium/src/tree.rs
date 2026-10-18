@@ -382,7 +382,9 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
                                 cursor: &cursor_for_rows,
                                 on_cursor,
                             };
-                            render_row(i, row, menu, &ctx, cx)
+                            // Every row sits in one fixed slot: the list spaces rows by the first row's height, so a
+                            // taller group row overlaps its slot (centred) instead of moving the rows after it.
+                            div().w_full().h(px(ROW_HEIGHT)).flex().items_center().child(render_row(i, row, menu, &ctx, cx)).into_any_element()
                         })
                         .collect::<Vec<AnyElement>>()
                 })
@@ -402,6 +404,8 @@ fn header_row(
 ) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + use<> {
     let TreeGroup { label, count, collapsed, depth, tooltip, suffix, changed, problem, pinned, heading } = group;
     let _ = heading;
+    // A top-level group (a GDT) leads at 14 px on a 32 px row; a type group under it (image, xmodel) is 13 px on 28.
+    let (height, size) = if depth == 0 { (32., 14.) } else { (28., 13.) };
     let mut el = div()
         .id(("header", index))
         .role(Role::RowHeader)
@@ -409,7 +413,7 @@ fn header_row(
         .aria_expanded(!collapsed)
         .test_support()
         .w_full()
-        .h(px(28.))
+        .h(px(height))
         // Where the keyboard is: the same ring a focused control gets.
         .border_1()
         .rounded(px(4.))
@@ -420,16 +424,24 @@ fn header_row(
         .items_center()
         .gap(px(6.))
         .cursor_pointer()
-        .text_size(px(12.))
+        .text_size(px(size))
         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-        .text_color(p.muted.hsla())
+        .text_color(p.fg.hsla())
         .child(div().flex_none().child(if collapsed { Icon::ChevronRight.xsmall() } else { Icon::ChevronDown.xsmall() }))
         .child(div().min_w_0().truncate().child(label))
         .children(pinned.then(|| div().flex_none().text_color(p.subtle.hsla()).child(Icon::Star.xsmall())))
         .children(suffix.map(|s| {
             div().flex_1().min_w_0().truncate().font_weight(gpui_kit::FontWeight::NORMAL).text_size(px(11.)).text_color(p.subtle.hsla()).child(s)
         }))
-        .children(count.map(|n| div().flex_none().font_weight(gpui_kit::FontWeight::NORMAL).text_color(p.subtle.hsla()).child(n.to_string())))
+        .children(count.map(|n| {
+            div()
+                .flex_none()
+                .font_family(Text::MonoSmall.family())
+                .text_size(px(11.))
+                .font_weight(gpui_kit::FontWeight::NORMAL)
+                .text_color(p.subtle.hsla())
+                .child(n.to_string())
+        }))
         .child(marks(changed, problem, p));
     if let Some(tip) = tooltip {
         el = el.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
