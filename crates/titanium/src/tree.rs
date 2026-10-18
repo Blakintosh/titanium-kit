@@ -382,9 +382,7 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
                                 cursor: &cursor_for_rows,
                                 on_cursor,
                             };
-                            // Every row sits in one fixed slot: the list spaces rows by the first row's height, so a
-                            // taller group row overlaps its slot (centred) instead of moving the rows after it.
-                            div().w_full().h(px(ROW_HEIGHT)).flex().items_center().child(render_row(i, row, menu, &ctx, cx)).into_any_element()
+                            render_row(i, row, menu, &ctx, cx)
                         })
                         .collect::<Vec<AnyElement>>()
                 })
@@ -404,8 +402,9 @@ fn header_row(
 ) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + use<> {
     let TreeGroup { label, count, collapsed, depth, tooltip, suffix, changed, problem, pinned, heading } = group;
     let _ = heading;
-    // A top-level group (a GDT) leads at 14 px on a 32 px row; a type group under it (image, xmodel) is 13 px on 28.
-    let (height, size) = if depth == 0 { (32., 14.) } else { (28., 13.) };
+    // A top-level group (a GDT) leads at 14 px, a type group under it (image, xmodel) at 13. Rows keep the list's one
+    // height: it spaces rows by the first row's, and a wrapper slot to absorb taller rows swallowed row clicks.
+    let (height, size) = if depth == 0 { (ROW_HEIGHT, 14.) } else { (28., 13.) };
     let mut el = div()
         .id(("header", index))
         .role(Role::RowHeader)
