@@ -226,6 +226,7 @@ fn chip_view<F: Fn(ChipEvent, &mut Window, &mut App) + 'static>(i: usize, chip: 
     let hover = p.hover;
     let (size, line, _, face) = Text::MonoSmall.metrics();
     let remove = chip.remove_label;
+    let (prefix, value) = split_prefix(&chip.label);
     div()
         .id(("chip", i))
         .role(Role::Group)
@@ -246,7 +247,9 @@ fn chip_view<F: Fn(ChipEvent, &mut Window, &mut App) + 'static>(i: usize, chip: 
         .line_height(line)
         .font_family(face.family())
         .text_color(p.fg.hsla())
-        .child(chip.label)
+        // A filter's prefix (`gdt:`) in the accent, so the chip reads as a filter rather than typed text.
+        .children(prefix.map(|prefix| div().text_color(p.accent.hsla()).child(prefix)))
+        .child(value)
         .child(
             div()
                 .id(("chip-remove", i))
@@ -307,5 +310,29 @@ fn handle_key(
             emit(ChipEvent::FocusOut, window, cx);
         }
         _ => {}
+    }
+}
+
+/// `gdt: anov94` or `gdt:anov94` → (`gdt:`, `anov94`); a label without a word-then-colon prefix is all value.
+fn split_prefix(label: &SharedString) -> (Option<SharedString>, SharedString) {
+    match label.find(':') {
+        Some(at) if at > 0 && label[..at].chars().all(|c| c.is_ascii_alphanumeric() || c == '_') => {
+            (Some(SharedString::from(label[..=at].to_owned())), SharedString::from(label[at + 1..].trim_start().to_owned()))
+        }
+        _ => (None, label.clone()),
+    }
+}
+
+#[cfg(test)]
+mod prefix_tests {
+    use super::*;
+
+    #[test]
+    fn a_filter_label_splits_into_prefix_and_value() {
+        assert_eq!(split_prefix(&"gdt: anov94".into()), (Some("gdt:".into()), "anov94".into()));
+        assert_eq!(split_prefix(&"type:xanim".into()), (Some("type:".into()), "xanim".into()));
+        assert_eq!(split_prefix(&"plain".into()), (None, "plain".into()));
+        assert_eq!(split_prefix(&":odd".into()), (None, ":odd".into()));
+        assert_eq!(split_prefix(&"a b: c".into()), (None, "a b: c".into()));
     }
 }
