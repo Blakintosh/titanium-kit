@@ -4,6 +4,7 @@
 
 use std::rc::Rc;
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, UniformListScrollHandle, Window, div, px, uniform_list,
@@ -234,6 +235,7 @@ impl RenderOnce for DataGrid {
                         .overflow_hidden()
                         .border_r_1()
                         .border_color(hairline);
+                    let help = mark.problem.clone();
                     base = match mark.problem {
                         Some(problem) => base.child(div().flex_1().min_w_0().child(cell)).child(
                             div()
@@ -261,6 +263,8 @@ impl RenderOnce for DataGrid {
                             .id(SharedString::from(format!("cell-{r}-{c}")))
                             .role(Role::Cell)
                             .aria_label(f(r, c, cx))
+                            // The cell's problem is its help text (AP-TBL-34).
+                            .when_some(help, |cell, help| cell.aria_description(help))
                             .test_support()
                             .into_any_element(),
                         None => base.into_any_element(),

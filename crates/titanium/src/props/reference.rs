@@ -181,6 +181,13 @@ impl RefField {
             cx.subscribe_in(&input, window, |this: &mut Self, _, event: &TextInputEvent, window, cx| match event {
                 TextInputEvent::Change => {
                     let text = this.input.read(cx).value();
+                    // Text arriving while the box has no keyboard focus came from assistive technology (SetValue): it
+                    // is entered as typed (AP-PROP-10).
+                    if !this.input.read(cx).focus_handle(cx).is_focused(window) {
+                        this.close(cx);
+                        this.commit_typed(cx);
+                        return;
+                    }
                     if text.is_empty() {
                         this.close(cx);
                     } else {

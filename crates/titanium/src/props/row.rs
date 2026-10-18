@@ -115,6 +115,7 @@ pub struct PropertyRow {
     on_select: Option<Handler>,
     on_hint: Option<Handler>,
     wide: bool,
+    bare: bool,
 }
 
 impl PropertyRow {
@@ -141,6 +142,7 @@ impl PropertyRow {
             on_select: None,
             on_hint: None,
             wide: false,
+            bare: false,
         }
     }
 
@@ -266,6 +268,13 @@ impl PropertyRow {
         self
     }
 
+    /// No label column: the row is the editor and its marks alone, for an editor that a caption beside it already names
+    /// (a matrix's selected square, AP-MTX-05).
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
+        self
+    }
+
     /// A press anywhere on the row selects it.
     pub fn on_select(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_select = Some(Rc::new(handler));
@@ -374,7 +383,7 @@ impl RenderOnce for PropertyRow {
             .line_height(line)
             .font_family(face.family())
             .child(div().absolute().left_0().top(px(4.)).bottom(px(4.)).w(px(3.)).rounded_r(px(2.)).when_some_bg(bar))
-            .child(label)
+            .children((!self.bare).then_some(label))
             .child(value)
             .child(mark_slot)
             .child(slot(undo))

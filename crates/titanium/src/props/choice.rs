@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::base::ElementExt as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Bounds, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyDownEvent,
     MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, Role, SharedString, StatefulInteractiveElement as _,
@@ -370,6 +371,22 @@ impl Render for ChoiceField {
             .aria_label(self.label.clone())
             .aria_value(text.clone())
             .aria_expanded(self.open)
+            .when(enabled, |d| {
+                // UI Automation's Value.SetValue (AP-PROP-10): the option whose value or label is the text is picked.
+                let entity = entity.clone();
+                d.on_a11y_action(gpui_kit::AccessibleAction::SetValue, move |data, _, cx| {
+                    let Some(gpui_kit::accesskit::ActionData::Value(text)) = data else { return };
+                    let text = text.trim().to_owned();
+                    entity.update(cx, |this, cx| {
+                        let at = this.options.iter().position(|o| o.value.as_ref() == text).or_else(|| {
+                            this.options.iter().position(|o| o.label.as_ref().eq_ignore_ascii_case(&text))
+                        });
+                        if let Some(i) = at.filter(|&i| this.selected != Some(i)) {
+                            this.pick(i, cx);
+                        }
+                    });
+                })
+            })
             .test_support()
             .track_focus(&focus)
             .relative()

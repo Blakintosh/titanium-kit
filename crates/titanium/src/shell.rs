@@ -683,6 +683,73 @@ impl RenderOnce for StatusBar {
     }
 }
 
+/// The sidebar's foot (Apex 0.4.4): a problems link, a note ("Mock data"), and the status line: 12 px, faint, two
+/// lines then an ellipsis. The status line is the foot's accessible value (role status), so screen readers and Chase
+/// read it.
+///
+/// # Use when
+/// A side pane has a line of news and a count or two to keep in view.
+/// # Don't use when
+/// The whole window needs a bar: use `StatusBar`.
+#[derive(IntoElement)]
+pub struct SidebarFoot {
+    left: Vec<AnyElement>,
+    note: Option<(SharedString, Option<SharedString>)>,
+    message: SharedString,
+}
+
+impl SidebarFoot {
+    pub fn new(message: impl Into<SharedString>) -> Self {
+        SidebarFoot { left: Vec::new(), note: None, message: message.into() }
+    }
+    /// An item above the note and the line (a link).
+    pub fn item(mut self, child: impl IntoElement) -> Self {
+        self.left.push(child.into_any_element());
+        self
+    }
+    /// A faint line of its own, with what it means on hover ("Mock data").
+    pub fn note(mut self, text: impl Into<SharedString>, tip: impl Into<SharedString>) -> Self {
+        self.note = Some((text.into(), Some(tip.into())));
+        self
+    }
+}
+
+impl RenderOnce for SidebarFoot {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let note = self.note.map(|(text, tip)| {
+            let el = div().id("foot-note").child(crate::primitives::text(crate::tokens::Text::Caption, text).fg(crate::theme::Fg::Subtle));
+            match tip {
+                Some(tip) => el.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)).into_any_element(),
+                None => el.into_any_element(),
+            }
+        });
+        div()
+            .id("sidebar-foot")
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(px(2.))
+            .pl(px(14.))
+            .pr(px(10.))
+            .pt(px(6.))
+            .pb(px(10.))
+            .children(self.left)
+            .children(note)
+            .child(
+                div()
+                    .id("status-bar")
+                    .role(Role::Status)
+                    .aria_label("Status")
+                    .aria_value(self.message.clone())
+                    .test_support()
+                    .min_w_0()
+                    .line_clamp(2)
+                    .text_ellipsis()
+                    .child(crate::primitives::text(crate::tokens::Text::Caption, self.message).fg(crate::theme::Fg::Subtle)),
+            )
+    }
+}
+
 // ── Floating pieces: banners that wait while read, and a light-dismiss popup ────────────────────────────────────
 
 use std::cell::Cell;

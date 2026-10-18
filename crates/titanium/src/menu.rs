@@ -10,7 +10,7 @@ use gpui_kit::component::{Selectable as _, Sizable as _, Size};
 use gpui_kit::{
     Action, AnyElement, Anchor, App, AppContext as _, ClickEvent, Context, DismissEvent, ElementId, Entity, FocusHandle, Focusable as _,
     InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled,
-    Subscription, Window, anchored, deferred, div,
+    Subscription, Window, anchored, deferred, div, px,
 };
 
 use crate::button::{Button, ButtonKind};
@@ -38,6 +38,8 @@ pub enum MenuEntry {
         keys: Option<Rc<dyn Action>>,
         /// A key the item answers to that isn't an action's binding ("Delete"): shown after the label in brackets.
         hint: Option<SharedString>,
+        /// A second piece of text after the label, mono and faint (a subject's name beside its kind).
+        detail: Option<SharedString>,
         handler: MenuHandler,
     },
     Separator,
@@ -53,17 +55,28 @@ pub enum MenuEntry {
     Element {
         render: ElementRender,
         keep_open: bool,
+        /// What Enter does on the line when the keyboard has it selected; with it the menu stays open (the menu's own
+        /// Enter would close it). Needs the patched gpui-component (Apex's vendor copy); without it Enter closes.
+        confirm: Option<MenuHandler>,
     },
 }
 
 impl MenuEntry {
     /// An app-drawn line (see [`MenuEntry::Element`]).
     pub fn element(keep_open: bool, render: impl Fn(&mut Window, &mut App) -> AnyElement + 'static) -> Self {
-        MenuEntry::Element { render: Rc::new(render), keep_open }
+        MenuEntry::Element { render: Rc::new(render), keep_open, confirm: None }
+    }
+
+    /// What Enter does on an app-drawn line, leaving the menu open (a line that updates in place).
+    pub fn on_confirm(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        if let MenuEntry::Element { confirm, .. } = &mut self {
+            *confirm = Some(Rc::new(handler));
+        }
+        self
     }
 
     pub fn item(label: impl Into<SharedString>, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        MenuEntry::Item { label: label.into(), checked: false, radio: false, disabled: None, keys: None, hint: None, handler: Rc::new(handler) }
+        MenuEntry::Item { label: label.into(), checked: false, radio: false, disabled: None, keys: None, hint: None, detail: None, handler: Rc::new(handler) }
     }
 
     /// Makes this item one of a radio group: when `chosen` it shows a dot, as Windows marks the current choice of a
@@ -108,6 +121,14 @@ impl MenuEntry {
         self
     }
 
+    /// Text after the label in the mono face, faint: `Model  ·  name` drawn as a label and a detail.
+    pub fn detail(mut self, text: impl Into<SharedString>) -> Self {
+        if let MenuEntry::Item { detail, .. } = &mut self {
+            *detail = Some(text.into());
+        }
+        self
+    }
+
     pub fn submenu(label: impl Into<SharedString>, entries: Vec<MenuEntry>) -> Self {
         MenuEntry::Submenu { label: label.into(), entries }
     }
@@ -122,7 +143,7 @@ pub(crate) fn fill_menu(
 ) -> PopupMenu {
     for entry in entries {
         menu = match entry {
-            MenuEntry::Item { label, checked, radio, disabled, keys, hint, handler } => {
+            MenuEntry::Item { label, checked, radio, disabled, keys, hint, detail, handler } => {
                 let handler = handler.clone();
                 let label = match hint {
                     Some(hint) => SharedString::from(format!("{label} ({hint})")),
@@ -133,7 +154,22 @@ pub(crate) fn fill_menu(
                     None => label.clone(),
                 };
                 crate::chase_hints::menu_item(&label, *checked, disabled.is_some());
-                let mut item = PopupMenuItem::new(label);
+                let mut item = match detail {
+                    Some(detail) => {
+                        let (label, detail) = (label.clone(), detail.clone());
+                        PopupMenuItem::element(move |_, cx| {
+                            let p = crate::theme::Theme::get(cx).palette;
+                            let mono = crate::tokens::Text::MonoSmall.metrics().3;
+                            div()
+                                .flex()
+                                .items_baseline()
+                                .gap(px(8.))
+                                .child(label.clone())
+                                .child(div().font_family(mono.family()).text_color(p.muted.hsla()).child(detail.clone()))
+                        })
+                    }
+                    None => PopupMenuItem::new(label),
+                };
                 if let Some(action) = keys {
                     // Kit draws the action's binding; the handler below still runs on click instead of the action.
                     item = item.action(action.boxed_clone());
@@ -154,9 +190,10 @@ pub(crate) fn fill_menu(
                 let entries = entries.clone();
                 menu.submenu(label.clone(), window, cx, move |m, window, cx| fill_menu(m, &entries, window, cx))
             }
-            MenuEntry::Element { render, keep_open } => {
+            MenuEntry::Element { render, keep_open, confirm } => {
                 let (render, keep_open) = (render.clone(), *keep_open);
-                menu.item(PopupMenuItem::element(move |window, cx| {
+                let confirm = confirm.clone();
+                let item = PopupMenuItem::element(move |window, cx| {
                     let line = render(window, cx);
                     if keep_open {
                         // The row's own click would close the menu after the line's handler ran: stop it here.
@@ -164,7 +201,11 @@ pub(crate) fn fill_menu(
                     } else {
                         line
                     }
-                }))
+                });
+                menu.item(match confirm {
+                    Some(confirm) => item.on_click(move |_: &ClickEvent, window, cx| confirm(window, cx)),
+                    None => item,
+                })
             }
         };
     }

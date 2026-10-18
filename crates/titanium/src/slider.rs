@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::focus::FocusRing as _;
 use gpui_kit::component::slider::{Slider as KitSlider, SliderEvent, SliderState};
 use gpui_kit::{
     App, AppContext as _, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role, SharedString,
@@ -45,16 +46,23 @@ pub struct Slider {
     range: (f32, f32, f32),
     value: f32,
     disabled: bool,
+    large: Option<f32>,
     on_change: Option<Handler>,
 }
 
 impl Slider {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, min: f32, max: f32, step: f32, value: f32) -> Self {
-        Slider { id: id.into(), label: label.into(), range: (min, max.max(min), step), value, disabled: false, on_change: None }
+        Slider { id: id.into(), label: label.into(), range: (min, max.max(min), step), value, disabled: false, large: None, on_change: None }
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// What PageUp and PageDown move it by (the arrows move it by one step); without it they are not used.
+    pub fn large_step(mut self, large: f32) -> Self {
+        self.large = Some(large);
         self
     }
 
@@ -105,8 +113,39 @@ impl RenderOnce for Slider {
             state.update(cx, |s, cx| s.set_value(value, window, cx));
         }
         crate::chase_hints::element(&self.id, None, Some(self.disabled));
+        // The keyboard: the arrows move it a step, PageUp and PageDown a large step, Home and End to the ends.
+        let focus = crate::focus::handle(&self.id, self.large.is_some() && !self.disabled, window, cx);
+        let (keys_state, keys_handler, large, disabled) = (state.clone(), self.on_change.clone(), self.large, self.disabled);
         div()
             .id(self.id)
+            .track_focus(&focus)
+            .focus_ring(cx)
+            .on_key_down(move |event, window, cx| {
+                if disabled || large.is_none() || event.keystroke.modifiers.modified() {
+                    return;
+                }
+                let (min, max, step) = range;
+                let now = keys_state.read(cx).value().start();
+                let to = match event.keystroke.key.as_str() {
+                    "left" | "down" => now - step,
+                    "right" | "up" => now + step,
+                    "pagedown" => now - large.unwrap_or(step),
+                    "pageup" => now + large.unwrap_or(step),
+                    "home" => min,
+                    "end" => max,
+                    _ => return,
+                }
+                .clamp(min, max);
+                cx.stop_propagation();
+                if (to - now).abs() <= f32::EPSILON {
+                    return;
+                }
+                keys_state.update(cx, |s, cx| s.set_value(to, window, cx));
+                if let Some(h) = keys_handler.clone() {
+                    h(SliderChange::Moved(to), window, cx);
+                    h(SliderChange::Released(to), window, cx);
+                }
+            })
             .role(Role::Slider)
             .aria_label(self.label)
             .aria_value(format!("{}", state.read(cx).value().start()))

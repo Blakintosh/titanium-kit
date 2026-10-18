@@ -295,6 +295,8 @@ impl RenderOnce for TabStrip {
             state.update(cx, |s, _| s.start = run.start);
         }
 
+        // The keyboard is on the strip: the selected tab shows its close mark, as a hovered one does (AP-SHELL-14).
+        let strip_focused = focus.is_focused(window);
         let tabs: Vec<AnyElement> = self
             .tabs
             .iter()
@@ -303,7 +305,7 @@ impl RenderOnce for TabStrip {
             .take(run.end - run.start)
             .map(|(i, tab)| {
                 draw_tab(
-                    DrawTab { index: i, tab, shown: &shown[i], selected: i == selected, width: widths[i], strip: &self.id, anchor: &anchor },
+                    DrawTab { index: i, tab, shown: &shown[i], selected: i == selected, focused: i == selected && strip_focused, width: widths[i], strip: &self.id, anchor: &anchor },
                     &p,
                     emit.clone(),
                 )
@@ -458,6 +460,7 @@ struct DrawTab<'a> {
     tab: &'a Tab,
     shown: &'a str,
     selected: bool,
+    focused: bool,
     width: f32,
     strip: &'a SharedString,
     anchor: &'a Entity<Option<Bounds<Pixels>>>,
@@ -495,7 +498,7 @@ fn problems_glyph(i: usize, problems: usize, p: &Palette) -> impl IntoElement + 
 }
 
 fn draw_tab(d: DrawTab<'_>, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &mut App) + Clone + 'static) -> AnyElement {
-    let DrawTab { index: i, tab, shown, selected, width, strip, anchor } = d;
+    let DrawTab { index: i, tab, shown, selected, focused, width, strip, anchor } = d;
     let group = SharedString::from(format!("{strip}-tab-{i}"));
     let hover = p.hover;
     let (fg, muted) = (p.fg.hsla(), p.muted.hsla());
@@ -515,7 +518,7 @@ fn draw_tab(d: DrawTab<'_>, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &m
             .justify_center()
             .cursor_pointer()
             .text_color(muted)
-            .opacity(0.0)
+            .opacity(if focused { 1.0 } else { 0.0 })
             .group_hover(group.clone(), |s| s.opacity(1.0))
             .hover(move |s| s.bg(hover.hsla()).text_color(fg))
             .tooltip(tooltip("Close".into()))
