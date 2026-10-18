@@ -123,7 +123,7 @@ pub mod prelude {
     pub use crate::viewport_ui::{OverlayChip, OverlayGroup, OverlayText, ViewportFrame};
     pub use crate::props::{
         Browse, ChoiceEvent, ChoiceField, ChoiceOption, ColorEvent, ColorSwatch, Hsv, PathEvent, PathField, Slot, SlotEvent, SlotList, SuggestEvent, SuggestField, SuggestSource, Suggested, KeyMatrix, LabelColumn, LineItem, LineListEditor,
-        ItemCheck, ItemChecker, ItemEditor, LineListEvent, LineListOpen, LineSummary, LineSummaryEvent, MatrixCell, MatrixCellState, PropertyRow, RecordAction, RecordColumn, RecordKey, RecordRow, RecordTable, RefEvent, RefField, RefQuery, RefSource, RefSuggestion, Scrub, ScrubEvent, ScrubNumber, ScrubSpeed,
+        ItemCheck, ItemChecker, ItemEditor, LineListEvent, LineListOpen, LineSummary, LineSummaryEvent, MatrixCell, MatrixCellState, PropertyRow, SectionHeading, FormSubheading, RailItem, CollapsibleHeader, RecordAction, RecordColumn, RecordKey, RecordRow, RecordTable, RefEvent, RefField, RefQuery, RefSource, RefSuggestion, Scrub, ScrubEvent, ScrubNumber, ScrubSpeed,
     };
     pub use gpui_kit::{
         AnyElement, App, AppContext, ClipboardItem, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render, SharedString,

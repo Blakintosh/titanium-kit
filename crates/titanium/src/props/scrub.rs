@@ -155,6 +155,9 @@ pub struct ScrubNumber {
     inherited: bool,
     /// A comma list typed in is committed as typed rather than refused (a part of a value in parts fills its siblings).
     list_paste: bool,
+    /// The field's limits: the − or + that would pass one is dimmed and inert.
+    min: Option<f64>,
+    max: Option<f64>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -167,6 +170,16 @@ impl Focusable for ScrubNumber {
 }
 
 const NOT_A_NUMBER: &str = "Not a number. Enter a number, or press Esc to keep the old value.";
+/// A − or + cell's width.
+const STEP_CELL: f32 = 24.;
+
+/// Whether `value` (as the record spells it) is at or past `limit` going `down` or up. No limit, or a value that
+/// isn't a number, is never at a limit.
+fn at_limit(value: &str, limit: Option<f64>, down: bool) -> bool {
+    let (Some(limit), Ok(v)) = (limit, value.replace(',', "").trim().parse::<f64>()) else { return false };
+    if down { v <= limit } else { v >= limit }
+}
+
 const HINT: &str = "Drag to scrub (Shift ×10, Alt ×0.1) · click to type · Ctrl+↑↓ step";
 
 impl ScrubNumber {
@@ -203,6 +216,8 @@ impl ScrubNumber {
             width: px(0.),
             inherited: false,
             list_paste: false,
+            min: None,
+            max: None,
             _subscriptions: vec![subscription],
         }
     }
@@ -261,6 +276,15 @@ impl ScrubNumber {
     /// instead of keeping the editor open.
     pub fn set_list_paste(&mut self, on: bool) {
         self.list_paste = on;
+    }
+
+    /// The field's limits. At the minimum the − button dims and stops responding, at the maximum the +. The app still
+    /// clamps what it applies; this only tells the buttons.
+    pub fn set_bounds(&mut self, min: Option<f64>, max: Option<f64>, cx: &mut Context<Self>) {
+        if (self.min, self.max) != (min, max) {
+            (self.min, self.max) = (min, max);
+            cx.notify();
+        }
     }
 
     /// Integers scrub in whole steps even with Alt.
@@ -405,23 +429,33 @@ impl ScrubNumber {
     }
 
     /// − or +: one step (Shift ×10, Alt ×0.1). Not a tab stop, and it acts on press: the keyboard stays on the field.
-    fn step_button(id: &'static str, icon: Icon, label: &'static str, direction: f64, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    ///
+    /// Each button is a cell of its own, 24 px wide with a divider on the side facing the value, a hover fill and a
+    /// darker fill while pressed. `enabled` is false at the field's limit: the button dims, shows the plain cursor and
+    /// ignores the press.
+    fn step_button(id: &'static str, icon: Icon, label: &'static str, direction: f64, enabled: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = Theme::get(cx).palette;
-        div()
+        let cell = div()
             .id(id)
             .role(Role::Button)
             .aria_label(label)
             .test_support()
             .flex_none()
-            .w(px(20.))
+            .w(px(STEP_CELL))
             .h_full()
             .flex()
             .items_center()
             .justify_center()
-            .cursor_pointer()
+            .border_color(p.border.hsla())
+            .child(icon.xsmall());
+        let cell = if direction < 0. { cell.border_r_1() } else { cell.border_l_1() };
+        if !enabled {
+            return cell.text_color(p.border_strong.hsla()).cursor_default().into_any_element();
+        }
+        cell.cursor_pointer()
             .text_color(p.muted.hsla())
             .hover(move |s| s.bg(p.hover.hsla()).text_color(p.fg.hsla()))
-            .child(icon.xsmall())
+            .active(move |s| s.bg(p.border_strong.hsla()).text_color(p.fg.hsla()))
             // It answers a mouse press; the empty click handler lets UI Automation Invoke it.
             .on_click(|_, _, _| {})
             .on_mouse_down(
@@ -433,6 +467,12 @@ impl ScrubNumber {
                     this.step(direction * speed, false, cx);
                 }),
             )
+            .into_any_element()
+    }
+
+    /// Whether the value is at the minimum (`down`) or maximum (`!down`), so that button has nowhere to go.
+    fn at_limit(&self, down: bool) -> bool {
+        at_limit(self.value.as_ref(), if down { self.min } else { self.max }, down)
     }
 
     fn render_typing(&mut self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -575,9 +615,9 @@ impl Render for ScrubNumber {
                     })
                 }
             })
-            .children(show_steps.then(|| Self::step_button("step-down", Icon::Minus, "Step down", -1., cx)))
+            .children(show_steps.then(|| Self::step_button("step-down", Icon::Minus, "Step down", -1., !self.at_limit(true), cx)))
             .child(div().flex_1().min_w_0().px(px(8.)).truncate().child(self.value.clone()))
-            .children(show_steps.then(|| Self::step_button("step-up", Icon::Plus, "Step up", 1., cx)));
+            .children(show_steps.then(|| Self::step_button("step-up", Icon::Plus, "Step up", 1., !self.at_limit(false), cx)));
         if enabled {
             field = field
                 .cursor(CursorStyle::ResizeLeftRight)
@@ -630,6 +670,16 @@ mod tests {
         assert_eq!(s.move_to(102., ScrubSpeed::Normal), None);
         assert_eq!(s.move_to(98., ScrubSpeed::Normal), None);
         assert!(s.release());
+    }
+
+    #[test]
+    fn a_step_button_is_inert_at_the_limit_it_would_pass() {
+        assert!(super::at_limit("0", Some(0.), true));
+        assert!(!super::at_limit("0", Some(1.), false));
+        assert!(super::at_limit("1,000", Some(1000.), false));
+        assert!(!super::at_limit("0.3", Some(1.), false));
+        assert!(!super::at_limit("abc", Some(0.), true));
+        assert!(!super::at_limit("5", None, true));
     }
 
     #[test]

@@ -563,9 +563,11 @@ impl LineListEditor {
         true
     }
 
-    fn render_field(&self, field: &Field, name: SharedString, cx: &mut Context<Self>) -> AnyElement {
+    /// `bare`: a text field drawn without its own box, for the empty list's dashed placeholder to frame.
+    fn render_field(&self, field: &Field, name: SharedString, bare: bool, cx: &mut Context<Self>) -> AnyElement {
         let id = field.id();
         let inner = match field {
+            Field::Text(f) if bare => super::mono_input(Input::new(f).aria_label(name).appearance(false), px(ROW - 2.)).into_any_element(),
             Field::Text(f) => super::mono_input(Input::new(f).aria_label(name), px(ROW - 2.)).into_any_element(),
             Field::Ref(f) => {
                 f.update(cx, |f, cx| f.set_label(name, cx));
@@ -629,7 +631,7 @@ impl LineListEditor {
                     Some(titles) => format!("{} {}: {}", self.label, i + 1, titles[c]),
                     None => format!("{} {}", self.label, i + 1),
                 };
-                self.render_field(f, name.into(), cx)
+                self.render_field(f, name.into(), false, cx)
             })
             .collect();
         let group = SharedString::from(format!("line-{i}"));
@@ -691,27 +693,34 @@ impl Render for LineListEditor {
         for i in 0..self.rows.len() {
             lines.push(self.render_line(i, room, window, cx));
         }
+        // An empty single-line list is one dashed placeholder row at field height that reads as an action.
+        let placeholder = self.rows.is_empty() && self.add.len() == 1 && matches!(self.add[0], Field::Text(_));
         let add_fields: Vec<AnyElement> = self
             .add
             .clone()
             .iter()
             .enumerate()
-            .map(|(c, f)| self.render_field(f, self.placeholders[c].clone(), cx))
+            .map(|(c, f)| self.render_field(f, self.placeholders[c].clone(), placeholder, cx))
             .collect();
-        lines.push(
-            div()
-                .id("add")
-                .h(px(ROW))
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .pr(room)
+        let add = div().id("add").flex_none().flex().items_center().gap(px(4.)).pr(room);
+        lines.push(if placeholder {
+            add.h(super::field_height())
+                .px(px(8.))
+                .rounded(Radius::Sm.px())
+                .border_1()
+                .border_dashed()
+                .border_color(p.border_strong.hsla())
+                .text_color(p.subtle.hsla())
+                .child(Icon::Plus.xsmall())
+                .children(add_fields)
+                .into_any_element()
+        } else {
+            add.h(px(ROW))
                 .children(add_fields)
                 // The Add row keeps ✕'s column so the fields line up.
                 .child(div().flex_none().w(px(20.)))
-                .into_any_element(),
-        );
+                .into_any_element()
+        });
 
         let header = self.titles.clone().map(|[a, b]| {
             div()

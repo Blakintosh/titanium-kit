@@ -7,8 +7,9 @@ use std::time::Duration;
 use gpui_kit::{AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Role, SharedString, Styled as _, Task, Window};
 use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _, TestSupportExt as _};
 
-use crate::primitives::{text, vstack};
+use crate::primitives::{hstack, text, vstack};
 use crate::props::{
+    CollapsibleHeader, FormSubheading, RailItem, SectionHeading,
     ChoiceEvent, ChoiceField, ChoiceOption, ColorEvent, ColorSwatch, LineItem, LineListEditor, LineListEvent, PropertyRow,
     RefEvent, RefField, RefQuery, RefSource, RefSuggestion, ScrubEvent, ScrubNumber,
 };
@@ -24,6 +25,7 @@ enum Show {
     Reference,
     Colour,
     Lines,
+    Sections,
 }
 
 const MODELS: [(&str, &str); 14] = [
@@ -86,6 +88,7 @@ struct PropsDemo {
     glow: Entity<ColorSwatch>,
     tags: Entity<LineListEditor>,
     overrides: Entity<LineListEditor>,
+    bones: Entity<LineListEditor>,
     selected: usize,
     _subscriptions: Vec<gpui_kit::Subscription>,
 }
@@ -130,7 +133,11 @@ impl PropsDemo {
         let narrow = field("Count", "3", 1., window, cx);
         let locked = field("Fire time", "0.1", 0.01, window, cx);
         locked.update(cx, |f, cx| f.set_disabled(Some("Disabled by this type's deffile: only for burst weapons".into()), window, cx));
-        narrow.update(cx, |f, _| f.set_integer(true));
+        narrow.update(cx, |f, cx| {
+            f.set_integer(true);
+            f.set_bounds(Some(0.), Some(10.), cx);
+        });
+        spread.update(cx, |f, cx| f.set_bounds(Some(0.), Some(1.), cx));
         spread.update(cx, |f, cx| f.set_range(Some("Range 0 – 1".into()), cx));
 
         let options = vec![
@@ -156,8 +163,10 @@ impl PropsDemo {
         let (model, slow_model) = Self::references(&mut subscriptions, window, cx);
         let (tint, glow) = Self::colours(&mut subscriptions, window, cx);
         let (tags, overrides) = Self::lists(&mut subscriptions, window, cx);
+        let bones = cx.new(|cx| LineListEditor::lines("Bone Stabilizers", "Add a bone", Vec::new(), window, cx));
         PropsDemo {
             show,
+            bones,
             last: "No edits yet".into(),
             damage,
             damage_was: None,
@@ -359,6 +368,33 @@ impl Render for PropsDemo {
                 .child(vstack().width(Width::FieldMedium).child(self.model.clone()))
                 .child(vstack().width(Width::FieldMedium).child(self.slow_model.clone())),
             Show::Colour => vstack().gap(Space::S3).child(self.tint.clone()).child(self.glow.clone()),
+            Show::Sections => {
+                let names = ["Crosshair Options", "Lock On Options", "Movement, Sprint and Lean", "Aim Assist ( Console )", "Strafe Movement Settings", "WallRun Movement Settings"];
+                let mut rail = vstack().gap(Space::S0_5).pad(Space::S2).width(Width::SectionRail);
+                for (i, name) in names.iter().enumerate() {
+                    rail = rail.child(
+                        RailItem::new(("rail", i), *name)
+                            .selected(i == 1)
+                            .changes((i == 1).then(|| SharedString::from("1 change"))),
+                    );
+                }
+                let narrow = gpui_kit::div().w(gpui_kit::px(160.)).child(self.narrow.clone());
+                let form = vstack()
+                    .width(Width::Picker430)
+                    .child(SectionHeading::new("Damage").first(true).detail("0 changed"))
+                    .child(PropertyRow::new("s-spread", "Spread", Width::FieldShort).editor(&self.spread))
+                    .child(PropertyRow::new("s-count", "Count", Width::FieldShort).editor_element(narrow))
+                    .child(SectionHeading::new("Ammo Options").detail("1 changed"))
+                    .child(FormSubheading::new("Optic 1"))
+                    .child(PropertyRow::new("s-class", "Weapon class", Width::FieldShort).editor(&self.class))
+                    .child(gpui_kit::div().h(gpui_kit::px(12.)))
+                    .child(CollapsibleHeader::new("coll", "AssetViewer Preview Options").count("4 fields").status("all default").open(true))
+                    .child(PropertyRow::new("s-tags", "Hide tags", Width::FieldShort).tall().no_strike().editor(&self.tags))
+                    .child(PropertyRow::new("s-bones", "Bone Stabilizers", Width::FieldShort).tall().no_strike().editor(&self.bones))
+                    .child(gpui_kit::div().h(gpui_kit::px(12.)))
+                    .child(CollapsibleHeader::new("coll2", "MP Specific").count("1 field").status("all default"));
+                hstack().gap(Space::S4).align(crate::primitives::Align::Start).child(rail).child(form)
+            }
             Show::Lines => vstack()
                 .gap(Space::S4)
                 .child(vstack().width(Width::FieldMedium).child(self.tags.clone()))
@@ -391,6 +427,7 @@ pub fn stories() -> Stories {
         Story { name: "props/ref-field", render: |window, cx| demo(Show::Reference, "props-ref", window, cx) },
         Story { name: "props/color", render: |window, cx| demo(Show::Colour, "props-color", window, cx) },
         Story { name: "props/line-list", render: |window, cx| demo(Show::Lines, "props-lines", window, cx) },
+        Story { name: "props/sections", render: |window, cx| demo(Show::Sections, "props-sections", window, cx) },
         Story { name: "props/key-matrix", render: |window, cx| window.use_keyed_state("props-matrix", cx, |_, _| MatrixDemo { at: (0, 1), cleared: Vec::new() }).into_any_element() },
     ]
 }
