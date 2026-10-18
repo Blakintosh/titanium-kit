@@ -151,7 +151,7 @@ fn default_shot_path(selector: Option<&str>) -> String {
         .map(|s| s.trim_matches('-').to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "window".into());
-    format!("target/chase/shots/{name}.png")
+    chase::shots_dir().join(format!("{name}.png")).to_string_lossy().into_owned()
 }
 
 /// Starts a target with the probe attached and waits for its first frame. `app` is the one `chase.toml` names.

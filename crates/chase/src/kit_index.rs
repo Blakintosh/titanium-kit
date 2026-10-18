@@ -20,7 +20,7 @@ use anyhow::{Context, bail};
 const CRATES: &[&str] = &["gpui-component", "gpui-base", "gpui-pre"];
 
 pub fn run(root: &Path) -> anyhow::Result<String> {
-    let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from);
+    let target = chase::target_dir(root);
     let out_dir = target.join("kit-index");
     std::fs::create_dir_all(&out_dir).context("creating target/kit-index")?;
     let mut report = Vec::new();

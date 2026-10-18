@@ -137,15 +137,16 @@ impl Project {
     }
 
     fn target(&self) -> PathBuf {
-        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| self.root.join("target"), PathBuf::from)
+        chase::target_dir(&self.root)
     }
 
     fn data_dir(&self) -> PathBuf {
-        self.target().join("chase-data")
+        // Per app: Apex and Blackbird can share one target folder.
+        self.target().join("chase-data").join(&self.config.app.exe)
     }
 
     fn template_dir(&self) -> PathBuf {
-        self.target().join("chase-fixture")
+        self.target().join("chase-fixture").join(&self.config.app.exe)
     }
 
     /// What the app gets: the config's `[env]` (`{data}` in a value is the data folder), the fresh data folder, and
@@ -472,7 +473,7 @@ pub fn window(move_to: Option<&str>) -> anyhow::Result<String> {
 /// `chase capture [--out file]`: the app's window as the screen shows it, 3D viewports included (`chase shot` renders
 /// GPUI's scene alone, so a viewport is a hole there). Works while the window is covered.
 pub fn capture(out: Option<&str>) -> anyhow::Result<String> {
-    let out = out.map_or_else(|| PathBuf::from("target/chase/shots/capture.png"), PathBuf::from);
+    let out = out.map_or_else(|| chase::shots_dir().join("capture.png"), PathBuf::from);
     capture_to(&out)
 }
 
