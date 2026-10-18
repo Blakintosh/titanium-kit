@@ -361,6 +361,14 @@ fn clause_holds(node: &Node, clause: &str, mark: Option<&[f32; 4]>, selector: &s
     if let Some(text) = clause.strip_prefix("value = ") {
         return Ok((value == text, seen_value));
     }
+    let label = node.label.clone().unwrap_or_default();
+    let seen_label = format!("the label is {:?}", node.label);
+    if let Some(text) = clause.strip_prefix("label ~ ") {
+        return Ok((label.contains(text), seen_label));
+    }
+    if let Some(text) = clause.strip_prefix("label ^= ") {
+        return Ok((label.starts_with(text), seen_label));
+    }
     if clause == "value =" {
         return Ok((value.is_empty(), seen_value));
     }
@@ -517,6 +525,10 @@ mod tests {
         assert!(clause_holds(&n, "tooltip ~ Resize", None, "#s").unwrap().0);
         assert!(clause_holds(&n, "tooltip = Resize the preview", None, "#s").unwrap().0);
         assert!(!clause_holds(&n, "tooltip = Resize", None, "#s").unwrap().0);
+        n.label = Some("35 tris  ·  1 LOD  ·  converted by Apex".into());
+        assert!(clause_holds(&n, "label ^= 35 tris  ·  1 LOD", None, "#s").unwrap().0);
+        assert!(clause_holds(&n, "label ~ converted", None, "#s").unwrap().0);
+        assert!(!clause_holds(&n, "label ^= 1 LOD", None, "#s").unwrap().0);
     }
 
 

@@ -106,7 +106,7 @@ expect #log/scrollbar | not value = fits
   - The same verbs work from the CLI: `chase double-click '#grip'`, `chase hold space 500ms`, `chase ctrl+click '#row'`.
     `x,y` targets need no `inspect`; selectors do.
 - **Checks:** `expect <sel>`, `expect no <sel>`, and `expect <sel> | <clause>`. A clause is a state (`focused`,
-  `selected`, `checked`, `expanded`, `disabled`), `value ~ text` (contains), `value ^= text` (starts with),
+  `selected`, `checked`, `expanded`, `disabled`), `value ~ text` (contains), `value ^= text` (starts with), `label ~ text` / `label ^= text` (the same on the accessible name),
   `value = text`, or `moved <dx> <dy>` since its `mark`. `not` before a clause inverts it.
 - **Tooltips and widget state:**
   - `expect tooltip "text"` (exactly), `expect tooltip ~ text` (contains), `expect tooltip` (any) and `expect no tooltip` after a
