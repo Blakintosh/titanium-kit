@@ -17,6 +17,7 @@ mod record_table;
 mod reference;
 mod row;
 mod scrub;
+mod section;
 mod slots;
 mod suggest;
 
@@ -29,6 +30,7 @@ pub use path::{Browse, PathEvent, PathField, collapse_separators, trim_front};
 pub use record_table::{RecordAction, RecordColumn, RecordKey, RecordRow, RecordTable};
 pub use reference::{RefEvent, RefField, RefQuery, RefSource, RefSuggestion};
 pub use row::{LabelColumn, PropertyRow};
+pub use section::{CollapsibleHeader, FormSubheading, RAIL_ITEM_WIDTH, RailItem, SectionHeading};
 pub use scrub::{Scrub, ScrubEvent, ScrubNumber, ScrubSpeed};
 pub use slots::{Slot, SlotEvent, SlotList};
 pub use suggest::{SuggestEvent, SuggestField, SuggestSource, Suggested};

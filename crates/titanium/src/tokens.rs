@@ -119,6 +119,10 @@ pub enum Text {
     Body,
     BodyStrong,
     Subhead,
+    /// 14.5 semibold: a form's category heading.
+    SectionHeading,
+    /// 10.5 medium mono: a small group label inside a category (FormSubheading shows it uppercase).
+    Overline,
     /// Dialog titles. Sora.
     Title,
     /// Empty states. Sora.
@@ -142,6 +146,8 @@ impl Text {
             Text::Body => (13., 18., FontWeight::NORMAL, Face::Ui),
             Text::BodyStrong => (13., 18., FontWeight::SEMIBOLD, Face::Ui),
             Text::Subhead => (15., 20., FontWeight::MEDIUM, Face::Ui),
+            Text::SectionHeading => (14.5, 20., FontWeight::SEMIBOLD, Face::Ui),
+            Text::Overline => (10.5, 14., FontWeight::MEDIUM, Face::Mono),
             Text::Title => (19., 26., FontWeight::SEMIBOLD, Face::Display),
             Text::Display => (22., 30., FontWeight::SEMIBOLD, Face::Display),
             Text::Mono => (12.5, 20., FontWeight::NORMAL, Face::Mono),
@@ -211,6 +217,8 @@ pub enum Width {
     Column180,
     /// 24: the notetracks table's trailing warning column.
     Column24,
+    /// 212: the form's section rail (the list of categories beside the form).
+    SectionRail,
 }
 
 impl Width {
@@ -233,6 +241,7 @@ impl Width {
             Width::Column64 => 64.,
             Width::Column180 => 180.,
             Width::Column24 => 24.,
+            Width::SectionRail => 212.,
         }
     }
 }
