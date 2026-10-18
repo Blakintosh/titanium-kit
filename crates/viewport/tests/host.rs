@@ -179,3 +179,44 @@ fn ap_rnd_03_a_lost_device_is_recovered_with_a_reason_and_counted_once() {
     assert_eq!(status.recovering, None, "recovery done: {status:?}");
     host.shutdown();
 }
+
+#[test]
+fn ap_rnd_02_an_idle_host_drops_its_device_and_the_next_viewport_remakes_it() {
+    let host = ViewportHost::start(HostOptions {
+        force_warp: true,
+        device_idle: Some(Duration::from_millis(300)),
+        ..HostOptions::default()
+    });
+    wait_for("the device", || host.status().device_generation == 1);
+    // A viewport alive keeps the device, however long.
+    let r = clear([0.0; 4]);
+    let (created, destroyed) = (r.created.clone(), r.destroyed.clone());
+    let view = host.add(move || r);
+    wait_for("device_created", || created.load(Ordering::SeqCst) == 1);
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(host.status().device_live);
+    assert_eq!(host.status().idle_releases, 0);
+
+    // No viewport for the idle window: the device goes.
+    drop(view);
+    wait_for("the renderer's teardown", || destroyed.load(Ordering::SeqCst) == 1);
+    wait_for("the idle release", || !host.status().device_live);
+    assert_eq!(host.status().idle_releases, 1);
+
+    // The next viewport makes a new device, and draws on it.
+    let r = clear([1.0, 0.0, 0.0, 1.0]);
+    let created2 = r.created.clone();
+    let _view = host.add(move || r);
+    wait_for("the new device", || host.status().device_generation == 2 && host.status().device_live);
+    wait_for("device_created on it", || created2.load(Ordering::SeqCst) == 1);
+    let drawn = Arc::new(AtomicUsize::new(0));
+    let seen = drawn.clone();
+    host.run_on_device(move |gpu| {
+        let mut r = clear([1.0, 0.0, 0.0, 1.0]);
+        r.device_created(gpu).unwrap();
+        let img = render_offscreen(gpu, &mut r, (4, 4), 1.0, Duration::ZERO).unwrap();
+        seen.store(img.pixel(1, 1)[0] as usize + 1, Ordering::SeqCst);
+    });
+    wait_for("a frame on the new device", || drawn.load(Ordering::SeqCst) == 256);
+    host.shutdown();
+}

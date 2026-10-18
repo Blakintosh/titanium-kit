@@ -77,6 +77,8 @@ pub(crate) fn run(shared: &Arc<Shared>) {
         slots: HashMap::new(),
         start: Instant::now(),
         generation: 0,
+        released: false,
+        idle_since: None,
     };
     t.main();
 }
@@ -88,6 +90,10 @@ struct RenderThread {
     slots: HashMap<u64, Slot>,
     start: Instant,
     generation: u64,
+    /// The device was dropped for being idle; nothing remakes it until a viewport or job needs one.
+    released: bool,
+    /// Since when no viewport has existed (idle release).
+    idle_since: Option<Instant>,
 }
 
 impl RenderThread {
@@ -189,7 +195,7 @@ impl RenderThread {
         if let Some(reason) = work.loss {
             self.recover(&reason);
         }
-        if self.device.is_none() {
+        if self.device.is_none() && (!self.released || !self.slots.is_empty() || !work.jobs.is_empty()) {
             self.ensure_device();
         }
 
@@ -293,6 +299,32 @@ impl RenderThread {
             self.recover(&reason);
             return Some(Instant::now());
         }
+        self.idle_check(wake_at)
+    }
+
+    /// Idle release: drops the device once no viewport has existed for `device_idle`. Returns when to wake next.
+    fn idle_check(&mut self, wake_at: Option<Instant>) -> Option<Instant> {
+        let Some(idle) = self.shared.options.device_idle else {
+            return wake_at;
+        };
+        if !self.slots.is_empty() || self.device.is_none() {
+            self.idle_since = None;
+            return wake_at;
+        }
+        let now = Instant::now();
+        let since = *self.idle_since.get_or_insert(now);
+        let due = since + idle;
+        if now < due {
+            return Some(wake_at.map_or(due, |w| w.min(due)));
+        }
+        self.targets.clear();
+        self.device = None;
+        self.released = true;
+        self.idle_since = None;
+        self.shared.with(|s| {
+            s.status.device_live = false;
+            s.status.idle_releases += 1;
+        });
         wake_at
     }
 
@@ -499,6 +531,7 @@ impl RenderThread {
             force_warp: self.shared.options.force_warp,
             ..GpuOptions::default()
         };
+        self.released = false;
         let mut last = String::new();
         for attempt in 0..5u64 {
             if attempt > 0 {
@@ -516,6 +549,7 @@ impl RenderThread {
                         s.status.warp = warp;
                         s.status.refresh_hz = refresh_hz();
                         s.status.device_generation = generation;
+                        s.status.device_live = true;
                         s.status.recovering = None;
                         s.status.error = None;
                         for v in s.views.values_mut() {

@@ -26,6 +26,10 @@ pub struct HostOptions {
     pub force_warp: bool,
     /// The render thread's name.
     pub thread_name: String,
+    /// Opt-in idle release: once no viewport has existed for this long, the render thread drops the device and
+    /// everything built on it (compositor, targets, the [`Gpu::shared`] caches); the next viewport (or job) makes a
+    /// new one. `None` keeps the device until the host shuts down.
+    pub device_idle: Option<Duration>,
 }
 
 impl Default for HostOptions {
@@ -36,6 +40,7 @@ impl Default for HostOptions {
             allow_warp: true,
             force_warp: false,
             thread_name: "viewport-render".into(),
+            device_idle: None,
         }
     }
 }
@@ -91,6 +96,10 @@ pub struct HostStatus {
     pub recovering: Option<String>,
     /// Device losses recovered from.
     pub losses: u64,
+    /// A device exists right now (false after an idle release, until the next viewport).
+    pub device_live: bool,
+    /// Devices dropped for being idle ([`HostOptions::device_idle`]).
+    pub idle_releases: u64,
     /// Why there's no device at all (no adapter, every attempt failed).
     pub error: Option<String>,
 }
