@@ -207,8 +207,11 @@ SAME    graphite-run-target-menu.png is identical to graphite-batch.png: the s
 
 Rules learned building it:
 - **Probes find each other beside the exe.** The probe and the CLI meet in `chase-sessions` next to their exe
-  (`target/debug`, `target/perf/release`), so builds, worktrees and agents never pick up each other's session.
-  `CHASE_SESSIONS` overrides the location.
+  (`target/debug`, `target/release`). With one target folder shared by every workspace (`build.target-dir`), apps
+  built in the same profile share that folder too, so run one app's sessions at a time or set `CHASE_SESSIONS`.
+- **Ask cargo where the target folder is.** Chase reads `CARGO_TARGET_DIR`, else `target_directory` from
+  `cargo metadata`, else `<root>/target`. Each app's fixture and data live in `chase-fixture/<exe>` and
+  `chase-data/<exe>` there, so two apps can share one folder.
 - **Synthetic input must look like real input.** A drag draws a frame between steps. GPUI Kit's resize handles read
   their drag state when they paint, so a drag squeezed into one frame was dropped every other time.
 - **Prove a scenario can fail.** Break the behaviour on purpose and watch the scenario fail at the right line
