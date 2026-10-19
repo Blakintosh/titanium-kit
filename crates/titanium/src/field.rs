@@ -14,12 +14,18 @@ pub fn text_input(placeholder: impl Into<SharedString>, window: &mut Window, cx:
     TextInput::new(window, cx).placeholder(placeholder)
 }
 
-/// A single-line text field.
+/// A single-line text field, or selectable read-only text in any type style.
 ///
 /// # Use when
-/// Free text in forms and dialogs.
+/// Free text in forms and dialogs; or text the user should be able to select and copy, such as an asset's name in
+/// its header (`.selectable().style(Text::Title)`).
 /// # Don't use when
-/// Filtering a list or log: use [`SearchField`], which brings the debounce, clear and count conventions.
+/// Filtering a list or log: use [`SearchField`], which brings the debounce, clear and count conventions. Text nobody
+/// copies: use `text(..)`, which costs no input state.
+/// # Example
+/// ```ignore
+/// TextField::new(&self.name).selectable().style(Text::Title).fg(Fg::Default).accessible_name("Asset name")
+/// ```
 #[derive(IntoElement)]
 pub struct TextField {
     state: Entity<TextInput>,
@@ -27,11 +33,23 @@ pub struct TextField {
     locked: bool,
     selectable: bool,
     name: Option<SharedString>,
+    style: Option<crate::tokens::Text>,
+    fg: Option<crate::theme::Fg>,
 }
 
 impl TextField {
     pub fn new(state: &Entity<TextInput>) -> Self {
-        TextField { state: state.clone(), mono: false, locked: false, selectable: false, name: None }
+        TextField { state: state.clone(), mono: false, locked: false, selectable: false, name: None, style: None, fg: None }
+    }
+    /// The type style: its size, line height, weight and face, in a box one line (plus 6 px for the selection) high.
+    pub fn style(mut self, style: crate::tokens::Text) -> Self {
+        self.style = Some(style);
+        self
+    }
+    /// The text's colour (selectable text in a header, `Fg::Muted` for its breadcrumb).
+    pub fn fg(mut self, fg: crate::theme::Fg) -> Self {
+        self.fg = Some(fg);
+        self
     }
     /// The accessible name: what the box is for ("Display Name"), since the box holds only its value.
     pub fn accessible_name(mut self, name: impl Into<SharedString>) -> Self {
@@ -55,7 +73,7 @@ impl TextField {
 }
 
 impl RenderOnce for TextField {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let mut input = Input::new(&self.state).disabled(self.locked);
         if let Some(name) = self.name {
             input = input.aria_label(name);
@@ -65,6 +83,13 @@ impl RenderOnce for TextField {
         }
         if self.mono {
             input = input.font_family(crate::tokens::Text::Mono.family());
+        }
+        if let Some(style) = self.style {
+            let (size, line, weight, face) = style.metrics();
+            input = input.h(line + px(6.)).text_size(size).line_height(line).font_weight(weight).font_family(face.family());
+        }
+        if let Some(fg) = self.fg {
+            input = input.text_color(Theme::get(cx).palette.fg(fg).hsla());
         }
         input
     }

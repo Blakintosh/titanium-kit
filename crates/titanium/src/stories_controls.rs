@@ -38,6 +38,25 @@ impl LogSource for SampleLog {
 pub fn stories() -> Stories {
     vec![
         Story {
+            name: "controls/selectable-text",
+            render: |window, cx| {
+                use crate::field::{TextField, TextInput};
+                use crate::theme::Fg;
+                use crate::tokens::Text;
+                let crumb = window.use_keyed_state("selectable-crumb", cx, |window, cx| {
+                    TextInput::new(window, cx).default_value("weapons / ar / mp")
+                });
+                let name = window.use_keyed_state("selectable-name", cx, |window, cx| {
+                    TextInput::new(window, cx).default_value("ar_standard_mp_attachment_with_a_long_name")
+                });
+                vstack()
+                    .gap(Space::S1)
+                    .child(TextField::new(&crumb).selectable().style(Text::Caption).fg(Fg::Muted).accessible_name("Where this asset is"))
+                    .child(TextField::new(&name).selectable().style(Text::Title).fg(Fg::Default).accessible_name("Asset name"))
+                    .into_any_element()
+            },
+        },
+        Story {
             name: "controls/selection",
             render: |_, _| {
                 vstack()
