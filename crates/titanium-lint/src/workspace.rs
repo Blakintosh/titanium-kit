@@ -59,7 +59,7 @@ impl Workspace {
             }
             for path in paths {
                 let display = self.display(&path);
-                if exclude.iter().any(|e| display.starts_with(e.trim_end_matches('/'))) {
+                if exclude.iter().any(|e| display.starts_with(e.trim_end_matches('/'))) || is_test_module(&path) {
                     continue;
                 }
                 files.push(SourceFile { path, display, krate: name.clone(), crate_dir: dir.clone() });
@@ -82,7 +82,7 @@ impl Workspace {
             } else if path.extension().is_some_and(|e| e == "rs") {
                 paths.push(path);
             }
-            for path in paths {
+            for path in paths.into_iter().filter(|p| !is_test_module(p)) {
                 let (crate_dir, krate) = owning_package(&path).unwrap_or_default();
                 files.push(SourceFile { display: self.display(&path), path, krate, crate_dir });
             }
@@ -124,6 +124,54 @@ fn owning_package(path: &Path) -> Option<(PathBuf, String)> {
     path.ancestors().skip(1).find_map(|dir| package_name(dir).map(|name| (dir.to_path_buf(), name)))
 }
 
+/// A file its parent module declares under `#[cfg(test)]` (`#[cfg(test)] mod boot_tests;`): test code, which the
+/// rules skip as they skip `#[cfg(test)]` items inside a file.
+pub fn is_test_module(path: &Path) -> bool {
+    let (Some(dir), Some(stem)) = (path.parent(), path.file_stem().and_then(|s| s.to_str())) else { return false };
+    let at_crate_root = dir.file_name().is_some_and(|n| n == "src") && matches!(stem, "lib" | "main");
+    if at_crate_root || stem == "build" {
+        return false;
+    }
+    let (name, parents): (&str, Vec<PathBuf>) = if stem == "mod" {
+        let Some(name) = dir.file_name().and_then(|n| n.to_str()) else { return false };
+        let Some(up) = dir.parent() else { return false };
+        (name, vec![up.join(format!("{name}.rs")), up.join("mod.rs"), up.join("lib.rs"), up.join("main.rs")])
+    } else {
+        let mut parents = vec![dir.join("mod.rs"), dir.join("lib.rs"), dir.join("main.rs")];
+        if let (Some(up), Some(dir_name)) = (dir.parent(), dir.file_name().and_then(|n| n.to_str())) {
+            parents.push(up.join(format!("{dir_name}.rs")));
+        }
+        (stem, parents)
+    };
+    parents.iter().filter(|p| p.as_path() != path).any(|parent| {
+        std::fs::read_to_string(parent).is_ok_and(|text| declares_test_module(&text, name))
+    })
+}
+
+fn declares_test_module(text: &str, name: &str) -> bool {
+    let mut under_cfg_test = false;
+    for line in text.lines().map(str::trim) {
+        if line == "#[cfg(test)]" {
+            under_cfg_test = true;
+        } else if line.starts_with("#[") || line.is_empty() || line.starts_with("//") {
+            // Other attributes and comments can sit between the cfg and the mod.
+        } else {
+            let declared = line
+                .trim_start_matches("pub(crate) ")
+                .trim_start_matches("pub(super) ")
+                .trim_start_matches("pub ")
+                .strip_prefix("mod ")
+                .and_then(|rest| rest.strip_suffix(';'))
+                .is_some_and(|m| m.trim() == name);
+            if under_cfg_test && declared {
+                return true;
+            }
+            under_cfg_test = false;
+        }
+    }
+    false
+}
+
 /// Every `.rs` file under a crate's `src/`.
 pub fn crate_sources(crate_dir: &Path) -> Vec<PathBuf> {
     let mut paths = Vec::new();
@@ -161,5 +209,18 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         } else if path.extension().is_some_and(|e| e == "rs") {
             out.push(path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::declares_test_module;
+
+    #[test]
+    fn finds_cfg_test_module_declarations() {
+        assert!(declares_test_module("mod a;\n#[cfg(test)]\nmod boot_tests;\n", "boot_tests"));
+        assert!(declares_test_module("#[cfg(test)]\n#[path = \"x.rs\"]\npub(crate) mod io_tests;\n", "io_tests"));
+        assert!(!declares_test_module("#[cfg(test)]\nuse x;\nmod boot_tests;\n", "boot_tests"));
+        assert!(!declares_test_module("mod boot_tests;\n", "boot_tests"));
     }
 }
