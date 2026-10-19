@@ -116,10 +116,16 @@ impl AttrVisitor<'_, '_> {
         }
     }
 
-    /// A `// allow: …` comment on the attribute's lines or the line just above.
+    /// A `// allow: …` comment on the attribute's lines, or in the comments and attributes stacked right above it
+    /// (a reason may run over several comment lines).
     fn allow_comment(&self, start: usize, end: usize) -> Option<String> {
-        let above = start.checked_sub(1).filter(|l| *l >= 1);
-        above.into_iter().chain(start..=end).find_map(|line| {
+        let block_above = (1..start).rev().take_while(|&line| {
+            self.lines.get(line - 1).is_some_and(|text| {
+                let text = text.trim_start();
+                text.starts_with("//") || text.starts_with("#[") || text.starts_with("#![")
+            })
+        });
+        (start..=end).chain(block_above).find_map(|line| {
             let text = self.lines.get(line - 1)?;
             let at = text.find("// allow:")?;
             Some(text[at + "// allow:".len()..].trim().to_string())
