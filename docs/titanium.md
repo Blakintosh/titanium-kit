@@ -391,7 +391,7 @@ app tier too.
 | TI-COPY-01 | Literals passed to label APIs (associated functions of label types such as `Button`, `EmptyState`, `Verb`, and methods such as `.label`, `.tooltip`, `.hint`, `.title`) use sentence case. Proper nouns, acronyms, key names and quoted names keep their capitals. |
 | TI-COPY-02 | No `...` (use `…`), no closing `!`, no "Oops", no OK/Yes/No/Submit/Confirm/Done on buttons and verbs |
 | TI-REN-01 | No locks, `std::fs`, processes, `block_on`, blocking waits or services-crate calls inside `fn render` |
-| TI-REN-02 | No `notify()` or entity `update` inside `fn render` |
+| TI-REN-02 | No `notify()` inside `fn render`, and no entity `update` whose result is thrown away (an update that returns the element, rendering through another entity, is fine) |
 | TI-REN-03 | No `.sort*`, collecting into a `Vec`, or `format!` in iterator closures inside `fn render` |
 | TI-ARCH-03 | An `#[allow]`/`#[expect]` of a denied lint has a reason (`reason = "…"` or `// allow: …`); `clippy::disallowed_*` is allowed only in titanium, chase and winx, in build scripts, and in the files listed under `[[lint.escape]]` (the app's one wrapper around an API, each with a reason); a stopgap names where it's tracked (an issue, a URL, a `.md` file or "tracked in …") |
 | TI-DOC-01 | Every public Titanium component has `# Use when`, `# Don't use when` and `# Example` in its rustdoc, and appears in a `stories()` |

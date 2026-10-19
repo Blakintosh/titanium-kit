@@ -3,7 +3,7 @@
 //! Only closures that run during the frame are checked: those handed to iterator adapters (`map`, `filter_map`, …)
 //! and to builders that call them at once (`when`, `map_or_else`, …). Every other closure (event handlers,
 //! `cx.listener`, tasks, a handler kept in a `let`) runs later, so the rules skip it. TI-REN-03 also watches for
-//! `format!` in the iterator closures.
+//! `format!` in the iterator closures. TI-REN-02 reports an entity update only when its result is thrown away.
 
 use syn::visit::Visit;
 
@@ -104,12 +104,6 @@ impl<'ast> Visit<'ast> for RenderBody<'_, '_> {
                 "`notify()` in render schedules another render".into(),
                 "notify where the state changes (an action, a task's result, an observer), not in render",
             ),
-            ("update" | "update_in" | "update_entity" | "update_global", _) if args >= 2 || method != "update" => self.push(
-                line,
-                "TI-REN-02",
-                format!("`.{method}(..)` changes state in render"),
-                "change state in actions and tasks; render only reads",
-            ),
             _ => {}
         }
         if method.starts_with("sort") {
@@ -151,6 +145,26 @@ impl<'ast> Visit<'ast> for RenderBody<'_, '_> {
                 "format once on the entity when the data changes, and render the stored strings",
             );
         }
+    }
+
+    /// An update whose result is thrown away (`entity.update(cx, |s, _| s.seen = true);`) is there for its side
+    /// effect: it changes state. One whose result is used (`editor.update(cx, |e, cx| e.inspector_element(cx))`)
+    /// renders through another entity, which needs its `Context` for listeners, and isn't reported.
+    fn visit_stmt(&mut self, node: &'ast syn::Stmt) {
+        if let syn::Stmt::Expr(syn::Expr::MethodCall(call), Some(_)) = node {
+            let method = call.method.to_string();
+            let is_update = matches!(method.as_str(), "update_in" | "update_entity" | "update_global")
+                || (method == "update" && call.args.len() >= 2);
+            if is_update {
+                self.push(
+                    line_of(call.method.span()),
+                    "TI-REN-02",
+                    format!("`.{method}(..)` changes state in render"),
+                    "change state in actions and tasks; render only reads",
+                );
+            }
+        }
+        syn::visit::visit_stmt(self, node);
     }
 
     fn visit_local(&mut self, node: &'ast syn::Local) {
