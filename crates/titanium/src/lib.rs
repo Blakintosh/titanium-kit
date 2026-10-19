@@ -46,6 +46,7 @@ pub mod preview_parts;
 pub mod holes;
 pub mod slider;
 pub mod splitter;
+pub mod suggest_popup;
 pub mod viewport_ui;
 pub mod workspace;
 pub mod stories_props;
@@ -99,6 +100,7 @@ pub mod prelude {
     pub use crate::tool_window::ToolShell;
     pub use crate::flyout::FlyoutButton;
     pub use crate::field::{SearchField, TextField, TextInput, TextInputEvent, text_input};
+    pub use crate::suggest_popup::{SuggestAnchor, SuggestEntry, SuggestPopup, hang};
     pub use crate::icon::Icon;
     pub use crate::flow_list::{FlowList, FlowListState};
     pub use crate::grid::{CellMark, DataGrid, GridState};
