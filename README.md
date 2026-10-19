@@ -10,6 +10,7 @@ The parts Blackbird and Apex share, kept out of both apps' repos:
 | `winx` | Small safe wrappers over the Win32 calls both apps need. |
 | `updates` | App self-update: GitHub release check, verified download, install now or on close, relaunch, What's new. The app passes an `UpdateConfig`; see `docs/updates.md`. |
 | `viewport` | Native D3D11 viewports under GPUI: a render thread, DirectComposition layers below the UI, seen through Titanium's holes (`titanium::holes`). |
+| `titanium-lint` | The lints both apps share: `gen-clippy` writes each tier's clippy.toml (every GPUI `Styled` method banned in the app tier), and `lint` runs the syn rules (copy, render, escape hatches, component docs). Its own workspace, without GPUI; see `docs/titanium.md`, "Lints". |
 
 ## Using it from an app
 
@@ -50,5 +51,5 @@ updates = { path = "J:/Github/titanium-kit/crates/updates" }
 
 Edits here then show up in the app's next build. When they're done, commit here and bump the app's `rev`.
 
-Docs: `docs/updates.md` (the updater and its config), `docs/titanium.md` (components and tokens), `docs/chase.md` (the harness), `docs/kit-notes.md` (GPUI and
+Docs: `docs/updates.md` (the updater and its config), `docs/titanium.md` (components, tokens and lints), `docs/chase.md` (the harness), `docs/kit-notes.md` (GPUI and
 GPUI Kit behaviour worth knowing before you fight it).

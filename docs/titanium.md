@@ -181,7 +181,7 @@ Dialog::new("rename", "Rename folder")
 
 | Rule (from `blackbird-craft` and `CLAUDE.md`) | How Titanium enforces it |
 |---|---|
-| Exactly one accent button per dialog, labelled with a verb, never "OK" | `Dialog::primary(Verb, …)` takes a `Verb` and can only be called once (typestate). `Verb::new` panics in debug on a deny-list, and `xtask lint` checks literals. |
+| Exactly one accent button per dialog, labelled with a verb, never "OK" | `Dialog::primary(Verb, …)` takes a `Verb` and can only be called once (typestate). `Verb::new` panics in debug on a deny-list, and titanium-lint (TI-COPY-02) checks literals. |
 | Destructive buttons are never the default | `ButtonKind::Danger` can't be the default action; `Dialog::destructive(Verb, …)` puts Cancel first and makes it the default. |
 | Disabled explains why | `.disabled(reason)` takes `impl Into<SharedString>`. There's no boolean form. |
 | Spinners only after 150 ms | `Busy` state renders through `DelayedSpinner`. There's no raw spinner. |
@@ -297,6 +297,112 @@ The screens map onto Titanium like this. The mockups in the published artifact d
 | Status bar | `Progress::Line`, `StatusPill` (game running), outcome glyph plus status text, right-aligned last-build summary in `Fg::Muted` |
 | Empty states | `EmptyState` × 4 (Black Ops III folder needed, Finding projects, Choose a project, No maps or mods yet) |
 | Dialogs | All on `Dialog` at `Dialog480` or `Dialog560`. Publish is a two-column `Dialog` (`Width::Wide`, the only exception, listed in rules.md). |
+
+## Lints
+
+`crates/titanium-lint` holds the lints both apps share, so Blackbird and Apex can't drift apart. It does two jobs:
+- **`gen-clippy`** writes every tier's clippy.toml from one source: the kit's `clippy/base.toml` plus one file per
+  tier in `clippy/tiers/`, then the app's own additions. For the app tier it reads the pinned GPUI's sources (found
+  through `cargo metadata`) and lists every `gpui::Styled` and `StyledExt` method, about 3,200 of them, because
+  clippy takes no globs. Each entry's reason names the token or component to use instead.
+- **`lint`** runs the syn rules clippy can't express. It prints `path:line RULE-ID message → fix`, or JSON with
+  `--json`.
+
+The tool is a workspace of its own (the kit's root Cargo.toml excludes it), so it builds in seconds without GPUI. The
+tier sources are compiled into the binary, so an app gets the rules of the kit revision it runs.
+
+### Calling it from an app
+
+1. Put a `titanium-lint.toml` beside the app's root Cargo.toml. It sets `{io}` (the crate that does the IO, used in
+   the reasons), lists each clippy.toml with its tier, and adds the app's proper nouns and services crate:
+
+   ```toml
+   [vars]
+   io = "bb-services"
+
+   [[clippy.file]]
+   path = "clippy.toml"          # the app tier: the crate with the screens
+   tier = "app"
+   crate = "blackbird"           # defaults to the folder the file is in
+
+   [[clippy.file]]
+   path = "crates/bb-core/clippy.toml"
+   tier = "core"
+
+   # An app's own entries. A path the kit already bans gets the app's reason.
+   [[clippy.tier.app.methods]]
+   note = "IO and blocking. The UI crate never touches the disk, processes or the network."
+   ban = [{ path = "gpui::BackgroundExecutor::spawn", reason = "use guard::GuardedSpawn::guarded_spawn (BB-BOOT-04)" }]
+
+   [lint]
+   proper-nouns = ["Black Ops III", "Workshop", "Radiant"]   # TI-COPY-01 keeps their capitals
+   services = ["bb_services"]                                 # TI-REN-01: no calls into it from render
+   exclude = ["vendor"]
+   ```
+
+2. Run the tool against the kit revision the app pins. Either install it once per bump:
+
+   ```
+   cargo install --locked --git https://github.com/Blakintosh/titanium-kit --rev <rev> titanium-lint
+   ```
+
+   or depend on the crate from the app's xtask, at the same `rev` as `titanium`, and forward to it:
+   `titanium-lint = { git = "https://github.com/Blakintosh/titanium-kit", rev = "<rev>" }`, then
+   `titanium_lint::run(args)` for `cargo xtask lint` and `cargo xtask gen-clippy`. While working on the kit beside
+   the app, run the local one: `cargo run --release --manifest-path ../../titanium-kit/crates/titanium-lint/Cargo.toml -- --root . lint`.
+
+3. The commands, from anywhere in the app's workspace (or with `--root <folder>`):
+
+   ```
+   titanium-lint lint                    # every member crate's src/ and build.rs
+   titanium-lint lint path/to/file.rs    # just these files: the editor hook, about 40 ms per file
+   titanium-lint lint --json             # {"version", "files", "findings": [{path, line, rule, message, fix}]}
+   titanium-lint explain TI-REN-02       # what a rule wants, with a broken and a fixed example
+   titanium-lint gen-clippy              # rewrite every clippy.toml; rerun on every GPUI bump
+   titanium-lint gen-clippy --check      # CI: fail if a clippy.toml is stale
+   titanium-lint selftest                # every rule trips its broken fixture and passes its fixed one
+   ```
+
+   Exit codes: 0 clean, 1 findings (or stale files), 2 the tool failed.
+
+Clippy uses the nearest clippy.toml, so a crate that has none of its own uses the defaults; list every crate. To try a
+generated app tier without replacing the app's file, write it elsewhere (`gen-clippy --out <folder>`) and run
+`CLIPPY_CONF_DIR=<folder> cargo clippy -p <app> --no-deps`. Without `--no-deps`, the app's path dependencies get the
+app tier too.
+
+### Tiers
+
+| Tier | For | Adds to base |
+|---|---|---|
+| `app` | The crate with the screens | GPUI element constructors, colour and length functions, every `Styled`/`StyledExt` method, `std::fs`, processes, sleeps, the clock, unguarded background spawns; `Div`, colour, `Pixels` and lock types |
+| `core` | Pure crates | `std::fs`, processes, threads, the environment, the clock |
+| `platform` | Effects crates | `std::thread::sleep` |
+| `design-system` | `titanium`, `titanium-story` | Sleeps, processes and file writes (GPUI styling is allowed: this is where it belongs) |
+| `base` | xtask, `chase`, this tool | Nothing: the base settings only |
+
+### Rules
+
+| ID | Checks |
+|---|---|
+| TI-COPY-01 | Literals passed to label APIs (associated functions of label types such as `Button`, `EmptyState`, `Verb`, and methods such as `.label`, `.tooltip`, `.hint`, `.title`) use sentence case. Proper nouns, acronyms, key names and quoted names keep their capitals. |
+| TI-COPY-02 | No `...` (use `…`), no closing `!`, no "Oops", no OK/Yes/No/Submit/Confirm/Done on buttons and verbs |
+| TI-REN-01 | No locks, `std::fs`, processes, `block_on`, blocking waits or services-crate calls inside `fn render` |
+| TI-REN-02 | No `notify()` or entity `update` inside `fn render` |
+| TI-REN-03 | No `.sort*`, collecting into a `Vec`, or `format!` in iterator closures inside `fn render` |
+| TI-ARCH-03 | An `#[allow]`/`#[expect]` of a denied lint has a reason (`reason = "…"` or `// allow: …`); `clippy::disallowed_*` is allowed only in titanium, chase and winx; a stopgap names where it's tracked (an issue, a URL, a `.md` file or "tracked in …") |
+| TI-DOC-01 | Every public Titanium component has `# Use when`, `# Don't use when` and `# Example` in its rustdoc, and appears in a `stories()` |
+
+The render rules check only code that runs during the frame: the body of `fn render`, and closures handed to iterator
+adapters or to builders that call them at once (`when`, `map_or_else`). Handlers and tasks run later and are skipped.
+Test code (`#[cfg(test)]`, `#[test]`) is skipped too.
+
+To accept one finding, write `// allow(<RULE-ID>): <why>` on its line or in the comment just above it. TI-ARCH-03
+reports an allow without a reason, so silenced findings stay visible.
+
+Each rule has `fixtures/<RULE-ID>/bad.rs`, which must trip it, and `good.rs`, which must come back clean.
+`cargo test` and `titanium-lint selftest` check both, and `explain` prints them. A new rule comes with both files.
+
+The kit lints itself the same way: titanium-lint.toml at the root lists its clippy files.
 
 ## Changing the system
 
