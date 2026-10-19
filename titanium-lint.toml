@@ -1,0 +1,30 @@
+# titanium-lint's settings for the kit's own workspace (see docs/titanium.md, "Lints"). `titanium-lint gen-clippy`
+# writes the clippy.toml files listed here; `titanium-lint lint` runs the syn rules on the member crates.
+
+[[clippy.file]]
+path = "crates/titanium/clippy.toml"
+tier = "design-system"
+
+[[clippy.file]]
+path = "crates/titanium-story/clippy.toml"
+tier = "design-system"
+
+[[clippy.file]]
+path = "crates/chase/clippy.toml"
+tier = "base"
+
+[[clippy.file]]
+path = "crates/winx/clippy.toml"
+tier = "platform"
+
+[[clippy.file]]
+path = "crates/updates/clippy.toml"
+tier = "platform"
+
+# The lint tool is its own workspace (no GPUI), so it isn't a member and isn't linted by itself.
+[[clippy.file]]
+path = "crates/titanium-lint/clippy.toml"
+tier = "base"
+
+[clippy.tier.base]
+summary = "The harness and the lint tool write files and start processes, so only the base rules apply."
