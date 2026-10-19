@@ -210,7 +210,7 @@ row with a ✓ in its column. Apex adds the rest.
 
 | Component | Built on | BB | Apex | Notes |
 |---|---|---|---|---|
-| `Button` | Kit Button | ✓ | ✓ | `Primary`/`Secondary`/`Ghost`/`Danger` × `Compact`/`Default`/`Large`. Optional leading icon and trailing `Kbd`. |
+| `Button` | Kit Button | ✓ | ✓ | `Primary`/`Secondary`/`Ghost`/`Danger` × `Compact`/`Default`/`Large`. Optional leading icon and trailing `Kbd`. A ghost button that shows a state takes `.intent(..)`: the status bar's amber problem count is `Ghost` + `Icon::Warning` + `Intent::Caution`, with `.accessible_name("Problems")`. |
 | `IconButton` | Kit Button | ✓ | ✓ | Label required (becomes the tooltip). 24×24 minimum hit area. |
 | `SplitButton` | Kit DropdownButton | ✓ | | Build/Run: primary half plus a mode menu. While busy, the label swaps to the cancel verb. |
 | `ToggleButton` | Kit Toggle | ✓ | ✓ | Steps (Compile/Light/Link), segmented filters |
@@ -218,7 +218,8 @@ row with a ✓ in its column. Apex adds the rest.
 | `MenuButton` | Kit DropdownMenu | ✓ | ✓ | "⋯" menus, launch config |
 | `MenuBar` | Kit Button + PopupMenu | ✓ | ✓ | The title bar's File/Edit/Tools/Help. One menu open at a time; pointing at another while one is open opens it; Left/Right move along the bar. The app owns `MenuBarState` so its access keys (Alt+F, F10) can open a menu. Items show their shortcut from the real binding (`MenuEntry::keys`). |
 | Focus (all controls) | `focus.rs` | ✓ | ✓ | Every Titanium control that acts (Button, IconButton, ToolButton, Checkbox, Segmented, FilterChip, TreeTable) is a tab stop while enabled, shows a 1 px accent ring under keyboard focus (an always-present transparent border, so nothing moves), and answers Enter/Space (a Checkbox Space only). A Segmented is one stop whose arrows choose. |
-| `TextField` | Kit Input | ✓ | ✓ | `.select_all_on_focus()` for rename-style fields; prefix and suffix slots |
+| `TextField` | Kit Input | ✓ | ✓ | `.select_all_on_focus()` for rename-style fields; prefix and suffix slots. `.selectable().style(Text::…).fg(Fg::…)` is read-only text the user can select and copy, in any type style (an asset's name in its header). |
+| `SuggestPopup` | Own | | ✓ | Completions hung under or beside a text box that keeps the keyboard (↑↓ choose, Tab complete, Esc close); a press completes without taking the caret. Place it with `hang(field, popup)`. |
 | `TextArea` | Kit Textarea | ✓ | ✓ | Notes, Workshop description and changelog (with a byte-limit counter) |
 | `SearchField` | Kit Input | ✓ | ✓ | Built-in 150 ms debounce, clear button, result-count slot ("3 of 120 lines"), Esc clears. Ctrl+F only ever focuses it. |
 | `ScrubNumber` | Own (on Kit Input) | | ✓ | Apex `ScrubNumberBox`: drag to scrub (Shift ×10, Alt ×0.1), click or a digit to type, Ctrl+↑↓ to step. Emits steps and commits; the app does the decimal arithmetic. A drag counts as one undo step |
