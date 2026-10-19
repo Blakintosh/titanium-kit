@@ -126,11 +126,36 @@ pub struct LintConfig {
     pub services: Vec<String>,
     /// Crates allowed to `#[allow(clippy::disallowed_*)]` (TI-ARCH-03). Defaults to titanium, chase and winx.
     pub escape_crates: Option<Vec<String>>,
+    /// Single files outside those crates that may allow disallowed APIs, each with its reason: the one wrapper the
+    /// rest of the app goes through (a guarded spawn, the clock). Build scripts never need listing.
+    #[serde(default)]
+    pub escape: Vec<EscapeFile>,
     /// Crates whose public components need the rustdoc sections and a story (TI-DOC-01). Defaults to titanium.
     pub doc_crates: Option<Vec<String>>,
     /// Paths (relative to the root, `/`-separated) the whole-workspace run skips.
     #[serde(default)]
     pub exclude: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EscapeFile {
+    /// Relative to the workspace root, `/`-separated.
+    pub path: String,
+    pub reason: String,
+}
+
+/// Checks what serde can't: every escape file has a reason and still exists.
+pub fn validate(root: &Path, config: &Config) -> anyhow::Result<()> {
+    for escape in &config.lint.escape {
+        if escape.reason.trim().is_empty() {
+            bail!("{FILE_NAME}: [[lint.escape]] {} needs a reason", escape.path);
+        }
+        if !root.join(&escape.path).is_file() {
+            bail!("{FILE_NAME}: [[lint.escape]] {} doesn't exist; remove the entry", escape.path);
+        }
+    }
+    Ok(())
 }
 
 /// Finds the workspace root: `--root`, else the nearest folder at or above the current one with a titanium-lint.toml.

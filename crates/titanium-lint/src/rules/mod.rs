@@ -97,6 +97,8 @@ pub struct Settings {
     pub label_methods: HashSet<String>,
     pub services: HashSet<String>,
     pub escape_crates: HashSet<String>,
+    /// Files (root-relative) that may allow disallowed APIs although their crate may not.
+    pub escape_files: HashSet<String>,
     pub doc_crates: HashSet<String>,
     pub denied: BTreeSet<String>,
 }
@@ -142,6 +144,7 @@ impl Settings {
             label_methods: set(KIT_LABEL_METHODS, &config.label_methods),
             services: config.services.iter().cloned().collect(),
             escape_crates: or_default(&config.escape_crates, &["titanium", "chase", "winx"]),
+            escape_files: config.escape.iter().map(|e| e.path.clone()).collect(),
             doc_crates: or_default(&config.doc_crates, &["titanium"]),
             denied,
         }

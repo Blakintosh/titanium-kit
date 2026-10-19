@@ -337,6 +337,10 @@ tier sources are compiled into the binary, so an app gets the rules of the kit r
    [lint]
    proper-nouns = ["Black Ops III", "Workshop", "Radiant"]   # TI-COPY-01 keeps their capitals
    services = ["bb_services"]                                 # TI-REN-01: no calls into it from render
+
+   [[lint.escape]]                                            # TI-ARCH-03: may allow the API it wraps
+   path = "crates/blackbird/src/guard.rs"
+   reason = "GuardedSpawn is the one place plain background spawning is wrapped"
    exclude = ["vendor"]
    ```
 
@@ -389,7 +393,7 @@ app tier too.
 | TI-REN-01 | No locks, `std::fs`, processes, `block_on`, blocking waits or services-crate calls inside `fn render` |
 | TI-REN-02 | No `notify()` or entity `update` inside `fn render` |
 | TI-REN-03 | No `.sort*`, collecting into a `Vec`, or `format!` in iterator closures inside `fn render` |
-| TI-ARCH-03 | An `#[allow]`/`#[expect]` of a denied lint has a reason (`reason = "…"` or `// allow: …`); `clippy::disallowed_*` is allowed only in titanium, chase and winx; a stopgap names where it's tracked (an issue, a URL, a `.md` file or "tracked in …") |
+| TI-ARCH-03 | An `#[allow]`/`#[expect]` of a denied lint has a reason (`reason = "…"` or `// allow: …`); `clippy::disallowed_*` is allowed only in titanium, chase and winx, in build scripts, and in the files listed under `[[lint.escape]]` (the app's one wrapper around an API, each with a reason); a stopgap names where it's tracked (an issue, a URL, a `.md` file or "tracked in …") |
 | TI-DOC-01 | Every public Titanium component has `# Use when`, `# Don't use when` and `# Example` in its rustdoc, and appears in a `stories()` |
 
 The render rules check only code that runs during the frame: the body of `fn render`, and closures handed to iterator

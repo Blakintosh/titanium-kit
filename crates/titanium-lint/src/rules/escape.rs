@@ -2,8 +2,9 @@
 //!
 //! - `#[allow(..)]` / `#[expect(..)]` of a lint the workspace denies needs a reason: `reason = "…"` in the attribute,
 //!   or a `// allow: …` comment on its line or the line above.
-//! - `clippy::disallowed_*` may only be allowed in the escape crates (titanium, chase, winx): elsewhere the missing
-//!   API belongs in the kit.
+//! - `clippy::disallowed_*` may only be allowed in the escape crates (titanium, chase, winx), in build scripts, and in
+//!   the files titanium-lint.toml lists under `[[lint.escape]]` with a reason. Elsewhere the missing API belongs in
+//!   the kit.
 //! - A reason that says "stopgap" names where the real fix is tracked: an issue (`#12`, `owner/repo#12`), a URL, a
 //!   doc (`docs/rust/remaining.md`), or "tracked in …".
 //! - `// allow(TI-…)` comments need a reason after a colon, and name a rule that exists.
@@ -91,14 +92,17 @@ impl AttrVisitor<'_, '_> {
         }
         let names = denied.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ");
         let escape = denied.iter().any(|lint| lint.starts_with("clippy::disallowed_"));
-        if escape && !self.ctx.settings.escape_crates.contains(self.ctx.krate) {
+        let may_escape = self.ctx.settings.escape_crates.contains(self.ctx.krate)
+            || self.ctx.settings.escape_files.contains(self.ctx.display)
+            || is_build_script(self.ctx.display);
+        if escape && !may_escape {
             let mut allowed: Vec<&str> = self.ctx.settings.escape_crates.iter().map(String::as_str).collect();
             allowed.sort_unstable();
             self.out.push(self.ctx.finding(
                 start,
                 "TI-ARCH-03",
                 format!("`#[{kind}({names})]` in {}: only {} may allow disallowed APIs", self.ctx.krate, allowed.join(", ")),
-                "add what's missing to Titanium (or winx) and call that instead",
+                "add what's missing to Titanium (or winx) and call that instead; if this file is the app's one wrapper                  around the API, list it under [[lint.escape]] in titanium-lint.toml with its reason",
             ));
         }
         match reason.as_deref().map(str::trim) {
@@ -121,6 +125,11 @@ impl AttrVisitor<'_, '_> {
             Some(text[at + "// allow:".len()..].trim().to_string())
         })
     }
+}
+
+/// A crate's `build.rs`: it runs at build time, not in the app, so the app tier's bans don't describe it.
+fn is_build_script(display: &str) -> bool {
+    display == "build.rs" || (display.ends_with("/build.rs") && !display.contains("/src/"))
 }
 
 fn check_stopgap(ctx: &FileCtx<'_>, line: usize, reason: &str, out: &mut Vec<Finding>) {
@@ -152,6 +161,22 @@ fn has_tracking_note(reason: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::has_tracking_note;
+    use crate::rules::{check_source, fixture_settings};
+
+    const WRAPPER: &str = "// allow: the one place plain background spawning is wrapped.
+#[allow(clippy::disallowed_methods)]
+fn spawn() {}
+";
+
+    #[test]
+    fn build_scripts_and_listed_files_may_escape() {
+        let mut settings = fixture_settings();
+        let in_app = check_source("crates/app/src/guard.rs", "app", WRAPPER, &settings, None);
+        assert_eq!(in_app.len(), 1, "an unlisted app file may not escape");
+        assert!(check_source("crates/app/build.rs", "app", WRAPPER, &settings, None).is_empty());
+        settings.escape_files.insert("crates/app/src/guard.rs".into());
+        assert!(check_source("crates/app/src/guard.rs", "app", WRAPPER, &settings, None).is_empty());
+    }
 
     #[test]
     fn tracking_notes() {

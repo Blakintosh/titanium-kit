@@ -79,6 +79,7 @@ fn lint(root: Option<PathBuf>, args: &[String]) -> anyhow::Result<ExitCode> {
     let names: Vec<PathBuf> = args.iter().filter(|a| !a.starts_with("--")).map(PathBuf::from).collect();
     let root = config::find_root(root.as_deref())?;
     let config = config::load(&root)?;
+    config::validate(&root, &config)?;
     let workspace = Workspace::load(&root)?;
     let settings = Settings::new(&config.lint, workspace.denied.clone());
     let files = if names.is_empty() { workspace.all_files(&config.lint.exclude) } else { workspace.named_files(&names)? };
