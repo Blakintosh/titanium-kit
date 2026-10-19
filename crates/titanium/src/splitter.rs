@@ -127,9 +127,10 @@ impl Splitter {
     }
 }
 
-/// A drag that started on a handle.
-#[derive(Clone, Copy)]
-struct HandleDrag;
+/// A drag that started on a handle: the handle's key. GPUI hands a drag's moves to every listener for its type, so
+/// each handle answers only its own.
+#[derive(Clone)]
+struct HandleDrag(SharedString);
 
 /// Dragging shows nothing under the pointer; the panes move instead.
 struct NoPreview;
@@ -175,7 +176,7 @@ impl RenderOnce for Splitter {
                     reset(window, cx);
                 }
             })
-            .on_drag(HandleDrag, |_, _, _, cx| cx.new(|_| NoPreview))
+            .on_drag(HandleDrag(key.clone()), |_, _, _, cx| cx.new(|_| NoPreview))
             .child(
                 div()
                     .id("line")
@@ -188,10 +189,14 @@ impl RenderOnce for Splitter {
                     // The whole strip lights the line; a press keeps it lit until the release, however far the
                     // pointer strays from the strip while it drags.
                     .group_hover(key.clone(), move |s| if hairline { s.bg(accent).left(px(REACH - 1.5)).w(px(3.)) } else { s.bg(accent) })
-                    .group_active(key, move |s| if hairline { s.bg(accent).left(px(REACH - 1.5)).w(px(3.)) } else { s.bg(accent) }),
+                    .group_active(key.clone(), move |s| if hairline { s.bg(accent).left(px(REACH - 1.5)).w(px(3.)) } else { s.bg(accent) }),
             );
         if let Some(resize) = resize {
+            let own = key.clone();
             handle = handle.on_drag_move(move |e: &DragMoveEvent<HandleDrag>, window, cx| {
+                if e.drag(cx).0 != own {
+                    return;
+                }
                 let (pointer, start) = *pressed.read(cx);
                 let travel: f32 = (e.event.position.x - pointer).into();
                 let next = match edge {

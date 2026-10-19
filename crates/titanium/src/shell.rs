@@ -500,9 +500,9 @@ const SPLIT_REACH: f32 = 5.;
 const HANDLE_ABOVE: f32 = 4.;
 const HANDLE_BAND: f32 = 9.;
 
-/// A drag that started in one of the split's extra grab bands.
-#[derive(Clone, Copy)]
-struct SplitDrag;
+/// A drag that started in one of the split's extra grab bands: the split's key, so each split answers only its own.
+#[derive(Clone)]
+struct SplitDrag(SharedString);
 
 /// Dragging the split shows nothing under the pointer; the panes move instead.
 struct NoPreview;
@@ -538,11 +538,14 @@ impl RenderOnce for VerticalSplit {
                     let seam = state.read(cx).sizes().first().copied().unwrap_or(seam);
                     pressed.update(cx, |p, _| *p = (e.position.y, seam));
                 })
-                .on_drag(SplitDrag, |_, _, _, cx| cx.new(|_| NoPreview))
+                .on_drag(SplitDrag(key.clone()), |_, _, _, cx| cx.new(|_| NoPreview))
         };
         let resize = {
-            let (state, pressed) = (state.clone(), pressed.clone());
+            let (state, pressed, own) = (state.clone(), pressed.clone(), key.clone());
             move |e: &DragMoveEvent<SplitDrag>, window: &mut Window, cx: &mut App| {
+                if e.drag(cx).0 != own {
+                    return;
+                }
                 let (pointer, seam) = *pressed.read(cx);
                 let top = seam + (e.event.position.y - pointer);
                 state.update(cx, |s, cx| s.resize_panel(0, top, window, cx));

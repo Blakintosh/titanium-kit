@@ -555,9 +555,10 @@ const ROW_REACH: f32 = 5.;
 type SizeHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 type PlainHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// A drag that started on a row splitter.
-#[derive(Clone, Copy)]
-struct RowDrag;
+/// A drag that started on a row splitter: the splitter's key. GPUI hands a drag's moves to every listener for its
+/// type, so each splitter answers only its own.
+#[derive(Clone)]
+struct RowDrag(SharedString);
 
 /// Dragging shows nothing under the pointer; the panes move instead.
 struct NoDragPreview;
@@ -656,7 +657,7 @@ impl RenderOnce for RowSplitter {
                     double(window, cx);
                 }
             })
-            .on_drag(RowDrag, |_, _, _, cx| cx.new(|_| NoDragPreview))
+            .on_drag(RowDrag(key.clone()), |_, _, _, cx| cx.new(|_| NoDragPreview))
             .child({
                 let (hairline, accent, rest) = (self.hairline, p.accent.hsla(), p.border.hsla());
                 div()
@@ -689,7 +690,11 @@ impl RenderOnce for RowSplitter {
                 .size_full(),
             );
         if let Some(resize) = self.on_resize {
+            let own = key;
             handle = handle.on_drag_move(move |e: &DragMoveEvent<RowDrag>, window, cx| {
+                if e.drag(cx).0 != own {
+                    return;
+                }
                 let (pointer, start, _) = *moved.read(cx);
                 let travel: f32 = (e.event.position.y - pointer).into();
                 resize(if above { start + travel } else { start - travel }, window, cx);
