@@ -1,0 +1,3 @@
+# Tier: base only, for dev tooling (xtask) and the harness (chase): they read and write files and run processes.
+title = "base"
+summary = "Dev tooling and the harness read and write files and run processes, so only the base rules apply."

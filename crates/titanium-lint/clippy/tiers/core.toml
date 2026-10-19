@@ -1,0 +1,29 @@
+# Tier: pure core. The crate takes bytes, strings and time as arguments and returns data; the IO crate ({io}) does the
+# effects. `{crate}` is the crate the file is written for.
+title = "core"
+summary = "{crate} takes bytes, strings and time as arguments and returns data; {io} does the IO."
+
+[[methods]]
+ban = [
+  { path = "std::fs::read",              reason = "{crate} is pure: take bytes or strings as arguments" },
+  { path = "std::fs::read_to_string",    reason = "{crate} is pure: take bytes or strings as arguments" },
+  { path = "std::fs::write",             reason = "{crate} is pure: return data and let {io} write it" },
+  { path = "std::fs::read_dir",          reason = "{crate} is pure: take the listing as an argument" },
+  { path = "std::fs::metadata",          reason = "{crate} is pure: take the facts as arguments" },
+  { path = "std::fs::File::open",        reason = "{crate} is pure: take bytes or strings as arguments" },
+  { path = "std::fs::File::create",      reason = "{crate} is pure: return data and let {io} write it" },
+  { path = "std::path::Path::exists",    reason = "{crate} is pure: existence is IO; take it as an argument" },
+  { path = "std::process::Command::new", reason = "{crate} is pure: build a plan, don't run it" },
+  { path = "std::thread::spawn",         reason = "{crate} is synchronous and pure" },
+  { path = "std::thread::sleep",         reason = "{crate} is pure: it never waits" },
+  { path = "std::env::var",              reason = "the composition root reads the environment once and passes it in" },
+  { path = "std::env::current_dir",      reason = "paths are arguments" },
+  { path = "std::time::Instant::now",    reason = "take time as an argument" },
+  { path = "std::time::SystemTime::now", reason = "take time as an argument" },
+]
+
+[[types]]
+ban = [
+  { path = "std::fs::File",       reason = "{crate} is pure: take bytes as arguments" },
+  { path = "std::process::Child", reason = "{crate} is pure: build a plan, don't run it" },
+]

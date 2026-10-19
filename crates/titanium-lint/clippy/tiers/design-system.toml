@@ -1,0 +1,10 @@
+# Tier: design system (titanium, titanium-story). GPUI styling is allowed here, because this is where it belongs.
+title = "design system"
+summary = "GPUI styling is allowed here, because this is where it belongs. Base rules plus: Titanium draws, it doesn't do IO."
+
+[[methods]]
+ban = [
+  { path = "std::thread::sleep",         reason = "never block the UI thread" },
+  { path = "std::process::Command::new", reason = "Titanium draws; it doesn't run things" },
+  { path = "std::fs::write",             reason = "Titanium draws; it doesn't write files" },
+]

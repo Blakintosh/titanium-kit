@@ -1,0 +1,184 @@
+# Tier: UI app (the crate with the screens). Screens compose Titanium, never raw GPUI elements, and never do IO.
+# `{io}` is the app's IO crate (its titanium-lint.toml sets it); `{crate}` is the crate the file is written for.
+title = "UI app"
+summary = "Screens compose Titanium, never raw GPUI elements, and never touch the disk, processes or the clock."
+
+[[methods]]
+note = "GPUI element constructors. Screens compose Titanium, never raw elements."
+ban = [
+  { path = "gpui::div",          reason = "use titanium::vstack/hstack/panel" },
+  { path = "gpui::img",          reason = "use titanium::Thumbnail" },
+  { path = "gpui::svg",          reason = "use titanium::Icon" },
+  { path = "gpui::canvas",       reason = "custom drawing belongs in Titanium" },
+  { path = "gpui::uniform_list", reason = "use titanium::VirtualList" },
+  { path = "gpui::list",         reason = "use titanium::VirtualList" },
+  { path = "gpui::anchored",     reason = "use titanium's Popover or Flyout" },
+  { path = "gpui::deferred",     reason = "use Titanium overlays" },
+]
+
+[[methods]]
+note = "Colour and length literals. Tokens only."
+ban = [
+  { path = "gpui::rgb",               reason = "colours come from Titanium tokens (Surface, Fg, Border, Intent)" },
+  { path = "gpui::rgba",              reason = "colours come from Titanium tokens (Surface, Fg, Border, Intent)" },
+  { path = "gpui::hsla",              reason = "colours come from Titanium tokens (Surface, Fg, Border, Intent)" },
+  { path = "gpui::black",             reason = "colours come from Titanium tokens (Surface, Fg, Border, Intent)" },
+  { path = "gpui::white",             reason = "colours come from Titanium tokens (Surface, Fg, Border, Intent)" },
+  { path = "gpui::red",               reason = "colours come from Titanium tokens (Intent::Danger)" },
+  { path = "gpui::green",             reason = "colours come from Titanium tokens (Intent::Success)" },
+  { path = "gpui::blue",              reason = "colours come from Titanium tokens (Intent::Primary)" },
+  { path = "gpui::yellow",            reason = "colours come from Titanium tokens (Intent::Warning)" },
+  { path = "gpui::opaque_grey",       reason = "colours come from Titanium tokens (Fg, Border)" },
+  { path = "gpui::transparent_black", reason = "colours come from Titanium tokens (Surface)" },
+  { path = "gpui::linear_gradient",   reason = "Titanium is matte: no gradients" },
+  { path = "gpui::px",                reason = "use Space, Width or ControlSize tokens" },
+  { path = "gpui::rems",              reason = "use Space, Width or ControlSize tokens" },
+  { path = "gpui::relative",          reason = "use Width tokens or .fill()" },
+]
+
+[[methods]]
+note = """The Styled surface: every gpui::Styled and StyledExt method of the pinned GPUI, listed by gen-clippy.
+Defence in depth: app code should never hold a Styled value at all."""
+styled = true
+
+[[methods]]
+note = "IO and blocking. The UI crate never touches the disk, processes or the network."
+ban = [
+  { path = "std::fs::read",              reason = "go through {io} on a background task" },
+  { path = "std::fs::read_to_string",    reason = "go through {io} on a background task" },
+  { path = "std::fs::write",             reason = "go through {io} on a background task" },
+  { path = "std::fs::metadata",          reason = "go through {io} on a background task" },
+  { path = "std::fs::read_dir",          reason = "go through {io} on a background task" },
+  { path = "std::fs::File::open",        reason = "go through {io} on a background task" },
+  { path = "std::fs::File::create",      reason = "go through {io} on a background task" },
+  { path = "std::path::Path::exists",    reason = "existence checks are IO; ask {io}" },
+  { path = "std::path::Path::is_file",   reason = "existence checks are IO; ask {io}" },
+  { path = "std::path::Path::is_dir",    reason = "existence checks are IO; ask {io}" },
+  { path = "std::process::Command::new", reason = "processes run in {io}" },
+  { path = "std::thread::sleep",         reason = "never block the UI thread; use timers" },
+  { path = "std::time::Instant::now",    reason = "use the Clock service so stories and tests are deterministic" },
+  { path = "std::time::SystemTime::now", reason = "use the Clock service" },
+  { path = "gpui::AppContext::background_spawn", reason = "use guard::GuardedSpawn::guarded_spawn: a panic in plain background work ends the app" },
+  { path = "gpui::BackgroundExecutor::spawn",    reason = "use guard::GuardedSpawn::guarded_spawn: a panic in plain background work ends the app" },
+]
+
+[[types]]
+ban = [
+  { path = "gpui::Div",         reason = "screens hold Titanium types (Stack)" },
+  { path = "gpui::Hsla",        reason = "colours are tokens (Surface, Fg, Border, Intent)" },
+  { path = "gpui::Rgba",        reason = "colours are tokens (Surface, Fg, Border, Intent)" },
+  { path = "gpui::Pixels",      reason = "lengths are tokens (Space, Width, ControlSize)" },
+  { path = "std::sync::Mutex",  reason = "UI state lives in entities; no locks in the UI crate" },
+  { path = "std::sync::RwLock", reason = "UI state lives in entities; no locks in the UI crate" },
+]
+
+# How each Styled/StyledExt method's reason is worded. The first rule that matches wins, so exact names come before
+# the families they would otherwise fall into (`h_flex` before `h`). A family matches its name and every name that
+# continues with `_`. Every reason names the Titanium token or component to use instead.
+
+[[styled]]
+names = ["style", "refine_style"]
+reason = "no raw style writes: compose Titanium components"
+
+[[styled]]
+names = ["h_flex", "v_flex", "flex", "block", "flex_col", "flex_row"]
+reason = "use titanium::hstack() or vstack()"
+
+[[styled]]
+names = ["hidden", "visible", "invisible", "opacity"]
+reason = "states are drawn by components: leave the element out, or use the component's disabled/selected state"
+
+[[styled]]
+names = ["bg", "text_bg"]
+reason = "backgrounds are Surface tokens: use titanium::panel(Surface::…)"
+
+[[styled]]
+names = ["text_color", "text_decoration_color"]
+reason = "text colour is an Fg token: use text(..).fg(Fg::…) or .intent(Intent::…)"
+
+[[styled]]
+names = ["border_color", "border_dashed"]
+families = ["border"]
+reason = "borders are Border tokens: use Stack::border(Border::…)"
+
+[[styled]]
+names = ["paddings"]
+families = ["p", "pt", "pb", "px", "py", "pl", "pr"]
+reason = "padding is a Space token: use Stack::pad/pad_x/pad_y(Space::…)"
+
+[[styled]]
+names = ["margins"]
+families = ["m", "mt", "mb", "mx", "my", "ml", "mr"]
+reason = "Titanium has no margins: space siblings with Stack::gap(Space::…) or spacer()"
+
+[[styled]]
+families = ["gap"]
+reason = "gaps are Space tokens: use Stack::gap(Space::…)"
+
+[[styled]]
+families = ["w", "min_w", "max_w"]
+reason = "widths are Width tokens: use Stack::width(Width::…) or .fill()"
+
+[[styled]]
+families = ["h", "min_h", "max_h"]
+reason = "heights come from ControlSize (Stack::min_height), ListHeight (Stack::max_height) or .grow()"
+
+[[styled]]
+families = ["size", "min_size", "max_size", "aspect"]
+reason = "sizes are tokens: Width for boxes, Icon and ThumbSize for media"
+
+[[styled]]
+names = ["corner_radii"]
+families = ["rounded"]
+reason = "corners are Radius tokens: use Stack::radius(Radius::…)"
+
+[[styled]]
+names = ["absolute", "relative"]
+families = ["inset", "top", "bottom", "left", "right"]
+reason = "positioning belongs to Titanium overlays (Popover, Flyout, DropOverlay)"
+
+[[styled]]
+families = ["shadow"]
+reason = "Titanium is matte: only floating overlays have shadows, and their components draw them"
+
+[[styled]]
+names = [
+  "text_xs", "text_sm", "text_base", "text_lg", "text_xl", "text_2xl", "text_3xl", "text_size", "text_style",
+  "line_height", "italic", "not_italic", "underline", "line_through", "font",
+]
+families = ["font", "text_decoration"]
+reason = "type comes from Text tokens: use titanium::text(Text::…, …) and Label's italic/strike"
+
+[[styled]]
+names = [
+  "truncate", "line_clamp", "text_overflow", "whitespace_normal", "whitespace_nowrap", "text_align", "text_left",
+  "text_center", "text_right",
+]
+families = ["text_ellipsis"]
+reason = "text layout is Label's: use text(..).truncate(), or middle_trim for paths"
+
+[[styled]]
+families = ["flex", "items", "self", "justify", "content"]
+reason = "layout is a Stack's: use vstack()/hstack() with .align(Align::…), .justify(Justify::…) or .grow()"
+
+[[styled]]
+names = ["grid"]
+families = ["grid_cols", "grid_rows", "col", "row"]
+reason = "grids are Titanium components: use DataGrid, FlowList or a Table"
+
+[[styled]]
+names = ["scrollbar_width"]
+families = ["overflow"]
+reason = "scrolling is a Titanium job: use Stack::scroll(id), VirtualList or HScroll"
+
+[[styled]]
+families = ["cursor"]
+reason = "cursors belong to the Titanium component that owns the interaction"
+
+[[styled]]
+families = ["debug"]
+reason = "debug outlines don't ship: inspect layout with chase probe"
+
+[[styled]]
+families = ["*"]
+reason = "app code doesn't style GPUI elements: compose Titanium, or add the missing variant to Titanium"

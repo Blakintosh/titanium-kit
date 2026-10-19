@@ -1,0 +1,9 @@
+# Every tier starts from this file. clippy.toml files don't merge (clippy reads the nearest one to each crate), so
+# `titanium-lint gen-clippy` repeats these settings in every file it writes.
+#
+# The lints themselves are denied in the workspace's [workspace.lints.clippy]; these files only configure them.
+
+[settings]
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+too-many-lines-threshold = 100
