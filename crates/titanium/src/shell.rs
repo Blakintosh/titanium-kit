@@ -184,6 +184,7 @@ impl TitleBar {
         self.left.push(child.into_any_element());
         self
     }
+    /// A control at the right end, before the caption buttons. A press on it is a click, never a window drag.
     pub fn right(mut self, child: impl IntoElement) -> Self {
         self.right.push(child.into_any_element());
         self
@@ -195,6 +196,12 @@ impl TitleBar {
         self.caption = Some(size);
         self
     }
+}
+
+/// A title bar control, kept out of the drag region behind it: without this Windows takes a press on it for a window
+/// drag and the click never arrives (as `TopRow` does for its trailing controls).
+fn occlude(child: AnyElement) -> AnyElement {
+    div().flex().flex_none().occlude().child(child).into_any_element()
 }
 
 /// The words on the caption buttons, as tooltip and accessible name: the middle one follows the window's state
@@ -293,7 +300,7 @@ impl RenderOnce for TitleBar {
                         .child(div().ml(px(10.)).mr(px(8.)).text_color(p.fg.hsla()).child(crate::mark::mark(crate::mark::MarkSize::Small, cx)))
                         .children(self.left)
                         .child(div().flex_1())
-                        .children(self.right),
+                        .children(self.right.into_iter().map(occlude)),
                 )
                 .children(buttons)
                 .into_any_element();
@@ -309,7 +316,7 @@ impl RenderOnce for TitleBar {
                 .child(div().ml(px(10.)).mr(px(8.)).text_color(p.fg.hsla()).child(crate::mark::mark(crate::mark::MarkSize::Small, cx)))
                 .children(self.left)
                 .child(div().flex_1())
-                .children(self.right)
+                .children(self.right.into_iter().map(occlude))
                 .children(caption_names(window)),
         )
         .into_any_element()
