@@ -54,6 +54,8 @@ pub struct Button {
     hint: Option<SharedString>,
     grab: bool,
     show_reason: bool,
+    intent: Option<Intent>,
+    name: Option<SharedString>,
 }
 
 impl Button {
@@ -73,7 +75,20 @@ impl Button {
             hint: None,
             grab: false,
             show_reason: false,
+            intent: None,
+            name: None,
         }
+    }
+    /// A ghost or link button that shows a state as well as acting on it draws its text and icon in that state's
+    /// intent: the status bar's amber problem count ("⚠ 12", `Intent::Caution`). Other kinds keep their own colours.
+    pub fn intent(mut self, intent: Intent) -> Self {
+        self.intent = Some(intent);
+        self
+    }
+    /// The accessible name, when the label alone doesn't say what the button is (a count: "12" is "Problems").
+    pub fn accessible_name(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
+        self
     }
     /// A fixed width (a title bar's command box): the label takes what the icon and hint leave, cut short with "…".
     pub fn width(mut self, width: Width) -> Self {
@@ -162,10 +177,14 @@ impl RenderOnce for Button {
         } else {
             content = content.child(self.label.clone());
         }
+        if let Some(intent) = self.intent.filter(|_| matches!(self.kind, ButtonKind::Ghost | ButtonKind::Link)) {
+            content = content.text_color(Theme::hsla(Theme::get(cx).palette.intent(intent)));
+        }
         let grow = self.full_width || self.width.is_some();
         let disabled = self.disabled;
         let tip = if self.show_reason { disabled.clone().or(self.tooltip) } else { self.tooltip };
-        let button = chrome(self.id, self.label, self.kind, self.size, false, grow, disabled, tip, self.busy, self.grab, self.on_click, content, true, window, cx);
+        let name = self.name.unwrap_or(self.label);
+        let button = chrome(self.id, name, self.kind, self.size, false, grow, disabled, tip, self.busy, self.grab, self.on_click, content, true, window, cx);
         match self.width {
             Some(w) => div().flex().flex_none().w(px(w.px())).child(button).into_any_element(),
             None => button.into_any_element(),
@@ -346,7 +365,7 @@ pub fn stories() -> crate::story::Stories {
     use crate::tokens::Space;
     use gpui_kit::IntoElement as _;
 
-    vec![
+    let mut stories = vec![
         Story {
             name: "button/kinds",
             render: |_, _| {
@@ -432,6 +451,47 @@ pub fn stories() -> crate::story::Stories {
                                 IconButton::new("search", Icon::Search, "Find in log").disabled("No build output yet"),
                             ),
                     )
+                    .into_any_element()
+            },
+        },
+    ];
+    stories.extend(state_stories());
+    stories
+}
+
+/// A ghost button that shows a state (the amber problem count) and the history pair with one side idle.
+fn state_stories() -> crate::story::Stories {
+    use crate::primitives::hstack;
+    use crate::story::Story;
+    use crate::tokens::Space;
+    use gpui_kit::IntoElement as _;
+
+    vec![
+        Story {
+            name: "button/intent",
+            render: |_, _| {
+                hstack()
+                    .gap(Space::S2)
+                    .child(
+                        Button::new("problems", "1,204")
+                            .kind(ButtonKind::Ghost)
+                            .size(ControlSize::Compact)
+                            .icon(Icon::Warning)
+                            .intent(crate::theme::Intent::Caution)
+                            .accessible_name("Problems")
+                            .tooltip("Show the assets with problems"),
+                    )
+                    .child(Button::new("errors", "3 errors").kind(ButtonKind::Ghost).icon(Icon::Error).intent(crate::theme::Intent::Danger))
+                    .into_any_element()
+            },
+        },
+        Story {
+            name: "button/history",
+            render: |_, _| {
+                hstack()
+                    .gap(Space::S1)
+                    .child(IconButton::new("undo", Icon::Undo, "Undo").tooltip("Undo (Ctrl+Z)"))
+                    .child(IconButton::new("redo", Icon::Redo, "Redo").tooltip("Redo (Ctrl+Shift+Z or Ctrl+Y)").disabled("Nothing to redo"))
                     .into_any_element()
             },
         },
