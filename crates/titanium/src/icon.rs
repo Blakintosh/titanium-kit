@@ -33,8 +33,10 @@ pub enum Icon {
     CircleDashed,
     /// A program without an icon of its own.
     AppWindow,
-    /// ↶ Undo a row's change.
+    /// ↶ Undo a row's change; step back through history.
     Undo,
+    /// ↷ Step forward through history again.
+    Redo,
     /// ↑ Use the parent's value; move a row up.
     ArrowUp,
     /// ↓ Move a row down.
@@ -100,6 +102,7 @@ impl Icon {
             Icon::CircleDashed => IconName::CircleDashed,
             Icon::AppWindow => IconName::AppWindow,
             Icon::Undo => IconName::Undo2,
+            Icon::Redo => IconName::Redo2,
             Icon::ArrowUp => IconName::ArrowUp,
             Icon::ArrowDown => IconName::ArrowDown,
             Icon::ArrowLeft => IconName::ArrowLeft,
