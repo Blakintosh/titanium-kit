@@ -659,7 +659,7 @@ impl RenderOnce for RowSplitter {
             })
             .on_drag(RowDrag(key.clone()), |_, _, _, cx| cx.new(|_| NoDragPreview))
             .child({
-                let (hairline, accent, rest) = (self.hairline, p.accent.hsla(), p.border_strong.hsla());
+                let (hairline, accent, rest) = (self.hairline, p.accent.hsla(), p.border.hsla());
                 div()
                     .id("line")
                     .absolute()

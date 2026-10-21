@@ -25,8 +25,8 @@ under the hand.
 | Instant | No motion on content. Overlays fade and slide 4 px in 120 ms ease-out and leave in 80 ms. Everything else changes on the next frame. |
 
 There are four fixed themes, shared by Blackbird and Apex: **Graphite** (soft neutral dark, the default dark),
-**Slate** (soft blue dark), **Midnight** (the high-contrast dark: near-black surfaces and saturated intents, for
-those who want it) and **Light**. By default the app follows Windows, using Graphite when dark and Light when light.
+**Slate** (soft blue dark), **Midnight** (the high-contrast dark: near-black neutral surfaces, every hairline and
+pane edge at 3:1 or more, text near white; what a Windows dark contrast theme maps to) and **Light**. By default the app follows Windows, using Graphite when dark and Light when light.
 There is no theme editor and no fifth theme.
 
 ## Tokens
@@ -52,21 +52,21 @@ literal. It sees `Space::S3`, `Fg::Muted` and `Intent::Danger`.
 
 | Role | Graphite | Slate | Midnight | Light | Use |
 |---|---|---|---|---|---|
-| `Surface::Base` | 0.225 0.005 250 | 0.240 0.018 255 | 0.170 0.004 250 | 0.955 0.004 250 | Window and Mica tint, title bar |
-| `Surface::Card` | 0.255 0.006 250 | 0.272 0.020 255 | 0.205 0.004 250 | 0.985 0.002 250 | The main content card |
-| `Surface::Sunken` | 0.238 0.005 250 | 0.254 0.018 255 | 0.182 0.004 250 | 0.968 0.003 250 | Log, code, wells |
-| `Surface::Raised` | 0.292 0.007 250 | 0.310 0.022 255 | 0.240 0.005 250 | 0.995 0.001 250 | Inputs, secondary buttons |
-| `Surface::Overlay` | 0.285 0.007 250 | 0.302 0.022 255 | 0.230 0.005 250 | 0.995 0.001 250 | Menus, popovers, dialogs |
+| `Surface::Base` | 0.225 0.005 250 | 0.240 0.018 255 | 0.100 0.000 250 | 0.955 0.004 250 | Window and Mica tint, title bar |
+| `Surface::Card` | 0.255 0.006 250 | 0.272 0.020 255 | 0.170 0.000 250 | 0.985 0.002 250 | The main content card |
+| `Surface::Sunken` | 0.238 0.005 250 | 0.254 0.018 255 | 0.135 0.000 250 | 0.968 0.003 250 | Log, code, wells |
+| `Surface::Raised` | 0.292 0.007 250 | 0.310 0.022 255 | 0.220 0.000 250 | 0.995 0.001 250 | Inputs, secondary buttons |
+| `Surface::Overlay` | 0.285 0.007 250 | 0.302 0.022 255 | 0.210 0.000 250 | 0.995 0.001 250 | Menus, popovers, dialogs |
 | `Surface::Hover` | +0.030 L | +0.030 L | +0.035 L | −0.025 L | Derived, never set by hand |
-| `Border::Default` | 0.335 0.008 250 | 0.355 0.022 255 | 0.290 0.006 250 | 0.885 0.005 250 | Hairlines |
-| `Border::Strong` | 0.405 0.010 250 | 0.425 0.024 255 | 0.370 0.008 250 | 0.815 0.007 250 | Input edges, dividers that carry structure |
-| `Fg::Default` | 0.905 0.006 250 | 0.910 0.012 255 | 0.930 0.004 250 | 0.285 0.012 250 | Text |
-| `Fg::Muted` | 0.785 0.010 250 | 0.790 0.016 255 | 0.775 0.008 250 | 0.455 0.012 250 | Secondary text, labels in toolbars |
-| `Fg::Subtle` | 0.700 0.010 250 | 0.705 0.016 255 | 0.685 0.008 250 | 0.515 0.010 250 | Line numbers, placeholders, hints |
-| `Intent::Accent` | 0.785 0.095 185 | 0.795 0.090 190 | 0.780 0.120 185 | 0.515 0.090 190 | Primary button, focus ring, selection, links |
-| `Intent::Caution` | 0.820 0.105 80 | 0.820 0.105 80 | 0.810 0.130 80 | 0.585 0.120 70 | Warnings, "changed this session" |
-| `Intent::Danger` | 0.815 0.135 18 | 0.825 0.135 18 | 0.835 0.170 15 | 0.535 0.160 20 | Errors, destructive |
-| `Intent::Positive` | 0.780 0.110 155 | 0.780 0.110 155 | 0.770 0.140 155 | 0.570 0.110 155 | Succeeded |
+| `Border::Default` | 0.335 0.008 250 | 0.355 0.022 255 | 0.600 0.000 250 | 0.885 0.005 250 | Hairlines |
+| `Border::Strong` | 0.405 0.010 250 | 0.425 0.024 255 | 0.740 0.000 250 | 0.815 0.007 250 | Input edges, dividers that carry structure |
+| `Fg::Default` | 0.905 0.006 250 | 0.910 0.012 255 | 0.975 0.000 250 | 0.285 0.012 250 | Text |
+| `Fg::Muted` | 0.800 0.010 250 | 0.805 0.016 255 | 0.890 0.000 250 | 0.455 0.012 250 | Secondary text, labels in toolbars |
+| `Fg::Subtle` | 0.700 0.010 250 | 0.705 0.016 255 | 0.820 0.000 250 | 0.515 0.010 250 | Line numbers, placeholders, hints |
+| `Intent::Accent` | 0.785 0.095 185 | 0.795 0.090 190 | 0.830 0.100 185 | 0.515 0.085 190 | Primary button, focus ring, selection, links |
+| `Intent::Caution` | 0.820 0.105 80 | 0.820 0.105 80 | 0.860 0.110 80 | 0.560 0.110 70 | Warnings, "changed this session" |
+| `Intent::Danger` | 0.815 0.100 18 | 0.825 0.095 18 | 0.800 0.110 15 | 0.535 0.160 20 | Errors, destructive |
+| `Intent::Positive` | 0.780 0.110 155 | 0.780 0.110 155 | 0.820 0.120 155 | 0.550 0.110 155 | Succeeded |
 | `OnIntent::*` | Dark ink at 0.20 L for dark themes | same | same | White for Light | Text on a filled intent |
 | `Kind::A..D` | Four category hues (Apex asset kinds) | | | | Only as a 6 px dot or bar, never as text colour |
 

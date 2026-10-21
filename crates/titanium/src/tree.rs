@@ -49,9 +49,9 @@ pub enum TreeRow {
     Group(TreeGroup),
 }
 
-/// The pixels each nesting level indents a row: enough to read the nesting, little enough that a name three levels
-/// down keeps its room in a narrow pane.
-pub const INDENT: f32 = 14.0;
+/// The pixels each nesting level indents a row: enough to read the nesting (the chevrons and glyphs line up by
+/// level), little enough that a name three levels down keeps its room in a narrow pane.
+pub const INDENT: f32 = 10.0;
 
 /// An item row, built up from its key and title. `TreeRow::Item` is the same row at depth 0 with none of the
 /// extras, kept so existing trees compile unchanged.
@@ -463,7 +463,7 @@ fn header_row(
         .border_1()
         .rounded(px(4.))
         .border_color(if on_cursor { p.accent.hsla() } else { gpui_kit::transparent_black() })
-        .pl(px(10. + INDENT * f32::from(depth)))
+        .pl(px(6. + INDENT * f32::from(depth)))
         .pr(px(10.))
         .flex()
         .items_center()
@@ -577,7 +577,7 @@ fn marks(m: Marks, p: &Palette) -> gpui_kit::Div {
             .children((n > 0).then(|| n.to_string()))
             .tooltip(move |window, cx| crate::tooltip::view(tip, window, cx))
     };
-    let mut row = div().flex_none().min_w(px(22.)).flex().items_center().justify_end().gap(px(4.));
+    let mut row = div().flex_none().flex().items_center().justify_end().gap(px(4.));
     if m.changed {
         let caution = p.caution.hsla();
         let dot = div().size(px(7.)).rounded_full().bg(caution).into_any_element();
@@ -644,11 +644,12 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
                 .test_support()
                 .w_full()
                 .h(px(ctx.row_height))
-                .pl(px(10. + INDENT * f32::from(depth)))
+                // A derived item's ↳ stands in the indent it nests by, so it costs its name no room.
+                .pl(px(6. + INDENT * f32::from(if derived { depth.saturating_sub(1) } else { depth })))
                 .pr(px(12.))
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(4.))
                 .cursor_pointer()
                 // The selection bar's 3 px is always there, so selecting a row doesn't shift its content.
                 .border_l(px(3.))
@@ -657,7 +658,7 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
                 .children((chevron.is_none() && chevron_gap).then(|| div().flex_none().w(px(16.))))
                 .child(first)
                 .children(cells.into_iter().zip(widths.iter()).map(|(cell, w)| div().flex_none().w(px(*w)).child(render_cell(cell, cx))))
-                .children((changed || problem || chevron_gap).then(|| marks(Marks { changed, problem, ..Marks::default() }, &p)));
+                .children((changed || problem).then(|| marks(Marks { changed, problem, ..Marks::default() }, &p)));
             el = if selected {
                 let anchor = anchor.clone();
                 // A tint, the 3 px bar and a 1 px outline: the outline is what reaches 3:1 against the pane in every
@@ -761,13 +762,14 @@ fn first_column(
         .min_w_0()
         .flex()
         .items_center()
-        .gap(px(6.))
+        .gap(px(4.))
         .overflow_hidden()
         .children(favourite.then(|| div().flex_none().text_color(p.caution.hsla()).child(Icon::Star.xsmall())))
         .children(derived.then(|| {
             div()
                 .id("derived")
                 .flex_none()
+                .w(px(INDENT - 4.))
                 .text_color(faint.hsla())
                 .text_size(px(12.))
                 .child("↳")
