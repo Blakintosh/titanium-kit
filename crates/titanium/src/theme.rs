@@ -174,6 +174,59 @@ impl Palette {
     }
 }
 
+impl Palette {
+    /// Every role from a Windows contrast theme's colours, so the app draws in the colours the user chose
+    /// (WCAG 1.4.11 / forced colours). Surfaces are the window colour and every edge is the text colour; meaning
+    /// that a theme carries in hue (changed, problems, kinds) keeps its shape and text, drawn in the text or link
+    /// colour.
+    pub fn from_contrast(c: &winx::accessibility::ContrastColors) -> Palette {
+        let o = Oklch::from_srgb8;
+        let (window, text, link) = (o(c.window), o(c.window_text), o(c.hotlight));
+        Palette {
+            base: window,
+            card: window,
+            sunken: window,
+            raised: o(c.btn_face),
+            overlay: window,
+            hover: o(c.btn_face),
+            border: text,
+            border_strong: text,
+            fg: text,
+            muted: text,
+            subtle: text,
+            accent: o(c.highlight),
+            on_accent: o(c.highlight_text),
+            caution: link,
+            danger: link,
+            positive: link,
+            on_intent: window,
+            kind_a: text,
+            kind_b: text,
+            kind_c: text,
+            kind_d: text,
+        }
+    }
+}
+
+/// A Windows contrast theme's palette, while the app follows one: it wins over every theme's tokens.
+struct ContrastPalette(Palette);
+
+impl Global for ContrastPalette {}
+
+/// Follow (`Some`) or stop following (`None`) a Windows contrast theme's colours, and redraw.
+pub fn set_contrast(colors: Option<&winx::accessibility::ContrastColors>, cx: &mut App) {
+    match colors {
+        Some(c) => cx.set_global(ContrastPalette(Palette::from_contrast(c))),
+        None => {
+            if cx.has_global::<ContrastPalette>() {
+                cx.remove_global::<ContrastPalette>();
+            }
+        }
+    }
+    let id = cx.try_global::<Theme>().map_or(ThemeId::default(), |t| t.id);
+    Theme::set(id, cx);
+}
+
 const THEMES_JSON: &str = include_str!("../tokens/themes.json");
 
 /// All four palettes, parsed once from the embedded token file.
@@ -247,8 +300,9 @@ impl Theme {
     /// Every `ThemeId` is in the token file (checked by `tests/tokens.rs`), so the lookup can't miss
     /// in a tested build; if it somehow does, the current theme stays.
     pub fn set(id: ThemeId, cx: &mut App) {
+        let contrast = cx.try_global::<ContrastPalette>().map(|c| c.0);
         let live = cx.try_global::<LiveTokens>().and_then(|l| l.0.get(&id).copied());
-        let Some(palette) = live.or_else(|| palettes().get(&id).copied()) else { return };
+        let Some(palette) = contrast.or(live).or_else(|| palettes().get(&id).copied()) else { return };
         let backdrop = cx.try_global::<Theme>().is_some_and(|t| t.backdrop);
         cx.set_global(Theme { id, palette, backdrop });
         sync_kit(id, &palette, cx);

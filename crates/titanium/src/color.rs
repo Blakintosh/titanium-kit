@@ -60,6 +60,22 @@ impl Oklch {
         Rgba { r, g, b, a: self.alpha }.into()
     }
 
+    /// An 8-bit sRGB colour (a Windows system colour) as OKLCH.
+    pub fn from_srgb8([r, g, b]: [u8; 3]) -> Self {
+        let lin = |v: u8| {
+            let v = f32::from(v) / 255.0;
+            if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        let (r, g, b) = (lin(r), lin(g), lin(b));
+        let l = (0.412_221_47 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+        let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+        let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+        let ok_l = 0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s;
+        let a = 1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s;
+        let bb = 0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s;
+        Oklch { l: ok_l, c: a.hypot(bb), h: bb.atan2(a).to_degrees().rem_euclid(360.0), alpha: 1.0 }
+    }
+
     /// The same colour at a different alpha (used for tints such as `accent-soft`).
     pub fn with_alpha(self, alpha: f32) -> Self {
         Oklch { alpha, ..self }
