@@ -464,7 +464,7 @@ impl RenderOnce for Card {
         let p = &Theme::get(cx).palette;
         let mut d = div().relative().flex().flex_col().min_w_0().min_h_0().overflow_hidden();
         if !self.flat {
-            d = d.border_1().border_color(p.border.hsla()).rounded(Radius::Xl.px());
+            d = d.border_1().border_color(p.border_strong.hsla()).rounded(Radius::Xl.px());
             d = if self.holed { d.child(crate::holes::surface_around(crate::theme::Surface::Card, Radius::Xl)) } else { d.bg(p.card.hsla()) };
         }
         if self.grow {

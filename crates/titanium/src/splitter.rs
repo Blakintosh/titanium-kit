@@ -154,7 +154,7 @@ impl RenderOnce for Splitter {
         let resize = self.on_resize.clone();
         let reset = self.on_reset.clone();
         let accent = p.accent.hsla();
-        let (hairline, rest) = (self.hairline, p.border.hsla());
+        let (hairline, rest) = (self.hairline, p.border_strong.hsla());
         let mut handle = div()
             .id(self.id)
             .group(key.clone())
