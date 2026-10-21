@@ -49,8 +49,9 @@ pub enum TreeRow {
     Group(TreeGroup),
 }
 
-/// The pixels each nesting level indents a row.
-pub const INDENT: f32 = 24.0;
+/// The pixels each nesting level indents a row: enough to read the nesting, little enough that a name three levels
+/// down keeps its room in a narrow pane.
+pub const INDENT: f32 = 14.0;
 
 /// An item row, built up from its key and title. `TreeRow::Item` is the same row at depth 0 with none of the
 /// extras, kept so existing trees compile unchanged.
@@ -66,8 +67,13 @@ pub struct TreeNode {
     pub selected: bool,
     /// The category dot before the title.
     pub kind: Option<Kind>,
-    /// Nesting level; each level indents 24 px.
+    /// Nesting level; each level indents [`INDENT`].
     pub depth: u8,
+    /// A glyph naming what the item is (its asset type), drawn in its kind's colour where the kind dot would be: a
+    /// shape as well as a hue, so it reads without colour.
+    pub glyph: Option<SharedString>,
+    /// Derived from the item it sits under: a ↳ before the glyph says so.
+    pub derived: bool,
     /// The part of `title` (a byte range) that matched the search, drawn bold and underlined.
     pub match_range: Option<Range<usize>>,
     pub cells: Vec<Cell>,
@@ -106,6 +112,16 @@ impl TreeNode {
         self.kind = Some(kind);
         self
     }
+    /// A type glyph in place of the kind dot (coloured by the kind when there is one).
+    pub fn glyph(mut self, glyph: impl Into<SharedString>) -> Self {
+        self.glyph = Some(glyph.into());
+        self
+    }
+    /// Marks the item as derived from the one it sits under.
+    pub fn derived(mut self, derived: bool) -> Self {
+        self.derived = derived;
+        self
+    }
     pub fn favourite(mut self, favourite: bool) -> Self {
         self.favourite = favourite;
         self
@@ -133,12 +149,12 @@ impl TreeNode {
         self.tag = Some(tag.into());
         self
     }
-    /// The ● mark: changed this session.
+    /// The changed mark (a dot in an outlined chip): changed this session.
     pub fn changed(mut self, changed: bool) -> Self {
         self.changed = changed;
         self
     }
-    /// The ⚠ mark: has validation problems.
+    /// The problems mark (a warning triangle in an outlined chip).
     pub fn problem(mut self, problem: bool) -> Self {
         self.problem = problem;
         self
@@ -161,7 +177,7 @@ pub struct TreeGroup {
     pub label: SharedString,
     pub count: Option<usize>,
     pub collapsed: bool,
-    /// Nesting level; each level indents 24 px.
+    /// Nesting level; each level indents [`INDENT`].
     pub depth: u8,
     /// Shown on hover when the label is shortened (a GDT's file name without folder or extension).
     pub tooltip: Option<SharedString>,
@@ -171,6 +187,9 @@ pub struct TreeGroup {
     pub changed: bool,
     /// Something under this group has validation problems (⚠ at the row's end).
     pub problem: bool,
+    /// How many items under it are changed, and have problems: the marks say the number when it is over 0.
+    pub changed_count: usize,
+    pub problem_count: usize,
     /// Draws a pin mark after the label (a pinned GDT).
     pub pinned: bool,
     /// A section heading ("Pinned", "All assets"): a small faint caption with no chevron that nothing folds.
@@ -192,6 +211,14 @@ impl TreeGroup {
     }
     pub fn problem(mut self, problem: bool) -> Self {
         self.problem = problem;
+        self
+    }
+    /// The numbers the ✎ and ⚠ marks say ("✎ 2", "⚠ 56"); a count over 0 lights its mark.
+    pub fn counts(mut self, changed: usize, problems: usize) -> Self {
+        self.changed_count = changed;
+        self.problem_count = problems;
+        self.changed |= changed > 0;
+        self.problem |= problems > 0;
         self
     }
     pub fn pinned(mut self, pinned: bool) -> Self {
@@ -221,6 +248,11 @@ pub trait TreeSource: 'static {
     fn row(&self, index: usize, cx: &App) -> Option<TreeRow>;
     /// The right-click menu for an item row.
     fn context_menu(&self, index: usize, cx: &App) -> Vec<MenuEntry>;
+    /// Marks on the scrollbar's track: where in the list (0 at the top, 1 at the bottom) something changed or has
+    /// problems, so it can be found without scrolling. None by default.
+    fn scroll_marks(&self, _cx: &App) -> Vec<crate::list::ScrollMark> {
+        Vec::new()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -255,6 +287,7 @@ pub struct TreeTable<S: TreeSource> {
     columns: Columns,
     on_event: Option<TreeHandler>,
     key_context: &'static str,
+    row_height: f32,
 }
 
 impl<S: TreeSource> TreeTable<S> {
@@ -273,7 +306,14 @@ impl<S: TreeSource> TreeTable<S> {
             columns,
             on_event: None,
             key_context: "TreeTable",
+            row_height: ROW_HEIGHT,
         }
+    }
+
+    /// The rows' height: 30 px by default; 24 px for a compact list.
+    pub fn row_height(mut self, height: f32) -> Self {
+        self.row_height = height;
+        self
     }
 
     /// The key context the tree sets, so an app can bind keys that work only while the tree has focus.
@@ -321,7 +361,10 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
             .children(self.columns.rest.iter().map(|(name, width)| div().flex_none().w(px(*width)).child(name.clone())));
         let entity = self.source.clone();
         let handler = self.on_event.clone();
-        let keys = keyboard(self.source.clone(), self.on_event.clone(), cursor.clone(), self.scroll.clone());
+        let keys = keyboard(self.source.clone(), self.on_event.clone(), cursor.clone(), self.scroll.clone(), self.row_height);
+        let row_height = self.row_height;
+        let scroll_marks: Vec<(f32, gpui_kit::Hsla)> =
+            self.source.read(cx).scroll_marks(cx).into_iter().map(|m| (m.at, Theme::get(cx).palette.intent(m.intent).hsla())).collect();
         let cursor_for_rows = cursor.clone();
         let focused = focus.is_focused(window);
         let widths: Rc<Vec<f32>> = Rc::new(self.columns.rest.iter().map(|(_, w)| *w).collect());
@@ -354,7 +397,7 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
             .font_family(face.family())
             .text_color(p.fg.hsla())
             .child(header)
-            .child(crate::list::with_scrollbar(
+            .child(crate::list::with_marked_scrollbar(
                 uniform_list(list_id, count, move |range, _, cx| {
                     let rows: Vec<(usize, TreeRow, Vec<MenuEntry>)> = {
                         let source = entity.read(cx);
@@ -381,6 +424,7 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
                                 anchor: &anchor_for_rows,
                                 cursor: &cursor_for_rows,
                                 on_cursor,
+                                row_height,
                             };
                             render_row(i, row, menu, &ctx, cx)
                         })
@@ -389,6 +433,7 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
                 .size_full()
                 .track_scroll(&self.scroll),
                 &self.scroll,
+                scroll_marks,
             ))
     }
 }
@@ -398,13 +443,14 @@ fn header_row(
     index: usize,
     group: TreeGroup,
     on_cursor: bool,
+    row_height: f32,
     p: &Palette,
 ) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + use<> {
-    let TreeGroup { label, count, collapsed, depth, tooltip, suffix, changed, problem, pinned, heading } = group;
+    let TreeGroup { label, count, collapsed, depth, tooltip, suffix, changed, problem, changed_count, problem_count, pinned, heading } = group;
     let _ = heading;
     // A top-level group (a GDT) leads at 14 px, a type group under it (image, xmodel) at 13. Rows keep the list's one
     // height: it spaces rows by the first row's, and a wrapper slot to absorb taller rows swallowed row clicks.
-    let (height, size) = if depth == 0 { (ROW_HEIGHT, 14.) } else { (28., 13.) };
+    let (height, size) = if depth == 0 { (row_height, 14.) } else { (row_height - 2., 13.) };
     let mut el = div()
         .id(("header", index))
         .role(Role::RowHeader)
@@ -441,7 +487,7 @@ fn header_row(
                 .text_color(p.subtle.hsla())
                 .child(n.to_string())
         }))
-        .child(marks(changed, problem, p));
+        .child(marks(Marks { changed, problem, changed_count, problem_count }, p));
     if let Some(tip) = tooltip {
         el = el.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
     }
@@ -498,22 +544,50 @@ fn heading_row(index: usize, label: SharedString, p: &Palette) -> AnyElement {
         .into_any_element()
 }
 
-/// The marks at a row's end: a slot each for ● changed this session and ⚠ has problems, kept on every row whether
-/// lit or not so they line up down the list and one appearing never shortens a name.
-fn marks(changed: bool, problem: bool, p: &Palette) -> gpui_kit::Div {
-    let mut dot = div().id("mark-changed").size(px(12.)).flex().items_center().justify_center();
-    if changed {
-        dot = dot
-            .child(div().size(px(6.)).rounded_full().bg(p.caution.hsla()))
-            .tooltip(|window, cx| crate::tooltip::view("Changed this session", window, cx));
+/// What a row's end says: changed this session, has problems, and how many under a group.
+#[derive(Clone, Copy, Default)]
+struct Marks {
+    changed: bool,
+    problem: bool,
+    changed_count: usize,
+    problem_count: usize,
+}
+
+/// The marks at a row's end: changed this session (a filled dot) and has problems (a warning triangle), each an
+/// outlined chip in its intent's colour, with a count on a group. Two shapes and an outline as well as two colours,
+/// so they read for low vision and colour blindness alike (issue #1: a 6 px dot wasn't enough). The icons are the
+/// kit's own vectors: the text ⚠ falls back to a colour emoji.
+fn marks(m: Marks, p: &Palette) -> gpui_kit::Div {
+    let chip = |id: &'static str, symbol: AnyElement, n: usize, color: gpui_kit::Hsla, tip: &'static str| {
+        div()
+            .id(id)
+            .flex_none()
+            .h(px(18.))
+            .px(px(4.))
+            .gap(px(3.))
+            .flex()
+            .items_center()
+            .rounded(px(3.))
+            .border_1()
+            .border_color(color)
+            .text_color(color)
+            .text_size(px(11.5))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .child(symbol)
+            .children((n > 0).then(|| n.to_string()))
+            .tooltip(move |window, cx| crate::tooltip::view(tip, window, cx))
+    };
+    let mut row = div().flex_none().min_w(px(22.)).flex().items_center().justify_end().gap(px(4.));
+    if m.changed {
+        let caution = p.caution.hsla();
+        let dot = div().size(px(7.)).rounded_full().bg(caution).into_any_element();
+        row = row.child(chip("mark-changed", dot, m.changed_count, caution, "Changed this session"));
     }
-    let mut warn = div().id("mark-problem").size(px(14.)).flex().items_center().justify_center().text_color(p.danger.hsla());
-    if problem {
-        warn = warn
-            .child(Icon::Warning.xsmall())
-            .tooltip(|window, cx| crate::tooltip::view("Has validation problems", window, cx));
+    if m.problem {
+        let icon = Icon::Warning.xsmall().into_any_element();
+        row = row.child(chip("mark-problem", icon, m.problem_count, p.danger.hsla(), "Has validation problems"));
     }
-    div().flex_none().w(px(30.)).flex().items_center().justify_between().child(dot).child(warn)
+    row
 }
 
 /// What a row needs from the tree around it.
@@ -524,6 +598,7 @@ struct RowCtx<'a> {
     cursor: &'a Entity<Option<usize>>,
     /// The keyboard is on this row (and the tree has focus).
     on_cursor: bool,
+    row_height: f32,
 }
 
 fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>, cx: &App) -> AnyElement {
@@ -543,23 +618,23 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
     };
     match row {
         TreeRow::Header { label, count, collapsed } => with_menu(
-            header_row(index, TreeGroup::new(label, collapsed).count(count), on_cursor, &p)
+            header_row(index, TreeGroup::new(label, collapsed).count(count), on_cursor, ctx.row_height, &p)
                 .on_click(emit(TreeEvent::ToggleGroup { index })),
             menu,
         ),
         TreeRow::Group(group) if group.heading => heading_row(index, group.label, &p),
         TreeRow::Group(group) => {
-            with_menu(header_row(index, group, on_cursor, &p).on_click(emit(TreeEvent::ToggleGroup { index })), menu)
+            with_menu(header_row(index, group, on_cursor, ctx.row_height, &p).on_click(emit(TreeEvent::ToggleGroup { index })), menu)
         }
         row @ (TreeRow::Item { .. } | TreeRow::Node(_)) => {
-            let TreeNode { key, title, subtitle, suffix, favourite, selected, kind, depth, match_range, cells, italic, tag, changed, problem, chevron, chevron_gap } = match row {
+            let TreeNode { key, title, subtitle, suffix, favourite, selected, kind, depth, glyph, derived, match_range, cells, italic, tag, changed, problem, chevron, chevron_gap } = match row {
                 TreeRow::Item { key, title, subtitle, favourite, selected, cells } => {
                     TreeNode { key, title, subtitle, favourite, selected, cells, ..Default::default() }
                 }
                 TreeRow::Node(node) => node,
                 _ => return div().into_any_element(),
             };
-            let first = first_column(&title, match_range, favourite, kind, suffix, subtitle, italic, tag, &p);
+            let first = first_column(&title, match_range, Lead { favourite, kind, glyph, derived }, suffix, subtitle, italic, tag, selected, &p);
             let mut el = div()
                 .id(SharedString::from(format!("p:{key}")))
                 .role(Role::TreeItem)
@@ -568,25 +643,29 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
                 .aria_selected(selected)
                 .test_support()
                 .w_full()
-                .h(px(ROW_HEIGHT))
+                .h(px(ctx.row_height))
                 .pl(px(10. + INDENT * f32::from(depth)))
                 .pr(px(12.))
                 .flex()
                 .items_center()
                 .gap(px(8.))
                 .cursor_pointer()
-                // The selection bar's 2 px is always there, so selecting a row doesn't shift its content.
-                .border_l_2()
+                // The selection bar's 3 px is always there, so selecting a row doesn't shift its content.
+                .border_l(px(3.))
                 .border_color(gpui_kit::transparent_black())
                 .children(chevron.map(|collapsed| chevron_button(index, collapsed, emit(TreeEvent::ToggleGroup { index }), &p)))
                 .children((chevron.is_none() && chevron_gap).then(|| div().flex_none().w(px(16.))))
                 .child(first)
                 .children(cells.into_iter().zip(widths.iter()).map(|(cell, w)| div().flex_none().w(px(*w)).child(render_cell(cell, cx))))
-                .children((changed || problem || chevron_gap).then(|| marks(changed, problem, &p)));
+                .children((changed || problem || chevron_gap).then(|| marks(Marks { changed, problem, ..Marks::default() }, &p)));
             el = if selected {
                 let anchor = anchor.clone();
-                el.bg(p.accent.with_alpha(0.15).hsla())
+                // A tint, the 3 px bar and a 1 px outline: the outline is what reaches 3:1 against the pane in every
+                // theme (the tint alone was 1.1:1 in Light), and it holds while the tree doesn't have the keyboard.
+                el.relative()
+                    .bg(p.accent.with_alpha(0.18).hsla())
                     .border_color(p.accent.hsla())
+                    .child(div().absolute().inset_0().border_1().border_color(p.accent.hsla()))
                     .on_prepaint(move |bounds, _, cx| anchor.update(cx, |a, _| *a = Some(bounds)))
             } else {
                 el.hover(move |s| s.bg(p.hover.hsla()))
@@ -651,31 +730,72 @@ fn with_menu(
     }
 }
 
-/// The first column of an item row: favourite star, kind dot, title, then the faint suffix and subtitle.
+/// What leads an item's title: the favourite star, the derived arrow, and the type glyph or kind dot.
+struct Lead {
+    favourite: bool,
+    kind: Option<Kind>,
+    glyph: Option<SharedString>,
+    derived: bool,
+}
+
+/// The first column of an item row: favourite star, ↳ when derived, type glyph (or kind dot), title, then the
+/// outlined tag, the faint suffix and the subtitle.
+#[allow(clippy::too_many_arguments, reason = "the parts of one row's first column")]
 fn first_column(
     title: &SharedString,
     match_range: Option<Range<usize>>,
-    favourite: bool,
-    kind: Option<Kind>,
+    lead: Lead,
     suffix: Option<SharedString>,
     subtitle: Option<SharedString>,
     italic: bool,
     tag: Option<SharedString>,
+    selected: bool,
     p: &Palette,
 ) -> gpui_kit::Div {
+    let Lead { favourite, kind, glyph, derived } = lead;
+    // Faint text on the selection tint falls under 4.5:1 in the dark themes: it steps up to muted there.
+    let faint = if selected { p.muted } else { p.subtle };
+    let glyph_color = kind.map_or(p.muted, |k| p.kind(k));
     div()
         .flex_1()
         .min_w_0()
         .flex()
         .items_center()
-        .gap(px(8.))
+        .gap(px(6.))
         .overflow_hidden()
         .children(favourite.then(|| div().flex_none().text_color(p.caution.hsla()).child(Icon::Star.xsmall())))
-        .children(kind.map(|k| div().flex_none().size(px(6.)).rounded_full().bg(p.kind(k).hsla())))
+        .children(derived.then(|| {
+            div()
+                .id("derived")
+                .flex_none()
+                .text_color(faint.hsla())
+                .text_size(px(12.))
+                .child("↳")
+                .tooltip(|window, cx| crate::tooltip::view("Derived from the asset above", window, cx))
+        }))
+        .children(match glyph {
+            Some(g) => Some(
+                div().flex_none().w(px(14.)).flex().justify_center().text_size(px(13.)).text_color(glyph_color.hsla()).child(g).into_any_element(),
+            ),
+            None => kind.map(|k| div().flex_none().size(px(6.)).rounded_full().bg(p.kind(k).hsla()).into_any_element()),
+        })
         .child(title_element(title.clone(), match_range, italic))
-        .children(tag.map(|t| div().flex_none().child(Badge::new(t))))
-        .children(suffix.map(|s| div().flex_none().max_w(px(140.)).truncate().text_size(px(12.)).text_color(p.subtle.hsla()).child(s)))
-        .children(subtitle.map(|s| div().min_w_0().truncate().text_color(p.subtle.hsla()).child(s)))
+        .children(tag.map(|t| {
+            div()
+                .flex_none()
+                .h(px(18.))
+                .px(px(4.))
+                .flex()
+                .items_center()
+                .rounded(px(3.))
+                .border_1()
+                .border_color(p.border_strong.hsla())
+                .text_color(p.muted.hsla())
+                .text_size(px(11.5))
+                .child(t)
+        }))
+        .children(suffix.map(|s| div().flex_none().max_w(px(140.)).truncate().text_size(px(12.)).text_color(faint.hsla()).child(s)))
+        .children(subtitle.map(|s| div().min_w_0().truncate().text_color(faint.hsla()).child(s)))
 }
 
 /// An item's title in the data face. It gives way first (an ellipsis), so the cells to its right always stay on
@@ -753,6 +873,7 @@ fn keyboard<S: TreeSource>(
     handler: Option<TreeHandler>,
     cursor: Entity<Option<usize>>,
     scroll: UniformListScrollHandle,
+    row_height: f32,
 ) -> impl Fn(&gpui_kit::KeyDownEvent, &mut Window, &mut App) + 'static {
     move |event: &gpui_kit::KeyDownEvent, window: &mut Window, cx: &mut App| {
         let k = &event.keystroke;
@@ -773,7 +894,7 @@ fn keyboard<S: TreeSource>(
             (0..count).find(|&i| matches!(src.row(i, cx), Some(TreeRow::Node(n)) if n.selected)
                 || matches!(src.row(i, cx), Some(TreeRow::Item { selected: true, .. })))
         });
-        let page = crate::list::rows_per_page(&scroll, ROW_HEIGHT).max(1);
+        let page = crate::list::rows_per_page(&scroll, row_height).max(1);
         let target = match k.key.as_str() {
             "down" => Some(at.map_or(0, |a| (a + 1).min(count - 1))),
             "up" => Some(at.map_or(0, |a| a.saturating_sub(1))),

@@ -18,6 +18,14 @@ use crate::tokens::Text;
 /// The track is also an accessible scroll bar whose value says where the list is ("fits", or "120 of 1840 px"),
 /// which screen readers announce and Chase scenarios check.
 pub(crate) fn with_scrollbar(list: impl IntoElement, scroll: &UniformListScrollHandle) -> gpui_kit::Div {
+    with_marked_scrollbar(list, scroll, Vec::new())
+}
+
+/// [`with_scrollbar`] with marks on the track: each `(at, colour)` is a tick `at` of the way down (0 top, 1 bottom).
+pub(crate) fn with_marked_scrollbar(list: impl IntoElement, scroll: &UniformListScrollHandle, marks: Vec<(f32, gpui_kit::Hsla)>) -> gpui_kit::Div {
+    let ticks = marks.into_iter().map(|(at, color)| {
+        div().absolute().right(px(1.)).w(px(8.)).h(px(3.)).rounded(px(1.)).bg(color).top(gpui_kit::relative(at.clamp(0.0, 0.995)))
+    });
     div()
         .relative()
         .size_full()
@@ -37,7 +45,17 @@ pub(crate) fn with_scrollbar(list: impl IntoElement, scroll: &UniformListScrollH
                 .aria_value(scroll_position(scroll))
                 .test_support(),
         )
+        // The marks sit on the track, under the thumb.
+        .child(div().absolute().top_0().right_0().bottom_0().w(px(10.)).children(ticks))
         .child(Scrollbar::vertical(scroll).mode(ScrollbarMode::Always))
+}
+
+/// A mark on a list's scrollbar track: `at` is how far down the list (0 top, 1 bottom), drawn in `intent`'s colour
+/// (caution: changed, danger: problems).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScrollMark {
+    pub at: f32,
+    pub intent: crate::theme::Intent,
 }
 
 /// How many rows of `row_height` the list shows at once, at least 1: Page Up and Page Down move by this.
