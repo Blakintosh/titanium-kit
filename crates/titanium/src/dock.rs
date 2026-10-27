@@ -561,6 +561,7 @@ pub fn target_at(root: Rect, areas: &[(AreaId, Rect)], x: f32, y: f32, edges: bo
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used, clippy::panic)] // a failed setup should stop the test with its reason
 mod tests {
     use super::*;
 

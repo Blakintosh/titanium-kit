@@ -143,6 +143,19 @@ fn ap_rnd_01_a_forced_warp_device_reports_itself() {
     assert!(matches!(gpu.feature_level(), 0xb000 | 0xb100), "{:#x}", gpu.feature_level());
     assert_eq!(gpu.adapter_luid().len(), 8);
     assert_eq!(gpu.removed_reason(), None);
+    // The adapter's details: WARP is Microsoft's (0x1414) and has no video memory of its own.
+    let info = gpu.adapter_info();
+    assert_eq!(info.name, gpu.adapter_name());
+    assert_eq!(info.vendor_id, 0x1414, "{info:?}");
+    assert_eq!(info.dedicated_video_memory, 0, "{info:?}");
+}
+
+#[test]
+fn a_hardware_device_reports_memory_and_a_driver_version() {
+    let Ok(gpu) = Gpu::create(GpuOptions::default()) else { return };
+    let info = gpu.adapter_info();
+    assert!(info.dedicated_video_memory + info.shared_system_memory > 0, "{info:?}");
+    assert!(info.driver_version.as_deref().is_some_and(|v| v.split('.').count() == 4), "{info:?}");
 }
 
 #[test]
@@ -164,6 +177,7 @@ fn ap_rnd_01_a_host_reports_its_adapter_and_forced_warp() {
     let status = host.status();
     assert!(status.warp, "{status:?}");
     assert!(!status.adapter.is_empty());
+    assert_eq!(status.adapter_info.name, status.adapter);
     assert_eq!(status.error, None);
     host.shutdown();
 }

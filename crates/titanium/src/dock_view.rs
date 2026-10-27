@@ -15,8 +15,10 @@ use gpui_kit::{
 
 use crate::dock::{AreaId, Axis, DockEvent, DockNode, DockTree, DropTarget, PaneId, Rect, Side, Split, target_at};
 use crate::tabs::{Tab, TabDrag, TabEvent, TabStrip};
+use crate::primitives::{hstack, text, vstack};
+use crate::story::{Stories, Story};
 use crate::theme::{Fg, Theme};
-use crate::tokens::{Radius, Text};
+use crate::tokens::{Radius, Space, Text};
 
 /// The room a splitter takes between two children, and the strip either side of its line that catches the pointer.
 const HANDLE: f32 = 8.;
@@ -403,6 +405,72 @@ pub fn shown_rect_for(root: Rect, areas: &HashMap<AreaId, Rect>, target: &DropTa
 
 fn shown_rect(u: &DockUi, target: &DropTarget) -> Option<Rect> {
     shown_rect_for(u.root, &u.areas, target)
+}
+
+// --- Stories ------------------------------------------------------------------------------------------------
+
+/// The dock's stories: a Radiant-like layout the gallery (and `chase drag`) can rearrange.
+pub fn stories() -> Stories {
+    vec![Story { name: "shell/dock", render: dock_story }, Story { name: "shell/dock-floated", render: dock_floated_story }]
+}
+
+struct DockDemo {
+    tree: DockTree,
+    last: String,
+}
+
+fn demo_area(id: AreaId, panes: &[&str]) -> DockNode {
+    DockNode::Area(crate::dock::Area { id, panes: panes.iter().map(|p| PaneId::from((*p).to_owned())).collect(), active: 0 })
+}
+
+fn demo_tree() -> DockTree {
+    let right = DockNode::Split(Split { axis: Axis::Column, children: vec![demo_area(2, &["Entities", "Textures"]), demo_area(3, &["Console"])], shares: vec![0.65, 0.35] });
+    let root = DockNode::Split(Split { axis: Axis::Row, children: vec![demo_area(0, &["Camera"]), demo_area(1, &["XY", "Front"]), right], shares: vec![0.4, 0.3, 0.3] });
+    DockTree::from_parts(Some(root), Vec::new())
+}
+
+fn dock_story_with(window: &mut Window, cx: &mut App, key: &'static str, floated: bool) -> AnyElement {
+    let state = window.use_keyed_state(key, cx, move |_, _| {
+        let mut tree = demo_tree();
+        if floated {
+            tree.move_pane("Textures", &DropTarget::Float { origin: (640., 80.) });
+        }
+        DockDemo { tree, last: "Nothing yet".into() }
+    });
+    let demo = state.read(cx);
+    let (tree, last) = (demo.tree.clone(), demo.last.clone());
+    let sink = state.clone();
+    let dock = DockView::new(
+        key,
+        &tree,
+        |pane| Tab::new(pane.clone()),
+        |pane, _, _| {
+            crate::primitives::vstack().grow().pad(Space::S4).child(text(Text::Body, pane.clone())).into_any_element()
+        },
+    )
+    .on_event(move |event, _, cx| {
+        sink.update(cx, |d, cx| {
+            d.last = format!("{event:?}");
+            d.tree.apply(&event);
+            cx.notify();
+        });
+    });
+    let floats = tree.floating().iter().map(|f| format!("{} at {:.0}, {:.0}", f.area.panes.join(", "), f.origin.0, f.origin.1)).collect::<Vec<_>>();
+    vstack()
+        .grow()
+        .gap(Space::S3)
+        .child(hstack().grow().child(dock))
+        .child(text(Text::Caption, format!("Last event: {last}")).fg(Fg::Muted))
+        .child(text(Text::Caption, if floats.is_empty() { "Nothing floating".to_owned() } else { format!("Floating: {}", floats.join("; ")) }).fg(Fg::Muted))
+        .into_any_element()
+}
+
+fn dock_story(window: &mut Window, cx: &mut App) -> AnyElement {
+    dock_story_with(window, cx, "story-dock", false)
+}
+
+fn dock_floated_story(window: &mut Window, cx: &mut App) -> AnyElement {
+    dock_story_with(window, cx, "story-dock-floated", true)
 }
 
 #[cfg(test)]

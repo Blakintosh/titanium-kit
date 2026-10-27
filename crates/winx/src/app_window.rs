@@ -174,10 +174,40 @@ fn frame_bounds(hwnd: HWND) -> Option<RECT> {
     Some(rect)
 }
 
+/// A visible top-level window of a process, as far as choosing its main window needs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Candidate {
+    /// Has an owner window (a dialog, a tool window, a splash opened with an owner).
+    owned: bool,
+    /// Carries WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE (a floating palette, a splash, a tooltip).
+    tool: bool,
+    /// Width times height in physical px.
+    area: i64,
+}
+
+/// The index of the main window among a process's visible top-level windows: the biggest one that is neither owned
+/// nor a tool window, else the biggest unowned one, else the biggest. An earlier one wins a tie (z-order, top first).
+fn pick_main(candidates: &[Candidate]) -> Option<usize> {
+    let rank = |c: &Candidate| (!c.owned && !c.tool, !c.owned, c.area);
+    let mut best: Option<(usize, (bool, bool, i64))> = None;
+    for (i, c) in candidates.iter().enumerate() {
+        let r = rank(c);
+        if best.is_none_or(|(_, b)| r > b) {
+            best = Some((i, r));
+        }
+    }
+    best.map(|(i, _)| i)
+}
+
+/// `pid`'s main window: not the first visible one EnumWindows happens to list, which is a splash or a tool window
+/// whenever one is up (see [`pick_main`]).
 fn main_window(pid: u32) -> Option<HWND> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    };
     struct Search {
         pid: u32,
-        found: Option<HWND>,
+        found: Vec<(HWND, Candidate)>,
     }
     unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> BOOL {
         // SAFETY: `lparam` is the `&mut Search` passed to EnumWindows below, alive for the whole enumeration.
@@ -187,15 +217,28 @@ fn main_window(pid: u32) -> Option<HWND> {
         unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut owner)) };
         // SAFETY: as above.
         if owner == search.pid && unsafe { IsWindowVisible(hwnd) }.as_bool() {
-            search.found = Some(hwnd);
-            return BOOL(0);
+            let mut rect = RECT::default();
+            // SAFETY: `hwnd` is live and `rect` is a valid out-parameter; a failure leaves an empty rect.
+            let _ = unsafe { GetWindowRect(hwnd, &raw mut rect) };
+            // SAFETY: plain queries on a live window.
+            let (has_owner, style) =
+                unsafe { (GetWindow(hwnd, GW_OWNER).is_ok_and(|o| !o.0.is_null()), GetWindowLongW(hwnd, GWL_EXSTYLE) as u32) };
+            search.found.push((
+                hwnd,
+                Candidate {
+                    owned: has_owner,
+                    tool: style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0,
+                    area: i64::from(rect.right - rect.left) * i64::from(rect.bottom - rect.top),
+                },
+            ));
         }
         BOOL(1)
     }
-    let mut search = Search { pid, found: None };
+    let mut search = Search { pid, found: Vec::new() };
     // SAFETY: `visit` only reads `search` through the pointer, during this call.
     let _ = unsafe { EnumWindows(Some(visit), LPARAM((&raw mut search) as isize)) };
-    search.found
+    let candidates: Vec<Candidate> = search.found.iter().map(|(_, c)| *c).collect();
+    pick_main(&candidates).map(|i| search.found[i].0)
 }
 
 /// Makes `owner` the owner of the top-level window `window` (raw `HWND` values), as Avalonia's `Show(owner)` does: the
@@ -212,4 +255,31 @@ pub fn set_owner(window: isize, owner: isize) -> bool {
         SetWindowLongPtrW(child, GWLP_HWNDPARENT, owner);
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn win(owned: bool, tool: bool, area: i64) -> Candidate {
+        Candidate { owned, tool, area }
+    }
+
+    #[test]
+    fn the_biggest_plain_window_is_the_main_one() {
+        let splash_first = [win(false, true, 480 * 270), win(false, false, 1600 * 900), win(false, false, 300 * 200)];
+        assert_eq!(pick_main(&splash_first), Some(1));
+    }
+
+    #[test]
+    fn owned_and_tool_windows_only_win_when_nothing_better_is_there() {
+        assert_eq!(pick_main(&[win(true, false, 9_999_999), win(false, true, 10)]), Some(1), "unowned beats bigger owned");
+        assert_eq!(pick_main(&[win(true, true, 10), win(true, false, 5)]), Some(0), "else the biggest");
+        assert_eq!(pick_main(&[]), None);
+    }
+
+    #[test]
+    fn a_tie_goes_to_the_window_listed_first() {
+        assert_eq!(pick_main(&[win(false, false, 100), win(false, false, 100)]), Some(0));
+    }
 }

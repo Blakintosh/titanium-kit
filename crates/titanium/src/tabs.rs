@@ -557,6 +557,16 @@ fn problems_glyph(i: usize, problems: usize, p: &Palette) -> impl IntoElement + 
         .child(Icon::Warning.xsmall())
 }
 
+/// The tab as something to pick up and drop on, when its strip takes drops.
+fn with_drag<E: StatefulInteractiveElement + InteractiveElement>(el: E, drop: Option<&DropHandler>, tab: &Tab, strip: &SharedString, i: usize, p: &Palette) -> E {
+    let Some(drop) = drop else { return el };
+    let (drop, accent) = (drop.clone(), p.accent.hsla());
+    let payload = TabDrag { strip: strip.clone(), index: i, title: tab.title.clone() };
+    el.on_drag(payload, move |d, _, _, cx| cx.new(|_| TabGhost(d.title.clone())))
+        .drag_over::<TabDrag>(move |s, _, _, _| s.border_l_2().border_color(accent))
+        .on_drop::<TabDrag>(move |d, window, cx| drop(d.clone(), i, window, cx))
+}
+
 fn draw_tab(d: DrawTab<'_>, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &mut App) + Clone + 'static) -> AnyElement {
     let DrawTab { index: i, tab, shown, selected, focused, width, strip, anchor, drop } = d;
     let group = SharedString::from(format!("{strip}-tab-{i}"));
@@ -653,16 +663,7 @@ fn draw_tab(d: DrawTab<'_>, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &m
         let emit = emit.clone();
         move |_, window, cx| emit(TabEvent::Select(i), window, cx)
     });
-    let el = match drop {
-        None => el,
-        Some(drop) => {
-            let (drop, accent) = (drop.clone(), p.accent.hsla());
-            let payload = TabDrag { strip: strip.clone(), index: i, title: tab.title.clone() };
-            el.on_drag(payload, move |d, _, _, cx| cx.new(|_| TabGhost(d.title.clone())))
-                .drag_over::<TabDrag>(move |s, _, _, _| s.border_l_2().border_color(accent))
-                .on_drop::<TabDrag>(move |d, window, cx| drop(d.clone(), i, window, cx))
-        }
-    };
+    let el = with_drag(el, drop, tab, strip, i, p);
     let el = el
         .on_mouse_up(MouseButton::Middle, {
             let emit = emit.clone();

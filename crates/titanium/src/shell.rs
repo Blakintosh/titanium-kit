@@ -495,9 +495,11 @@ pub struct VerticalSplit {
     top_height: f32,
     restore: Option<f32>,
     range: (f32, f32),
-    on_change: Option<Rc<dyn Fn(f32, &mut Window, &mut App)>>,
+    on_change: Option<SeamChange>,
     track: Option<SeamHandle>,
 }
+
+type SeamChange = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 
 /// Where a [`VerticalSplit`]'s seam is: `None` until it has been drawn.
 pub type SeamHandle = Rc<std::cell::Cell<Option<f32>>>;

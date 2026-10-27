@@ -33,6 +33,46 @@ pub struct GpuOptions {
     pub debug: bool,
 }
 
+/// What DXGI says about the adapter a device is on: for an About box and a bug report.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AdapterInfo {
+    /// "NVIDIA GeForce RTX 4070".
+    pub name: String,
+    /// The PCI vendor id (0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel, 0x1414 Microsoft's WARP).
+    pub vendor_id: u32,
+    pub device_id: u32,
+    /// Video memory on the card, in bytes (0 for an integrated adapter).
+    pub dedicated_video_memory: u64,
+    /// System memory set aside for the adapter, in bytes.
+    pub dedicated_system_memory: u64,
+    /// System memory the adapter shares with the CPU, in bytes.
+    pub shared_system_memory: u64,
+    /// The user-mode driver's version as Windows writes it ("32.0.15.6094"), when the driver says. For NVIDIA the
+    /// release number is the last five digits: 32.0.15.6094 is 560.94.
+    pub driver_version: Option<String>,
+}
+
+impl AdapterInfo {
+    /// The driver version the way the vendor numbers its releases, when that is known: NVIDIA's "560.94" (the last
+    /// five digits of the Windows version). Other vendors' numbers are the Windows version itself.
+    pub fn driver_release(&self) -> Option<String> {
+        let version = self.driver_version.as_deref()?;
+        if self.vendor_id != 0x10DE {
+            return Some(version.to_owned());
+        }
+        let parts: Vec<u32> = version.split('.').filter_map(|p| p.parse().ok()).collect();
+        let [_, _, c, d] = parts[..] else { return Some(version.to_owned()) };
+        let digits = (c % 10) * 10_000 + d;
+        Some(format!("{}.{:02}", digits / 100, digits % 100))
+    }
+}
+
+/// `CheckInterfaceSupport`'s version number (four 16-bit parts, high first) as "a.b.c.d".
+pub(crate) fn driver_version_string(raw: i64) -> String {
+    let raw = raw as u64;
+    format!("{}.{}.{}.{}", (raw >> 48) & 0xFFFF, (raw >> 32) & 0xFFFF, (raw >> 16) & 0xFFFF, raw & 0xFFFF)
+}
+
 /// A D3D11 device and its immediate context, on the adapter GPUI uses (the first one that makes a feature level
 /// 11.1 or 11.0 device), plus a cache of device-lifetime objects renderers share ([`Gpu::shared`]).
 ///
@@ -43,6 +83,7 @@ pub struct Gpu {
     context: ID3D11DeviceContext,
     factory: IDXGIFactory2,
     adapter: String,
+    info: AdapterInfo,
     luid: [u8; 8],
     warp: bool,
     feature_level: D3D_FEATURE_LEVEL,
@@ -89,10 +130,23 @@ impl Gpu {
     ) -> Result<Gpu> {
         let dxgi: IDXGIDevice = device.cast()?;
         // SAFETY: COM queries on a live device.
-        let desc = unsafe { dxgi.GetAdapter()?.GetDesc()? };
+        let dxgi_adapter = unsafe { dxgi.GetAdapter()? };
+        // SAFETY: a plain query on a live adapter.
+        let desc = unsafe { dxgi_adapter.GetDesc()? };
+        // SAFETY: a plain query on a live adapter; the IID is the DXGI device interface's own.
+        let driver = unsafe { dxgi_adapter.CheckInterfaceSupport(&IDXGIDevice::IID) }.ok().map(driver_version_string);
         let adapter = String::from_utf16_lossy(&desc.Description)
             .trim_matches(char::from(0))
             .to_string();
+        let info = AdapterInfo {
+            name: adapter.clone(),
+            vendor_id: desc.VendorId,
+            device_id: desc.DeviceId,
+            dedicated_video_memory: desc.DedicatedVideoMemory as u64,
+            dedicated_system_memory: desc.DedicatedSystemMemory as u64,
+            shared_system_memory: desc.SharedSystemMemory as u64,
+            driver_version: driver,
+        };
         let mut luid = [0u8; 8];
         luid[..4].copy_from_slice(&desc.AdapterLuid.LowPart.to_le_bytes());
         luid[4..].copy_from_slice(&desc.AdapterLuid.HighPart.to_le_bytes());
@@ -101,6 +155,7 @@ impl Gpu {
             context,
             factory,
             adapter,
+            info,
             luid,
             warp,
             feature_level: level,
@@ -126,6 +181,11 @@ impl Gpu {
     /// The adapter's name ("NVIDIA GeForce RTX 4070").
     pub fn adapter_name(&self) -> &str {
         &self.adapter
+    }
+
+    /// The adapter's vendor, id, memory and driver version.
+    pub fn adapter_info(&self) -> &AdapterInfo {
+        &self.info
     }
 
     /// The adapter's LUID as 8 little-endian bytes.
@@ -282,4 +342,26 @@ fn make_device(
         return Ok(made);
     }
     attempt(flags)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_driver_version_reads_as_four_parts() {
+        let raw = (32_i64 << 48) | (15_i64 << 16) | 6094;
+        assert_eq!(driver_version_string(raw), "32.0.15.6094");
+    }
+
+    #[test]
+    fn nvidia_release_numbers_are_the_last_five_digits() {
+        let nvidia = AdapterInfo { vendor_id: 0x10DE, driver_version: Some("32.0.15.6094".into()), ..Default::default() };
+        assert_eq!(nvidia.driver_release().as_deref(), Some("560.94"));
+        let older = AdapterInfo { vendor_id: 0x10DE, driver_version: Some("26.21.14.4250".into()), ..Default::default() };
+        assert_eq!(older.driver_release().as_deref(), Some("442.50"));
+        let amd = AdapterInfo { vendor_id: 0x1002, driver_version: Some("31.0.21001.1".into()), ..Default::default() };
+        assert_eq!(amd.driver_release().as_deref(), Some("31.0.21001.1"));
+        assert_eq!(AdapterInfo::default().driver_release(), None);
+    }
 }
