@@ -113,7 +113,7 @@ pub mod prelude {
     pub use crate::palette::{PaletteItem, PaletteSource};
     pub use crate::picklist::{PickItem, PickList, PickListEvent};
     pub use crate::primitives::{Align, Justify, KeyScope, Measured, Stack, measured, cached_grow, cached_view, divider, hstack, key_scope, panel, spacer, text, vstack};
-    pub use crate::shell::{Card, StatusBar, TitleBar, Toolbar, VerticalSplit, WindowPlacement, placement, window_options};
+    pub use crate::shell::{Card, SeamHandle, StatusBar, StatusField, TitleBar, Toolbar, VerticalSplit, WindowPlacement, placement, window_options};
     pub use crate::titlebar_parts::{DropOverlay, ToolButton, UpdateChip};
     pub use crate::theme::{Border, Fg, Intent, Surface, Theme, ThemeId};
     pub use crate::tokens::{ControlSize, Radius, Space, Text, Width};
