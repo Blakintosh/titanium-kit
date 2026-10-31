@@ -79,6 +79,23 @@ for app in $APPS; do
   esac
 done
 
+# Each app's generated clippy.toml files are current with the kit's tier sources and the app's titanium-lint.toml. An app
+# without a titanium-lint.toml (Lidar, so far) is reported, not counted as a pass.
+for app in $APPS; do
+  case "$app" in
+    apex) dir="$ROOT/apex-public/rust" ;;
+    blackbird) dir="$ROOT/blackbird-public/rust" ;;
+    lidar) dir="$ROOT/lidar-private" ;;
+    *) continue ;;
+  esac
+  [ -d "$dir" ] || continue
+  if [ -f "$dir/titanium-lint.toml" ]; then
+    step "clippy-files-$app" sh -c "cd '$KIT/crates/titanium-lint' && cargo run -q -- --root '$dir' gen-clippy --check"
+  else
+    echo "skip  clippy-files-$app: no titanium-lint.toml, so its clippy.toml files are hand-written"
+  fi
+done
+
 # Escape hatches per app, so a gap an app works around shows up as a number that should go down. `disallowed` counts
 # the lines naming clippy::disallowed_* in Rust sources (an allow of a banned API; clippy.toml files are not Rust);
 # `allow(TI-)` counts the syn-rule suppressions. Vendored code and build output don't count.
