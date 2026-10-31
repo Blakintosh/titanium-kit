@@ -493,11 +493,54 @@ pub struct VerticalSplit {
     top: AnyElement,
     bottom: AnyElement,
     top_height: f32,
+    restore: Option<f32>,
+    range: (f32, f32),
+    on_change: Option<SeamChange>,
+    track: Option<SeamHandle>,
 }
 
+type SeamChange = Rc<dyn Fn(f32, &mut Window, &mut App)>;
+
+/// Where a [`VerticalSplit`]'s seam is: `None` until it has been drawn.
+pub type SeamHandle = Rc<std::cell::Cell<Option<f32>>>;
+
 impl VerticalSplit {
+    /// `top_height` is where the seam starts; after that the user's drags own it (read it with `on_change` or
+    /// [`VerticalSplit::track`], put it back with [`VerticalSplit::seam`]).
     pub fn new(id: impl Into<ElementId>, top: impl IntoElement, bottom: impl IntoElement, top_height: f32) -> Self {
-        VerticalSplit { id: id.into(), top: top.into_any_element(), bottom: bottom.into_any_element(), top_height }
+        VerticalSplit {
+            id: id.into(),
+            top: top.into_any_element(),
+            bottom: bottom.into_any_element(),
+            top_height,
+            restore: None,
+            range: (160., 900.),
+            on_change: None,
+            track: None,
+        }
+    }
+    /// Moves the seam to `height` (the top pane's height) when this differs from what was asked for last time: a
+    /// restored layout, or a Reset. Between changes of this value the user's drags stand. The first call places the
+    /// seam from the start, so `top_height` can be left as the default.
+    pub fn seam(mut self, height: f32) -> Self {
+        self.restore = Some(height);
+        self
+    }
+    /// The least and most the top pane may be, in px (default 160 to 900).
+    pub fn range(mut self, min: f32, max: f32) -> Self {
+        self.range = (min, max);
+        self
+    }
+    /// Called with the top pane's height each time the seam moves, by a drag or by [`VerticalSplit::seam`]: the app
+    /// keeps it to save.
+    pub fn on_change(mut self, handler: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
+        self.on_change = Some(Rc::new(handler));
+        self
+    }
+    /// Keeps `handle` at the top pane's height as it is drawn, for an app that reads the seam when it saves.
+    pub fn track(mut self, handle: &SeamHandle) -> Self {
+        self.track = Some(handle.clone());
+        self
     }
 }
 
@@ -529,6 +572,29 @@ impl RenderOnce for VerticalSplit {
         let pressed: Entity<(Pixels, Pixels)> =
             window.use_keyed_state(ElementId::from(SharedString::from(format!("{key}-pressed"))), cx, |_, _| (px(0.), px(0.)));
         let seam = state.read(cx).sizes().first().copied().unwrap_or(px(self.top_height));
+        if let Some(handle) = &self.track {
+            handle.set(Some(f32::from(seam)));
+        }
+        // A value the app asked for that it did not ask for last time moves the seam there.
+        let top_height = self.restore.unwrap_or(self.top_height);
+        let asked: Entity<Option<f32>> =
+            window.use_keyed_state(ElementId::from(SharedString::from(format!("{key}-asked"))), cx, |_, _| None);
+        if let Some(want) = self.restore
+            && *asked.read(cx) != Some(want)
+        {
+            let first = asked.read(cx).is_none();
+            asked.update(cx, |a, _| *a = Some(want));
+            if !first {
+                let (state, on_change) = (state.clone(), self.on_change.clone());
+                window.defer(cx, move |window, cx| {
+                    state.update(cx, |s, cx| s.resize_panel(0, px(want), window, cx));
+                    if let Some(h) = &on_change {
+                        let now = state.read(cx).sizes().first().map_or(want, |h| f32::from(*h));
+                        h(now, window, cx);
+                    }
+                });
+            }
+        }
         let band = |id: &'static str, from_seam: f32| {
             let (state, pressed) = (state.clone(), pressed.clone());
             div()
@@ -548,7 +614,7 @@ impl RenderOnce for VerticalSplit {
                 .on_drag(SplitDrag(key.clone()), |_, _, _, cx| cx.new(|_| NoPreview))
         };
         let resize = {
-            let (state, pressed, own) = (state.clone(), pressed.clone(), key.clone());
+            let (state, pressed, own, on_change) = (state.clone(), pressed.clone(), key.clone(), self.on_change.clone());
             move |e: &DragMoveEvent<SplitDrag>, window: &mut Window, cx: &mut App| {
                 if e.drag(cx).0 != own {
                     return;
@@ -556,8 +622,15 @@ impl RenderOnce for VerticalSplit {
                 let (pointer, seam) = *pressed.read(cx);
                 let top = seam + (e.event.position.y - pointer);
                 state.update(cx, |s, cx| s.resize_panel(0, top, window, cx));
+                if let Some(h) = &on_change {
+                    let now = state.read(cx).sizes().first().map(|h| f32::from(*h));
+                    if let Some(now) = now {
+                        h(now, window, cx);
+                    }
+                }
             }
         };
+        let kit_change = self.on_change.clone();
         div()
             .id(self.id.clone())
             .relative()
@@ -566,7 +639,15 @@ impl RenderOnce for VerticalSplit {
             .child(
                 v_resizable(self.id)
                     .with_state(&state)
-                    .child(resizable_panel().size(px(self.top_height)).size_range(px(160.)..px(900.)).child(self.top))
+                    // The kit's own handle moves the seam too.
+                    .on_resize(move |state, window, cx| {
+                        if let Some(h) = &kit_change
+                            && let Some(now) = state.read(cx).sizes().first().map(|h| f32::from(*h))
+                        {
+                            h(now, window, cx);
+                        }
+                    })
+                    .child(resizable_panel().size(px(top_height)).size_range(px(self.range.0)..px(self.range.1)).child(self.top))
                     .child(resizable_panel().child(self.bottom)),
             )
             .child(band("split-reach-above", -HANDLE_ABOVE - SPLIT_REACH))
@@ -597,11 +678,52 @@ pub struct StatusBar {
     right: Option<SharedString>,
     right_tooltip: Option<SharedString>,
     wrap: Option<usize>,
+    fields: Vec<StatusField>,
+}
+
+/// One of the status bar's trailing fields: its own element with a stable id, so each can be told apart, read and
+/// pointed at on its own (Chase reads `value`; a screen reader reads `label` and `value`).
+///
+/// # Use when
+/// A reading that changes by itself (a camera position, a grid size, a selection count) and that a test or a
+/// screen reader should find by name.
+/// # Don't use when
+/// One line of status: use `StatusBar::message`.
+#[derive(Clone)]
+pub struct StatusField {
+    id: SharedString,
+    label: SharedString,
+    value: SharedString,
+    tooltip: Option<SharedString>,
+    min_width: Option<f32>,
+}
+
+impl StatusField {
+    /// `id` is the element's stable id (`status-field-<id>`); `label` names the field ("Camera position"); `value`
+    /// is what it shows.
+    pub fn new(id: impl Into<SharedString>, label: impl Into<SharedString>, value: impl Into<SharedString>) -> Self {
+        StatusField { id: id.into(), label: label.into(), value: value.into(), tooltip: None, min_width: None }
+    }
+    /// What the field means, on hover.
+    pub fn tooltip(mut self, tip: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(tip.into());
+        self
+    }
+    /// Keeps the field at least this wide in px, so a reading that changes length does not shift its neighbours.
+    pub fn min_width(mut self, width: f32) -> Self {
+        self.min_width = Some(width);
+        self
+    }
 }
 
 impl StatusBar {
     pub fn new() -> Self {
-        StatusBar { progress: None, left: Vec::new(), message: None, right: None, right_tooltip: None, wrap: None }
+        StatusBar { progress: None, left: Vec::new(), message: None, right: None, right_tooltip: None, wrap: None, fields: Vec::new() }
+    }
+    /// A trailing field after the right-hand text, in order. Each is its own observable element.
+    pub fn field(mut self, field: StatusField) -> Self {
+        self.fields.push(field);
+        self
     }
     /// The status line is small (12 px) and faint, and wraps to `lines` lines before ending in an ellipsis; the bar
     /// grows to fit them. Without this it is one 14 px line in a 32 px bar.
@@ -685,10 +807,32 @@ impl RenderOnce for StatusBar {
                         None => el.into_any_element(),
                     }
                 });
+                let muted = p.muted.hsla();
+                let fields = self.fields.into_iter().map(|f| {
+                    let mut el = div()
+                        .id(ElementId::from(SharedString::from(format!("status-field-{}", f.id))))
+                        .role(Role::Status)
+                        .aria_label(f.label)
+                        .aria_value(f.value.clone())
+                        .test_support()
+                        .flex_none()
+                        .text_color(muted)
+                        .child(f.value);
+                    if let Some(w) = f.min_width {
+                        el = el.min_w(px(w));
+                    }
+                    match f.tooltip {
+                        Some(tip) => el
+                            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+                            .into_any_element(),
+                        None => el.into_any_element(),
+                    }
+                });
                 row.children(self.left)
                     .children(message)
                     .children(wrap.is_none().then(|| div().flex_1()))
                     .children(right)
+                    .children(fields)
             })
     }
 }

@@ -8,6 +8,8 @@ pub mod button;
 pub mod color;
 pub mod controls;
 pub mod dialog;
+pub mod dock;
+pub mod dock_view;
 pub mod field;
 pub mod flyout;
 pub mod flow_list;
@@ -89,7 +91,7 @@ pub mod actions {
 pub mod overlay {
     pub use crate::dialog::{close as close_dialog, confirm, is_open as is_dialog_open, message, open as open_dialog};
     pub use crate::palette::{open as open_palette, open_with as open_palette_with};
-    pub use crate::tool_window::open_tool_window;
+    pub use crate::tool_window::{clamp_origin, open_splash_window, open_tool_window, open_tool_window_at, origin_of};
 }
 
 pub mod prelude {
@@ -112,14 +114,16 @@ pub mod prelude {
     pub use crate::palette::{PaletteItem, PaletteSource};
     pub use crate::picklist::{PickItem, PickList, PickListEvent};
     pub use crate::primitives::{Align, Justify, KeyScope, Measured, Stack, measured, cached_grow, cached_view, divider, hstack, key_scope, panel, spacer, text, vstack};
-    pub use crate::shell::{Card, StatusBar, TitleBar, Toolbar, VerticalSplit, WindowPlacement, placement, window_options};
+    pub use crate::shell::{Card, SeamHandle, StatusBar, StatusField, TitleBar, Toolbar, VerticalSplit, WindowPlacement, placement, window_options};
     pub use crate::titlebar_parts::{DropOverlay, ToolButton, UpdateChip};
     pub use crate::theme::{Border, Fg, Intent, Surface, Theme, ThemeId};
     pub use crate::tokens::{ControlSize, Radius, Space, Text, Width};
     pub use crate::tree::{Cell, Columns, INDENT, TreeEvent, TreeGroup, TreeNode, TreeRow, TreeSource, TreeTable, focus_tree};
     pub use crate::tree::has_focus as tree_has_focus;
     pub use crate::chips::{Chip, ChipEvent, ChipSearchField};
-    pub use crate::tabs::{Tab, TabEvent, TabStrip, middle_trim};
+    pub use crate::tabs::{Tab, TabDrag, TabEvent, TabStrip, middle_trim};
+    pub use crate::dock::{Area, AreaId, Axis, DockEvent, DockNode, DockTree, DropTarget, Floating, PaneId, Side, Split};
+    pub use crate::dock_view::DockView;
     pub use crate::theme::Kind;
     pub use crate::splitter::{CollapsedPane, Edge, SizedPane, Splitter};
     pub use crate::slider::{Slider, SliderChange, SliderMark, SliderMarks};
@@ -137,7 +141,7 @@ pub mod prelude {
 
 /// Re-exports the app shell needs to start GPUI. Kept separate from the prelude on purpose.
 pub mod app {
-    pub use crate::mark::set_app_mark;
+    pub use crate::mark::{MarkSize, has_app_mark, mark as app_mark, set_app_mark};
     pub use gpui_kit::open_window;
 
     /// Asks Windows for one folder (the native picker). Resolves to `None` when the user cancels; an error when

@@ -541,11 +541,12 @@ impl RenderThread {
                 Ok((comp, gpu)) => {
                     self.generation += 1;
                     gpu.set_generation(self.generation);
-                    let (adapter, warp) = (gpu.adapter_name().to_owned(), gpu.is_warp());
+                    let (adapter, warp, info) = (gpu.adapter_name().to_owned(), gpu.is_warp(), gpu.adapter_info().clone());
                     self.device = Some(Device { gpu, comp });
                     let generation = self.generation;
                     self.shared.with(|s| {
                         s.status.adapter = adapter;
+                        s.status.adapter_info = info;
                         s.status.warp = warp;
                         s.status.refresh_hz = refresh_hz();
                         s.status.device_generation = generation;

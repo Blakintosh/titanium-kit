@@ -23,6 +23,7 @@ pub fn stories() -> Stories {
         Story { name: "shell/chip-search", render: chip_search },
         Story { name: "shell/tree-nested", render: tree_nested },
         Story { name: "shell/collapsed-pane", render: collapsed_pane },
+        Story { name: "shell/status-fields", render: status_fields },
         Story { name: "shell/palette-glyphs", render: palette_glyphs },
     ]
 }
@@ -69,6 +70,24 @@ fn collapsed_pane(_: &mut Window, _: &mut App) -> AnyElement {
         .gap(Space::S2)
         .child(crate::splitter::CollapsedPane::new("explorer-strip", "Show Explorer", "Show Explorer (Ctrl+B)"))
         .child(panel(Surface::Card).grow().pad(Space::S4).child(text(Text::Body, "The editor").fg(Fg::Muted)))
+        .into_any_element()
+}
+
+// --- Status bar fields -------------------------------------------------------------------------------------
+
+/// A status bar with a message, the right-hand text and two trailing fields, each its own element.
+fn status_fields(_: &mut Window, _: &mut App) -> AnyElement {
+    use crate::shell::{StatusBar, StatusField};
+    vstack()
+        .grow()
+        .child(panel(Surface::Card).grow().pad(Space::S4).child(text(Text::Body, "Map view").fg(Fg::Muted)))
+        .child(
+            StatusBar::new()
+                .message("Castle.map")
+                .right("Grid 8")
+                .field(StatusField::new("camera", "Camera position", "(0, 0, 64)").min_width(120.))
+                .field(StatusField::new("selection", "Selection", "3 brushes").tooltip("Selected brushes")),
+        )
         .into_any_element()
 }
 

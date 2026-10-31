@@ -87,6 +87,8 @@ pub struct ViewStats {
 #[derive(Clone, Debug, Default)]
 pub struct HostStatus {
     pub adapter: String,
+    /// The adapter's vendor, memory and driver version (default until the first device exists).
+    pub adapter_info: crate::device::AdapterInfo,
     pub warp: bool,
     /// The compositor's refresh rate.
     pub refresh_hz: f32,

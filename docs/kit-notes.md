@@ -92,3 +92,19 @@ that cost real time to find. Versions: gpui-pre 0.3.9, gpui-kit 0.7.3. Each note
 
 - **Dev builds: `debug = "line-tables-only"` and opt-level 0 for the app crates** took a one-line app edit from about
   7.5 s to 2.8 s (dependencies stay at opt-level 2). Linking isn't the bottleneck: `rust-lld` made no difference.
+
+## Drags between components
+
+- **A drop listener takes the drag.** GPUI hands the drop to the topmost listening element under the pointer and clears the
+  drag, so a tab's own drop (insert before it) wins over the dock's (what the pointer is over), and the dock sees only the
+  rest. The drop gives the payload but not the pointer: read `window.mouse_position()`.
+- **A drop outside every listener is `on_mouse_up_out` on the container, while the drag is still active.** The dock keeps
+  the dragged pane from its `on_drag_move` (which fires wherever the pointer is) and floats it from the release.
+- **`on_drag_move::<T>` fires for the whole window**, not just over the element: test the position against the element's
+  bounds yourself, and anchor resizing on the press (the splitters do).
+- **A drag's hover state outlives the drag** unless every release clears it; guard overlays with `cx.has_active_drag()`.
+- **Cargo's `paths` override reaches the kit's own worktrees.** `J:\Github\.cargo\config.toml` swaps in the main checkout's
+  crates for the same-named ones in a kit worktree, so a worktree's inter-crate edges (`titanium` to `winx`) build against
+  the main checkout, and `cargo metadata` fails once a manifest differs. Run cargo from a folder outside `J:\Github` with a
+  scratch `.cargo/config.toml` holding only `build-dir`, and `--manifest-path` at the worktree (and `cargo +1.95.0`, since
+  the folder has no `rust-toolchain.toml`).

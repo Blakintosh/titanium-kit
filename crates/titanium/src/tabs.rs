@@ -7,11 +7,12 @@
 use std::rc::Rc;
 
 use gpui_kit::base::ElementExt as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_kit::{
-    Anchor, AnyElement, App, Bounds, DismissEvent, ElementId, Entity, Focusable as _, Font, Global, KeyDownEvent, FontStyle, FontWeight,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement,
-    Styled, Subscription, TestSupportExt, TextRun, Window, anchored, deferred, div, point, px,
+    Anchor, AnyElement, App, AppContext as _, Bounds, DismissEvent, ElementId, Entity, Focusable as _, Font, Global, KeyDownEvent, FontStyle, FontWeight,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Render, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, TestSupportExt, TextRun, Window, anchored, deferred, div, point, px,
 };
 
 use crate::focus::FocusRing as _;
@@ -106,6 +107,40 @@ pub enum TabEvent {
 }
 
 type TabHandler = Rc<dyn Fn(TabEvent, &mut Window, &mut App)>;
+type DropHandler = Rc<dyn Fn(TabDrag, usize, &mut Window, &mut App)>;
+
+/// A tab being dragged: which strip it came from and where in it. Any strip with [`TabStrip::on_drop`] set accepts
+/// it, so tabs move between strips (a dock's areas) and the app decides what a drop on each means.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabDrag {
+    /// The id the source strip was made with.
+    pub strip: SharedString,
+    /// The tab's index in that strip.
+    pub index: usize,
+    /// The tab's title, drawn under the pointer while dragging.
+    pub title: SharedString,
+}
+
+/// What is drawn under the pointer while a tab is dragged: the title in a small chip.
+struct TabGhost(SharedString);
+
+impl Render for TabGhost {
+    fn render(&mut self, _: &mut Window, cx: &mut gpui_kit::Context<Self>) -> impl IntoElement {
+        let p = Theme::get(cx).palette;
+        div()
+            .px(px(PAD_LEFT))
+            .h(px(HEIGHT))
+            .flex()
+            .items_center()
+            .rounded(crate::tokens::Radius::Md.px())
+            .border_1()
+            .border_color(p.accent.hsla())
+            .bg(p.card.hsla())
+            .text_color(p.fg.hsla())
+            .text_size(px(13.))
+            .child(self.0.clone())
+    }
+}
 
 /// The editor tabs.
 ///
@@ -128,12 +163,13 @@ pub struct TabStrip {
     tabs: Vec<Tab>,
     selected: usize,
     on_event: Option<TabHandler>,
+    on_drop: Option<DropHandler>,
 }
 
 impl TabStrip {
     /// `label` names the strip for accessibility ("Open assets").
     pub fn new(id: impl Into<SharedString>, label: impl Into<SharedString>, tabs: Vec<Tab>, selected: usize) -> Self {
-        TabStrip { id: id.into(), label: label.into(), tabs, selected, on_event: None }
+        TabStrip { id: id.into(), label: label.into(), tabs, selected, on_event: None, on_drop: None }
     }
     /// Kept for callers written against the old overflow menu, which listed only the hidden tabs in this order. The
     /// list now shows every tab in strip order (AP-SHELL-16), so this changes nothing.
@@ -143,6 +179,14 @@ impl TabStrip {
     }
     pub fn on_event(mut self, handler: impl Fn(TabEvent, &mut Window, &mut App) + 'static) -> Self {
         self.on_event = Some(Rc::new(handler));
+        self
+    }
+    /// Makes the tabs draggable and the strip a drop target: a tab released on another tab calls `handler` with the
+    /// tab dragged and that tab's index (insert before it); released on the strip's empty part, with the tab count
+    /// (append). The strip changes nothing itself; the app moves the tab and redraws. A strip without this neither
+    /// drags nor accepts drops.
+    pub fn on_drop(mut self, handler: impl Fn(TabDrag, usize, &mut Window, &mut App) + 'static) -> Self {
+        self.on_drop = Some(Rc::new(handler));
         self
     }
 }
@@ -305,7 +349,7 @@ impl RenderOnce for TabStrip {
             .take(run.end - run.start)
             .map(|(i, tab)| {
                 draw_tab(
-                    DrawTab { index: i, tab, shown: &shown[i], selected: i == selected, focused: i == selected && strip_focused, width: widths[i], strip: &self.id, anchor: &anchor },
+                    DrawTab { index: i, tab, shown: &shown[i], selected: i == selected, focused: i == selected && strip_focused, width: widths[i], strip: &self.id, anchor: &anchor, drop: self.on_drop.as_ref() },
                     &p,
                     emit.clone(),
                 )
@@ -347,6 +391,7 @@ impl RenderOnce for TabStrip {
         let anchor_for_menu = anchor.clone();
         let keys_emit = emit.clone();
         let run_focus = focus.clone();
+        let append = self.on_drop.clone();
         let strip = div()
             .id(self.id)
             .role(Role::TabList)
@@ -371,6 +416,7 @@ impl RenderOnce for TabStrip {
                 });
             })
             .on_key_down(move |event, window, cx| handle_keys(event, selected, count, &anchor_for_menu, &keys_emit, window, cx))
+            .when_some(append, |s, drop| s.on_drop::<TabDrag>(move |d, window, cx| drop(d.clone(), count, window, cx)))
             .children(more_left)
             // The run occludes the strip behind it, so the strip's own focus-on-press never sees a press on a tab:
             // give it the keyboard here.
@@ -477,6 +523,7 @@ struct DrawTab<'a> {
     width: f32,
     strip: &'a SharedString,
     anchor: &'a Entity<Option<Bounds<Pixels>>>,
+    drop: Option<&'a DropHandler>,
 }
 
 fn tooltip(text: SharedString) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView + 'static {
@@ -510,8 +557,18 @@ fn problems_glyph(i: usize, problems: usize, p: &Palette) -> impl IntoElement + 
         .child(Icon::Warning.xsmall())
 }
 
+/// The tab as something to pick up and drop on, when its strip takes drops.
+fn with_drag<E: StatefulInteractiveElement + InteractiveElement>(el: E, drop: Option<&DropHandler>, tab: &Tab, strip: &SharedString, i: usize, p: &Palette) -> E {
+    let Some(drop) = drop else { return el };
+    let (drop, accent) = (drop.clone(), p.accent.hsla());
+    let payload = TabDrag { strip: strip.clone(), index: i, title: tab.title.clone() };
+    el.on_drag(payload, move |d, _, _, cx| cx.new(|_| TabGhost(d.title.clone())))
+        .drag_over::<TabDrag>(move |s, _, _, _| s.border_l_2().border_color(accent))
+        .on_drop::<TabDrag>(move |d, window, cx| drop(d.clone(), i, window, cx))
+}
+
 fn draw_tab(d: DrawTab<'_>, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &mut App) + Clone + 'static) -> AnyElement {
-    let DrawTab { index: i, tab, shown, selected, focused, width, strip, anchor } = d;
+    let DrawTab { index: i, tab, shown, selected, focused, width, strip, anchor, drop } = d;
     let group = SharedString::from(format!("{strip}-tab-{i}"));
     let hover = p.hover;
     let (fg, muted) = (p.fg.hsla(), p.muted.hsla());
@@ -606,6 +663,7 @@ fn draw_tab(d: DrawTab<'_>, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &m
         let emit = emit.clone();
         move |_, window, cx| emit(TabEvent::Select(i), window, cx)
     });
+    let el = with_drag(el, drop, tab, strip, i, p);
     let el = el
         .on_mouse_up(MouseButton::Middle, {
             let emit = emit.clone();
