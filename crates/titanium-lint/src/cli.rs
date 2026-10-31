@@ -8,7 +8,7 @@ use anyhow::{Context, bail};
 
 use crate::rules::{self, RULES, Settings, StoryIndex};
 use crate::workspace::Workspace;
-use crate::{config, finding, gen_clippy};
+use crate::{config, docs, finding, gen_clippy};
 
 const USAGE: &str = "\
 titanium-lint: the design-system lints Blackbird and Apex share.
@@ -20,7 +20,12 @@ usage:
   titanium-lint [--root <workspace>] gen-clippy [--check] [--out <folder>]
       Write every tier's clippy.toml from the kit's tier sources and titanium-lint.toml.
       --check compares instead and fails on a stale file; --out writes somewhere else.
-  titanium-lint explain <RULE-ID>    What a rule wants, with a broken and a fixed example.
+  titanium-lint [--root <workspace>] doc-check
+      The kit only: fail when the scale rows of the guide differ from tokens.rs, or when DESIGN.md's generated
+      block is stale.
+  titanium-lint [--root <workspace>] design-md [--check]
+      The kit only: rewrite DESIGN.md's generated block (scales, components, variants) from the code.
+  titanium-lint explain <RULE-ID>   What a rule wants, with a broken and a fixed example.
   titanium-lint rules [--json]       Every rule.
   titanium-lint selftest             Every rule trips its broken fixture and passes its fixed one.
 
@@ -62,6 +67,8 @@ fn dispatch(mut args: Vec<String>) -> anyhow::Result<ExitCode> {
     match command.as_str() {
         "lint" => lint(root, &rest),
         "gen-clippy" => gen_clippy(root, &rest),
+        "doc-check" => doc_check(root),
+        "design-md" => design_md(root, &rest),
         "explain" => explain(&rest),
         "rules" => list_rules(&rest),
         "selftest" => Ok(selftest()),
@@ -140,6 +147,47 @@ fn gen_clippy(root: Option<PathBuf>, args: &[String]) -> anyhow::Result<ExitCode
         say(&format!("gen-clippy: {path} is stale; run `titanium-lint gen-clippy`"));
     }
     Ok(if outcome.stale.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+fn doc_check(root: Option<PathBuf>) -> anyhow::Result<ExitCode> {
+    let root = config::find_root(root.as_deref())?;
+    let config = config::load(&root)?;
+    let paths = docs::paths(&root, &config)?;
+    let scales = docs::read_scales(&std::fs::read_to_string(&paths.tokens).context("reading tokens.rs")?)?;
+    let guide = std::fs::read_to_string(&paths.guide).context("reading the guide")?;
+    let mut problems = docs::check_guide(&guide, &scales);
+    let design = std::fs::read_to_string(&paths.design).context("reading DESIGN.md")?;
+    if docs::splice(&design, &docs::generated_block(&paths)?)? != design {
+        problems.push("DESIGN.md: the generated block is stale; run `titanium-lint design-md`".into());
+    }
+    for problem in &problems {
+        say(problem);
+    }
+    if problems.is_empty() {
+        say_err("titanium-lint doc-check: the guide, DESIGN.md and tokens.rs agree");
+    }
+    Ok(if problems.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+fn design_md(root: Option<PathBuf>, args: &[String]) -> anyhow::Result<ExitCode> {
+    let root = config::find_root(root.as_deref())?;
+    let config = config::load(&root)?;
+    let paths = docs::paths(&root, &config)?;
+    let design = std::fs::read_to_string(&paths.design).context("reading DESIGN.md")?;
+    let next = docs::splice(&design, &docs::generated_block(&paths)?)?;
+    if args.iter().any(|a| a == "--check") {
+        if next != design {
+            say("design-md: DESIGN.md is stale; run `titanium-lint design-md`");
+            return Ok(ExitCode::FAILURE);
+        }
+        say("design-md: DESIGN.md is up to date");
+    } else if next != design {
+        std::fs::write(&paths.design, next).context("writing DESIGN.md")?;
+        say("design-md: rewrote the generated block of DESIGN.md");
+    } else {
+        say("design-md: DESIGN.md is up to date");
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn explain(args: &[String]) -> anyhow::Result<ExitCode> {

@@ -169,3 +169,26 @@ fn doc_text(attrs: &[syn::Attribute]) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+/// The names of a file's public components: public structs that render. DESIGN.md's closed list is built from these.
+pub fn components(ast: &syn::File) -> Vec<String> {
+    let mut rendered = HashSet::new();
+    let mut structs = Vec::new();
+    Gather { rendered: &mut rendered, structs: &mut structs }.visit_file(ast);
+    structs
+        .into_iter()
+        .filter(|item| {
+            rendered.contains(&item.ident.to_string())
+                || item
+                    .attrs
+                    .iter()
+                    .any(|a| a.path().is_ident("derive") && a.meta.require_list().is_ok_and(|l| l.tokens.to_string().contains("IntoElement")))
+        })
+        .map(|item| item.ident.to_string())
+        .collect()
+}
+
+/// A declaration's first rustdoc line, if it has one.
+pub fn first_doc_line(attrs: &[syn::Attribute]) -> Option<String> {
+    doc_text(attrs).lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_string)
+}

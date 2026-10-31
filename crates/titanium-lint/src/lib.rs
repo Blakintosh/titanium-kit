@@ -7,6 +7,7 @@
 //! An app can run the binary, or depend on this crate from its xtask and call [`run`].
 
 pub mod config;
+pub mod docs;
 pub mod finding;
 pub mod gen_clippy;
 pub mod rules;

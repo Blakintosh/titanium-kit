@@ -20,6 +20,22 @@ pub struct Config {
     pub clippy: ClippyConfig,
     #[serde(default)]
     pub lint: LintConfig,
+    /// Only the kit sets this: where its tokens, guide and DESIGN.md are, for `doc-check` and `design-md`.
+    pub docs: Option<DocsConfig>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct DocsConfig {
+    /// `tokens.rs`, the truth for every scale.
+    pub tokens: String,
+    /// The guide whose Scales table must match it.
+    pub guide: String,
+    /// DESIGN.md, whose generated block `design-md` keeps.
+    pub design: String,
+    /// The component crate, read for its public components and enums.
+    #[serde(rename = "crate")]
+    pub krate: String,
 }
 
 #[derive(Debug, Default, Deserialize)]

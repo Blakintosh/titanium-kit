@@ -28,3 +28,11 @@ tier = "base"
 
 [clippy.tier.base]
 summary = "The harness and the lint tool write files and start processes, so only the base rules apply."
+
+# `titanium-lint doc-check` and `design-md` read these: the guide's scale rows must match tokens.rs, and DESIGN.md's
+# generated block (scales, components, variants) is rewritten from the code.
+[docs]
+tokens = "crates/titanium/src/tokens.rs"
+guide = "docs/titanium.md"
+design = "DESIGN.md"
+crate = "crates/titanium"
