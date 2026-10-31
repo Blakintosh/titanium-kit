@@ -118,6 +118,7 @@ impl RenderOnce for Slider {
         let (keys_state, keys_handler, large, disabled) = (state.clone(), self.on_change.clone(), self.large, self.disabled);
         div()
             .id(self.id)
+            .test_support()
             .track_focus(&focus)
             .focus_ring(cx)
             .on_key_down(move |event, window, cx| {
@@ -149,7 +150,6 @@ impl RenderOnce for Slider {
             .role(Role::Slider)
             .aria_label(self.label)
             .aria_value(format!("{}", state.read(cx).value().start()))
-            .test_support()
             .flex_1()
             .min_w_0()
             .child(KitSlider::new(&state).horizontal().disabled(self.disabled))

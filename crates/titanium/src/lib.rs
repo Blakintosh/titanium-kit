@@ -66,6 +66,7 @@ pub fn init(theme: theme::ThemeId, cx: &mut App) {
     cx.text_system().add_fonts(fonts).ok();
     theme::Theme::set(theme, cx);
     theme::watch_tokens(cx);
+    logview::bind_keys(cx);
 }
 
 /// Actions and key bindings, for the app's command catalogue.

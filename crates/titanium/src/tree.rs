@@ -42,7 +42,9 @@ pub enum TreeRow {
         selected: bool,
         cells: Vec<Cell>,
     },
-    Check { key: SharedString, label: SharedString, checked: bool },
+    /// A checkbox under an item (a mod's zone). `quiet` dims it while its item isn't the one in play (a mod that
+    /// isn't selected); it still toggles.
+    Check { key: SharedString, label: SharedString, checked: bool, quiet: bool },
     /// An item with everything `Item` has plus nesting, a suffix, a kind dot and a match highlight.
     Node(TreeNode),
     /// A heading that can nest under another (GDT, then type groups).
@@ -699,22 +701,14 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
             });
             with_menu(el, menu)
         }
-        TreeRow::Check { key, label, checked } => div()
-            .id(SharedString::from(format!("z:{key}")))
-            .w_full()
-            .h(px(26.))
-            .pl(px(38.))
-            .flex()
-            .items_center()
-            .child(
-                crate::controls::Checkbox::new(SharedString::from(format!("zc:{key}")), label, checked)
-                    .mono()
-                    .on_toggle({
-                        let emit = emit(TreeEvent::Check { index, checked: !checked });
-                        move |_, window, cx| emit(&ClickEvent::default(), window, cx)
-                    }),
-            )
-            .into_any_element(),
+        TreeRow::Check { key, label, checked, quiet } => {
+            let check = crate::controls::Checkbox::new(SharedString::from(format!("zc:{key}")), label, checked).mono().on_toggle({
+                let emit = emit(TreeEvent::Check { index, checked: !checked });
+                move |_, window, cx| emit(&ClickEvent::default(), window, cx)
+            });
+            let row = div().id(SharedString::from(format!("z:{key}"))).w_full().h(px(26.)).pl(px(38.)).flex().items_center();
+            if quiet { row.opacity(0.5) } else { row }.child(check).into_any_element()
+        }
     }
 }
 

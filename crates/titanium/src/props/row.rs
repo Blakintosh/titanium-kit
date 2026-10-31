@@ -116,6 +116,7 @@ pub struct PropertyRow {
     on_hint: Option<Handler>,
     wide: bool,
     bare: bool,
+    own_hover: bool,
 }
 
 impl PropertyRow {
@@ -143,6 +144,7 @@ impl PropertyRow {
             on_hint: None,
             wide: false,
             bare: false,
+            own_hover: false,
         }
     }
 
@@ -275,6 +277,12 @@ impl PropertyRow {
         self
     }
 
+    /// The editor lights up its own items under the pointer (a slot list's rows), so the row doesn't.
+    pub fn own_hover(mut self) -> Self {
+        self.own_hover = true;
+        self
+    }
+
     /// A press anywhere on the row selects it.
     pub fn on_select(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_select = Some(Rc::new(handler));
@@ -389,7 +397,13 @@ impl RenderOnce for PropertyRow {
             .child(slot(undo))
             .child(slot(use_parent));
         row = if self.tall { row.items_start().py(px(2.)) } else { row.h(px(32.)).items_center() };
-        row = if self.selected { row.bg(p.accent.with_alpha(0.15).hsla()) } else { row.hover(move |s| s.bg(p.hover.with_alpha(0.5).hsla())) };
+        row = if self.selected {
+            row.bg(p.accent.with_alpha(0.15).hsla())
+        } else if self.own_hover {
+            row
+        } else {
+            row.hover(move |s| s.bg(p.hover.with_alpha(0.5).hsla()))
+        };
         if let Some(select) = select {
             row = row.on_mouse_down(MouseButton::Left, move |_, window, cx| select(window, cx));
         }

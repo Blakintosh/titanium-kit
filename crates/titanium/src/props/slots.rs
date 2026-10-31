@@ -463,6 +463,7 @@ impl SlotList {
             .px(px(4.))
             .pr(room)
             .rounded(Radius::Sm.px())
+            .hover(move |s| s.bg(p.hover.with_alpha(0.5).hsla()))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| this.slot_key(i, event, window, cx)))
             .on_mouse_down(
                 MouseButton::Left,

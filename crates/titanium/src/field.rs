@@ -3,7 +3,10 @@
 
 use gpui_kit::component::input::Input;
 pub use gpui_kit::component::input::{InputEvent as TextInputEvent, InputState as TextInput};
-use gpui_kit::{App, Entity, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div, px};
+use gpui_kit::{
+    App, Entity, Focusable as _, InteractiveElement as _, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Styled,
+    Window, div, px,
+};
 
 use crate::controls::Kbd;
 use crate::icon::Icon;
@@ -12,6 +15,18 @@ use crate::theme::Theme;
 /// Creates a text input state with a placeholder.
 pub fn text_input(placeholder: impl Into<SharedString>, window: &mut Window, cx: &mut gpui_kit::Context<TextInput>) -> TextInput {
     TextInput::new(window, cx).placeholder(placeholder)
+}
+
+/// The whole box is the field: a press on its padding, icon or shortcut hint puts the caret in the text. Kit focuses
+/// only its frame there, which draws the focus ring while typing goes nowhere.
+fn whole_box_focuses(state: &Entity<TextInput>, input: impl IntoElement) -> gpui_kit::Div {
+    let state = state.clone();
+    div().cursor_text().child(input).on_mouse_down(MouseButton::Left, move |_, window, cx| {
+        let focus = state.read(cx).focus_handle(cx);
+        if !focus.is_focused(window) {
+            focus.focus(window, cx);
+        }
+    })
 }
 
 /// A single-line text field, or selectable read-only text in any type style.
@@ -79,7 +94,8 @@ impl RenderOnce for TextField {
             input = input.aria_label(name);
         }
         if self.selectable {
-            input = input.readonly(true).appearance(false);
+            // Plain text: no field's inset, so it lines up with the text around it.
+            input = input.readonly(true).appearance(false).px_0();
         }
         if self.mono {
             input = input.font_family(crate::tokens::Text::Mono.family());
@@ -91,7 +107,10 @@ impl RenderOnce for TextField {
         if let Some(fg) = self.fg {
             input = input.text_color(Theme::get(cx).palette.fg(fg).hsla());
         }
-        input
+        if self.locked || self.selectable {
+            return div().child(input);
+        }
+        whole_box_focuses(&self.state, input)
     }
 }
 
@@ -147,6 +166,6 @@ impl RenderOnce for SearchField {
         if let Some(w) = self.width {
             wrap = wrap.w(px(w));
         }
-        wrap.child(input)
+        wrap.child(whole_box_focuses(&self.state, input))
     }
 }

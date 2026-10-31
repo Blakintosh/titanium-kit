@@ -111,7 +111,7 @@ impl RenderOnce for UpdateChip {
         }
         let Some(content) = self.content else {
             match self.on_click {
-                Some(click) => trigger = trigger.on_click(move |_, window, cx| click(window, cx)),
+                Some(click) => trigger = trigger.cursor_pointer().on_click(move |_, window, cx| click(window, cx)),
                 // A chip with nothing to do ("No changes") is a status, not a button: disabled, so assistive
                 // technology reads it as unavailable instead of offering an Invoke that does nothing.
                 None => trigger = trigger.disabled(true),
@@ -119,6 +119,7 @@ impl RenderOnce for UpdateChip {
             return trigger.into_any_element();
         };
         let width = self.flyout_width;
+        trigger = trigger.cursor_pointer();
         let mut popover = Popover::new(SharedString::from(format!("{:?}-flyout", self.id)))
             .anchor(Anchor::TopRight)
             .open(self.open)

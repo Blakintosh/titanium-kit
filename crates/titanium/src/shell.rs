@@ -297,7 +297,7 @@ impl RenderOnce for TitleBar {
                         .gap(px(2.))
                         .pl(px(2.))
                         .window_control_area(gpui_kit::WindowControlArea::Drag)
-                        .child(div().ml(px(10.)).mr(px(8.)).text_color(p.fg.hsla()).child(crate::mark::mark(crate::mark::MarkSize::Small, cx)))
+                        .child(div().ml(px(6.)).mr(px(8.)).text_color(p.fg.hsla()).child(crate::mark::mark(crate::mark::MarkSize::Small, cx)))
                         .children(self.left)
                         .child(div().flex_1())
                         .children(self.right.into_iter().map(occlude)),
@@ -313,7 +313,7 @@ impl RenderOnce for TitleBar {
                 .h_full()
                 .gap(px(2.))
                 .pl(px(2.))
-                .child(div().ml(px(10.)).mr(px(8.)).text_color(p.fg.hsla()).child(crate::mark::mark(crate::mark::MarkSize::Small, cx)))
+                .child(div().ml(px(6.)).mr(px(8.)).text_color(p.fg.hsla()).child(crate::mark::mark(crate::mark::MarkSize::Small, cx)))
                 .children(self.left)
                 .child(div().flex_1())
                 .children(self.right.into_iter().map(occlude))
