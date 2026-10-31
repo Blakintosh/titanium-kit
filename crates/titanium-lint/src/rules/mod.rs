@@ -7,7 +7,7 @@
 //! that every such comment has a reason.
 
 mod copy;
-mod doc;
+pub(crate) mod doc;
 mod escape;
 mod render;
 
@@ -24,6 +24,8 @@ pub struct Rule {
     pub title: &'static str,
     pub why: &'static str,
     pub bad: &'static str,
+    /// How many findings of this rule the broken fixture must produce: no more, no fewer.
+    pub hits: usize,
     pub good: &'static str,
 }
 
@@ -39,6 +41,7 @@ pub const RULES: &[Rule] = &[
         title: "Text passed to Titanium label APIs uses sentence case",
         why: "Labels, titles, hints and tooltips read as sentences: only the first word and proper nouns are capitalised.",
         bad: fixture!("TI-COPY-01", "bad.rs"),
+        hits: 4,
         good: fixture!("TI-COPY-01", "good.rs"),
     },
     Rule {
@@ -46,6 +49,7 @@ pub const RULES: &[Rule] = &[
         title: "No \"...\", no closing \"!\", no \"Oops\", no OK/Yes/No/Submit/Confirm/Done as button verbs",
         why: "Use the ellipsis character, stay calm, and name the action a button takes.",
         bad: fixture!("TI-COPY-02", "bad.rs"),
+        hits: 4,
         good: fixture!("TI-COPY-02", "good.rs"),
     },
     Rule {
@@ -53,6 +57,7 @@ pub const RULES: &[Rule] = &[
         title: "No IO, locks or blocking inside fn render",
         why: "A frame has 16 ms. Locks, disk, processes and blocking waits belong on the entity or a background task.",
         bad: fixture!("TI-REN-01", "bad.rs"),
+        hits: 3,
         good: fixture!("TI-REN-01", "good.rs"),
     },
     Rule {
@@ -60,6 +65,7 @@ pub const RULES: &[Rule] = &[
         title: "No cx.notify() or entity update inside fn render",
         why: "Notifying or updating from render schedules another render: a render loop.",
         bad: fixture!("TI-REN-02", "bad.rs"),
+        hits: 2,
         good: fixture!("TI-REN-02", "good.rs"),
     },
     Rule {
@@ -67,6 +73,7 @@ pub const RULES: &[Rule] = &[
         title: "No sorting, collecting into a Vec, or format! in iterator closures inside fn render",
         why: "Per-frame allocation. Derive the data on the entity when it changes, and render what's there.",
         bad: fixture!("TI-REN-03", "bad.rs"),
+        hits: 3,
         good: fixture!("TI-REN-03", "good.rs"),
     },
     Rule {
@@ -75,6 +82,7 @@ pub const RULES: &[Rule] = &[
         why: "An #[allow] of a denied lint, or an allow(TI-…) comment, needs a reason. clippy::disallowed_* may only be \
               allowed in titanium, chase and winx. A reason that says \"stopgap\" names where the real fix is tracked.",
         bad: fixture!("TI-ARCH-03", "bad.rs"),
+        hits: 4,
         good: fixture!("TI-ARCH-03", "good.rs"),
     },
     Rule {
@@ -82,6 +90,7 @@ pub const RULES: &[Rule] = &[
         title: "Every public Titanium component has the rustdoc sections and a story",
         why: "Agents choose components from the docs: # Use when, # Don't use when and # Example, and stories() shows it.",
         bad: fixture!("TI-DOC-01", "bad.rs"),
+        hits: 2,
         good: fixture!("TI-DOC-01", "good.rs"),
     },
 ];
@@ -322,8 +331,15 @@ pub fn selftest() -> Vec<String> {
     let mut problems = Vec::new();
     for rule in RULES {
         let bad = check_fixture(&format!("fixtures/{}/bad.rs", rule.id), rule.bad);
-        if !bad.iter().any(|f| f.rule == rule.id) {
+        let hits = bad.iter().filter(|f| f.rule == rule.id).count();
+        if hits == 0 {
             problems.push(format!("{}: the broken fixture didn't trip the rule", rule.id));
+        } else if hits != rule.hits {
+            problems.push(format!(
+                "{}: the broken fixture should trip the rule {} times and trips it {hits}; a rule that gained or lost a case \
+                 changes `hits` together with its fixture",
+                rule.id, rule.hits
+            ));
         }
         let good = check_fixture(&format!("fixtures/{}/good.rs", rule.id), rule.good);
         for finding in good {
