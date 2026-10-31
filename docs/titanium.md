@@ -39,12 +39,12 @@ literal. It sees `Space::S3`, `Fg::Muted` and `Intent::Danger`.
 
 | Token | Values |
 |---|---|
-| `Space` | `S0`=0, `S0_5`=2, `S1`=4, `S1_5`=6, `S2`=8, `S3`=12, `S4`=16, `S5`=20, `S6`=24, `S8`=32, `S10`=40 px |
-| `Radius` | `Xs`=3 (chips, kbd), `Sm`=4 (inputs, buttons), `Md`=6 (menus, popovers), `Lg`=8 (dialogs), `Xl`=10 (content card), `Full` |
+| `Space` | `S0`=0, `S0_5`=2, `S1`=4, `S1_5`=6, `S2`=8, `S2_5`=10, `S3`=12, `S4`=16, `S5`=20, `S6`=24, `S8`=32, `S10`=40 px |
+| `Radius` | `Xs`=3 (chips, kbd), `Sm`=4 (inputs, buttons), `Md`=6 (menus, popovers), `Lg`=8 (dialogs), `Xl`=10 (content card), `Full`=9999 (a pill) |
 | `ControlSize` | `Compact`=24, `Default`=28, `Large`=32 px height. The hit area is never below 24×24. |
-| `Text` | `Micro` 11/14, `Caption` 12/16, `Body` 13/18 (default), `BodyStrong` 13/18 600, `Subhead` 15/20 500, `Title` 20/26 600 (dialogs), `Display` 24/30 600 (empty states), `Mono` 13/20, `MonoSmall` 12/16 |
+| `Text` | size/line height in px: `Micro` 11/14, `Caption` 12/16, `Body` 13/18 (default), `BodyStrong` 13/18 (600), `Subhead` 15/20 (500), `SectionHeading` 14.5/20 (600, a form's category), `Overline` 10.5/14 (500 mono, small group labels), `Title` 19/26 (600, dialogs), `Display` 22/30 (600, empty states), `Mono` 12.5/20, `MonoSmall` 12/16 |
 | `Weight` | 400, 500, 600 only |
-| `Width` | `Dialog480`, `Dialog560`, `Picker380`, `Picker430`, `FieldShort`=160, `FieldMedium`=260, `Column72`/`Column96` (a value column of a list row), `Sidebar`=260–420 (persisted) |
+| `Width` | px: `FieldShort`=160, `FieldMedium`=260, `Picker380`=380, `Picker430`=430, `Dialog430`=430, `Dialog480`=480, `Dialog560`=560, `Wide`=960 (the only wide dialog), `StepsColumn`=300, `IconSlot`=28, `Aside`=320, `Sidebar`=300 (a default; resizable panes persist their own), `Column56`=56, `Column72`=72, `Column96`=96, `Column120`=120, `Column128`=128, `SectionRail`=212 |
 | `Motion` | `Enter` 120 ms ease-out, `Exit` 80 ms ease-in, `None`. Windows "Animation effects" off forces `None`. |
 | `Delay` | `Spinner`=150 ms, `Debounce`=150 ms, `Tooltip`=500 ms (instant once one tooltip is open) |
 
@@ -84,10 +84,10 @@ The test lives in `crates/titanium/tests/tokens.rs`, and changing a token withou
 | Role | Face | Why |
 |---|---|---|
 | UI text (`Body`, `Caption`, `Subhead`, labels) | **Segoe UI Variable** (system; falls back to Segoe UI on Windows 10) | GPUI renders through DirectWrite, so this gets the same hinting and metrics as Explorer and Visual Studio. That is most of what "feels native" comes down to, and it ships nothing. |
-| Display (`Title`, `Display`, the wordmark) | **Sora** (bundled, OFL) | The BO3 mod tools brand face. It's distinctive at 19–24 px but too wide for dense 13 px UI, so it's used for display sizes only. |
+| Display (`Title`, `Display`, the wordmark) | **Segoe UI Variable Display** today; **Sora** (OFL) once its TTF is bundled | The BO3 mod tools brand face. It's distinctive at 19–24 px but too wide for dense 13 px UI, so it's used for display sizes only. `tokens.rs` (`Face::Display`) is the truth for which one is live. |
 | Data (`Mono`, `MonoSmall`) | **IBM Plex Mono** (bundled, OFL) | Tabular figures, clear `0/O` and `1/l`, already used in Apex. |
 
-Sora and Plex Mono load through Titanium's `AssetSource`. Segoe can't be redistributed, so snapshot baselines are
+Plex Mono loads through Titanium's `AssetSource` (Sora will, when its TTF is added). Segoe can't be redistributed, so snapshot baselines are
 generated on one reference machine (Windows 11), and T3 runs there.
 
 ## Component model
