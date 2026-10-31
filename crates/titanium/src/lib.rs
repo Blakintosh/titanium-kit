@@ -77,6 +77,9 @@ pub mod actions {
     /// The `Action` derive expands to `gpui::` paths; keys.rs imports this alias. The clippy tier still bans
     /// GPUI's styling and element constructors wherever it's used.
     pub use gpui_kit::gpui;
+    /// `.test_support()` on a hand-built element: it lists the element in Chase's tree with its role, label and state, which `role()` and `aria_label()` alone do not. For the
+    /// few elements the kit has no component for (an icon tile with a picture), so they stay queryable by role.
+    pub use gpui_kit::TestSupportExt;
     /// A text field's own keys, which reach the field's ancestors as actions when the field doesn't use them (a
     /// filter's Esc and ↓, a form walking its rows): catch them with `KeyScope::on_action`.
     pub use gpui_kit::component::input::{Enter as InputEnter, Escape as InputEscape, MoveDown as InputMoveDown, MoveUp as InputMoveUp};
