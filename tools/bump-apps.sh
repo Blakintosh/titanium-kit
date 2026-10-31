@@ -29,12 +29,23 @@ for app in $APPS; do
     *) echo "skip  $app: unknown app"; continue ;;
   esac
   [ -f "$dir/Cargo.toml" ] || { echo "skip  $app: $dir/Cargo.toml not found"; continue; }
+  # Lidar also takes Apex crates (ap-*) by commit, and those bring Apex's own kit pin: both must name the same kit, or
+  # the lock holds two titaniums. So Lidar moves its ap-* pin to Apex's HEAD, which must already carry this bump.
+  if grep -q 'git = "file:///K:/Github/apex-public"' "$dir/Cargo.toml"; then
+    apex="$ROOT/apex-public"
+    if ! git -C "$apex" show HEAD:rust/Cargo.lock 2>/dev/null | grep -q "titanium-kit?rev=$REV"; then
+      echo "skip  $app: its ap-* crates come from Apex's HEAD, which isn't on $REV yet. Commit Apex's bump, then: APPS=$app sh tools/bump-apps.sh $REV"
+      failed=$((failed + 1)); continue
+    fi
+    head=$(git -C "$apex" rev-parse --short HEAD)
+    sed -i -E "s#(apex-public\", rev = \")[0-9a-f]+\"#\1$head\"#" "$dir/Cargo.toml"
+  fi
   sed -i -E "s#(github\.com/Blakintosh/titanium-kit\", rev = \")[0-9a-f]+\"#\1$REV\"#" "$dir/Cargo.toml"
-  pkgs=$(grep -oE '^[a-z_-]+ = \{ git = "https://github\.com/Blakintosh/titanium-kit"' "$dir/Cargo.toml" | cut -d' ' -f1 | sed 's/^/-p /' | tr '\n' ' ')
-  if (cd "$dir" && cargo update -q $pkgs); then
+  pkgs=$(grep -oE '^[a-z_-]+ = \{ git = "(https://github\.com/Blakintosh/titanium-kit|file:///K:/Github/apex-public)"' "$dir/Cargo.toml" | cut -d' ' -f1 | sed 's/^/-p /' | tr '\n' ' ')
+  if (cd "$dir" && cargo update -q $pkgs) && [ "$(grep -c '^name = "titanium"$' "$dir/Cargo.lock")" -le 1 ]; then
     echo "ok    $app -> ${REV%"${REV#???????}"}: git -C $dir commit -m \"chore: titanium-kit ${REV%"${REV#???????}"}\" Cargo.toml Cargo.lock"
   else
-    echo "FAIL  $app: cargo update failed in $dir"; failed=$((failed + 1))
+    echo "FAIL  $app: cargo update failed, or $dir/Cargo.lock now holds two titaniums"; failed=$((failed + 1))
   fi
 done
 echo "bump: run sh tools/check.sh before committing the apps"
