@@ -57,13 +57,13 @@ Main is never left with uncommitted work: every app builds this checkout's worki
 override, so a build must match a commit.
 
 1. Work on a branch in a worktree (`git worktree add ../titanium-kit-<name> -b <name>`), never in the main checkout.
-2. `sh tools/check.sh` in that worktree is the gate: the kit with its tests, `titanium-lint selftest`, then Apex,
-   Blackbird and Lidar compiled against it. Each step's log goes to `target/check-logs/`.
+2. `sh tools/check.sh` in that worktree is the gate: the kit with its tests, `titanium-lint selftest` and `doc-check`,
+   then Apex, Blackbird and Lidar compiled against that worktree (not main), and each app's escape-hatch counts. Each step's log goes to `target/check-logs/`.
 3. Green: merge into main (the owner doesn't need to approve; an agent may merge its own green branch). Red: fix the
    kit, not the app. A gap an app works around (a `disallowed` allow, a private copy of a component) is a kit
    change.
 4. `sh tools/bump-apps.sh` points all three apps at the new commit together; each app commits its `Cargo.toml` and
    `Cargo.lock`.
 
-Docs: `docs/updates.md` (the updater and its config), `docs/titanium.md` (components, tokens and lints), `docs/chase.md` (the harness), `docs/kit-notes.md` (GPUI and
+Docs: `DESIGN.md` (the rules every screen follows, the closed component and variant lists; start here), `AGENTS.md`, `docs/decisions.md`, `docs/updates.md` (the updater and its config), `docs/titanium.md` (components, tokens and lints), `docs/chase.md` (the harness), `docs/kit-notes.md` (GPUI and
 GPUI Kit behaviour worth knowing before you fight it).
