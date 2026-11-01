@@ -467,8 +467,12 @@ impl Render for MenuView {
                         )
                         .into_any_element()
                 }
-                MenuEntry::Element { render, .. } => {
-                    let line = render(window, cx);
+                MenuEntry::Element { render, keep_open, .. } => {
+                    let mut line = render(window, cx);
+                    if *keep_open {
+                        // The row's own click would close the menu after the line's handler ran: stop it here.
+                        line = div().w_full().child(line).on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation()).into_any_element();
+                    }
                     row.child(div().flex().flex_1().min_h(px(26.)).items_center().gap_x_1().children(icon_slot(None)).child(line))
                         .into_any_element()
                 }
@@ -864,4 +868,97 @@ fn open_at(shared: &Rc<RefCell<Shared>>, entries: &MenuSource, position: Point<P
             window.refresh();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+
+    fn entries(ran: &Rc<Cell<u32>>, confirmed: &Rc<Cell<u32>>) -> Rc<Vec<MenuEntry>> {
+        let (ran, confirmed) = (ran.clone(), confirmed.clone());
+        Rc::new(vec![
+            MenuEntry::Header("Group".into()),
+            MenuEntry::item("Run", move |_, _| ran.set(ran.get() + 1)),
+            MenuEntry::Separator,
+            MenuEntry::item("Off", |_, _| {}).disabled(Some("Not now")),
+            MenuEntry::element(true, |_, _| gpui_kit::div().into_any_element()).on_confirm(move |_, _| confirmed.set(confirmed.get() + 1)),
+            MenuEntry::submenu("More", vec![MenuEntry::item("Inner", |_, _| {})]),
+        ])
+    }
+
+    #[gpui_kit::test]
+    fn arrows_skip_headers_separators_and_disabled_lines_and_wrap(cx: &mut TestAppContext) {
+        cx.update(|cx| crate::init(crate::theme::ThemeId::Graphite, cx));
+        let ran = Rc::new(Cell::new(0));
+        let window = cx.add_window(|window, cx| MenuView::new(entries(&ran, &Rc::default()), None, window, cx));
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            window
+                .update(cx, |menu, window, cx| {
+                    menu.move_by(true, window, cx);
+                    seen.push(menu.selected);
+                })
+                .expect("window");
+        }
+        assert_eq!(seen, vec![Some(1), Some(4), Some(5), Some(1)], "Run, the element, More, then back round to Run");
+        window.update(cx, |menu, window, cx| {
+            menu.move_by(false, window, cx);
+            assert_eq!(menu.selected, Some(5), "up from the first wraps to the last");
+        }).expect("window");
+    }
+
+    #[gpui_kit::test]
+    fn an_item_runs_and_dismisses_but_a_confirmed_element_stays_open(cx: &mut TestAppContext) {
+        cx.update(|cx| crate::init(crate::theme::ThemeId::Graphite, cx));
+        let (ran, confirmed) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let window = cx.add_window(|window, cx| MenuView::new(entries(&ran, &confirmed), None, window, cx));
+        let dismissed = Rc::new(Cell::new(0));
+        let menu = window.root(cx).expect("root");
+        let _sub = cx.update(|cx| {
+            let dismissed = dismissed.clone();
+            cx.subscribe(&menu, move |_, _: &DismissEvent, _| dismissed.set(dismissed.get() + 1))
+        });
+        window.update(cx, |menu, window, cx| {
+            menu.select(Some(4), window, cx);
+            menu.confirm(&Confirm { secondary: false }, window, cx);
+        }).expect("window");
+        assert_eq!((confirmed.get(), dismissed.get()), (1, 0), "Enter on an element with a handler leaves the menu open");
+        window.update(cx, |menu, window, cx| {
+            menu.select(Some(1), window, cx);
+            menu.confirm(&Confirm { secondary: false }, window, cx);
+        }).expect("window");
+        assert_eq!((ran.get(), dismissed.get()), (1, 1), "an item runs its handler, then the menu closes");
+    }
+
+    #[gpui_kit::test]
+    fn a_submenu_line_opens_on_confirm_and_dismissing_it_closes_the_parent(cx: &mut TestAppContext) {
+        cx.update(|cx| crate::init(crate::theme::ThemeId::Graphite, cx));
+        let window = cx.add_window(|window, cx| MenuView::new(entries(&Rc::default(), &Rc::default()), None, window, cx));
+        let menu = window.root(cx).expect("root");
+        let dismissed = Rc::new(Cell::new(0));
+        let _sub = cx.update(|cx| {
+            let dismissed = dismissed.clone();
+            cx.subscribe(&menu, move |_, _: &DismissEvent, _| dismissed.set(dismissed.get() + 1))
+        });
+        let child = window
+            .update(cx, |menu, window, cx| {
+                menu.select(Some(5), window, cx);
+                menu.confirm(&Confirm { secondary: false }, window, cx);
+                menu.submenu.as_ref().map(|(_, child)| child.clone())
+            })
+            .expect("window")
+            .expect("a click or Enter on a submenu line opens it");
+        cx.update_window(window.into(), |_, window, cx| {
+            child.update(cx, |child, cx| {
+                assert_eq!(child.selected, Some(0), "the keyboard enters the submenu on its first line");
+                child.dismiss(&Cancel, window, cx);
+            });
+        })
+        .expect("window");
+        assert_eq!(dismissed.get(), 1, "closing a submenu closes the menu it hangs from");
+    }
 }
