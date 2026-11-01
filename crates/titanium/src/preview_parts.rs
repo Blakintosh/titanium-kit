@@ -206,7 +206,7 @@ impl RenderOnce for ImageTile {
                     .child(small_text(self.status, Text::Micro, p.subtle.hsla())),
             );
         if let Some(tip) = self.tooltip {
-            tile = tile.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx));
+            tile = tile.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
         }
         if self.disabled {
             tile = tile.opacity(0.45);
@@ -295,7 +295,7 @@ impl RenderOnce for ChannelPills {
                 .text_size(size)
                 .line_height(line)
                 .font_family(face.family())
-                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx))
                 .child(label);
             pill = if on {
                 pill.bg(p.accent.with_alpha(0.15).hsla()).border_color(p.accent.hsla()).text_color(p.accent.hsla())
@@ -575,7 +575,7 @@ impl RenderOnce for CornerGrip {
                 down.read(cx).set(Some((f32::from(e.position.x), f32::from(e.position.y), w0, h0)));
             });
         let grip = match tip {
-            Some(tip) => grip.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)),
+            Some(tip) => grip.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx)),
             None => grip,
         };
         let resize_move = resize.clone();
@@ -698,7 +698,7 @@ impl RenderOnce for HoldButton {
             el = el.track_focus(focus);
         }
         if let Some(tip) = self.tooltip {
-            el = el.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx));
+            el = el.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
         }
         if self.disabled {
             return el.opacity(0.45);

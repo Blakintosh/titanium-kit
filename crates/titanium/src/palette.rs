@@ -3,8 +3,7 @@
 //! BB-RUNMAP-02/04): group headings, rows that can't be picked and say why, the current choice, and the source's own
 //! placeholder, footer and empty text.
 
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::dialog::{Dialog as KitDialog, DialogEntrance};
+use crate::dialog_layer::DialogBuilder;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Entity, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Role,
     SharedString, StatefulInteractiveElement, Styled, Subscription, TestSupportExt, Window, div, px, uniform_list,
@@ -216,7 +215,7 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
         })
     });
     crate::tokens::motion::sync(cx);
-    window.open_dialog(cx, move |dialog: KitDialog, window, cx| {
+    crate::dialog_layer::open(window, cx, move |dialog: DialogBuilder, window, cx| {
         let p = Theme::get(cx).palette;
         let typed = state.read(cx).query.clone();
         let side = source.update(cx, |s, cx| s.side(&typed, window, cx));
@@ -237,7 +236,7 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
                     let source = click_source.clone();
                     render_item(i, &st.items[i], st.selected == Some(i), &p, move |window, cx| {
                         let source = source.clone();
-                        window.close_dialog(cx);
+                        crate::dialog_layer::close(window, cx);
                         window.defer(cx, move |window, cx| source.update(cx, |s, cx| s.run(i, window, cx)));
                     })
                 })
@@ -263,7 +262,7 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
                     let query = state_keys.read(cx).query.clone();
                     if accept_source.update(cx, |s, cx| s.accept_query(&query, window, cx)) {
                         cx.stop_propagation();
-                        window.close_dialog(cx);
+                        crate::dialog_layer::close(window, cx);
                     }
                     return;
                 }
@@ -303,9 +302,7 @@ pub fn open_with<S: PaletteSource>(source: Entity<S>, initial: impl Into<SharedS
         let ok_source = source.clone();
         let close_source = source.clone();
         dialog
-            .entrance(DialogEntrance::FadeSlide)
             .w(px(width))
-            .close_button(false)
             .on_close(move |_, window, cx| {
                 let source = close_source.clone();
                 window.defer(cx, move |window, cx| source.update(cx, |s, cx| s.closed(window, cx)));

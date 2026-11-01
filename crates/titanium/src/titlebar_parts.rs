@@ -221,7 +221,7 @@ impl RenderOnce for ToolButton {
             .size(px(28.))
             .rounded(Radius::Sm.px())
             .child(glyph)
-            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx));
+            .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
         if self.disabled.is_some() {
             el = el.opacity(0.45);
         } else {

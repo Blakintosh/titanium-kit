@@ -5,8 +5,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::dialog::{Dialog as KitDialog, DialogEntrance};
+use crate::dialog_layer::DialogBuilder;
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement, Role, SharedString, StatefulInteractiveElement as _, Styled,
     TestSupportExt as _, Window, div, px,
@@ -127,7 +126,7 @@ impl DialogSpec {
     /// A message with one button that closes it (`close`, usually "Close"), drawn as the accent and run by Enter.
     pub fn message(title: impl Into<SharedString>, body: impl IntoElement, close: impl Into<SharedString>) -> Self {
         let close = close.into();
-        let mut spec = DialogSpec::new(title, body, Verb(close.clone()), |window, cx| window.close_dialog(cx));
+        let mut spec = DialogSpec::new(title, body, Verb(close.clone()), |window, cx| crate::dialog_layer::close(window, cx));
         spec.informational = true;
         spec.cancel = close;
         spec
@@ -199,7 +198,7 @@ impl DialogSpec {
 pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut App) -> DialogSpec + 'static) {
     let first = Cell::new(true);
     crate::tokens::motion::sync(cx);
-    window.open_dialog(cx, move |dialog: KitDialog, window, cx| {
+    crate::dialog_layer::open(window, cx, move |dialog: DialogBuilder, window, cx| {
         let spec = build(window, cx);
         let p = Theme::get(cx).palette;
         let header = div()
@@ -212,7 +211,7 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
         let (guard, closed) = (spec.guard.clone(), spec.on_close.clone());
         let mut cancel = Button::new("dialog-cancel", spec.cancel.clone()).kind(cancel_kind).on_click(move |_, window, cx| {
             if guard.as_ref().is_none_or(|g| g(window, cx)) {
-                window.close_dialog(cx);
+                crate::dialog_layer::close(window, cx);
                 if let Some(closed) = &closed {
                     closed(window, cx);
                 }
@@ -288,10 +287,7 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
         let locked = spec.cancel_locked.is_some();
         let closed = spec.on_close.clone();
         dialog
-            // The shared entrance (tokens::motion): fade and settle, the scrim on the same timing.
-            .entrance(DialogEntrance::FadeSlide)
             .w(px(spec.width.px()))
-            .close_button(false)
             .on_cancel(move |_, window, cx| !locked && guard.as_ref().is_none_or(|g| g(window, cx)))
             .on_close(move |_, window, cx| {
                 if let Some(closed) = &closed {
@@ -318,11 +314,11 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
 
 /// Whether a dialog is open over the window.
 pub fn is_open(window: &mut Window, cx: &mut App) -> bool {
-    window.has_active_dialog(cx)
+    crate::dialog_layer::is_open(window, cx)
 }
 
 pub fn close(window: &mut Window, cx: &mut App) {
-    window.close_dialog(cx);
+    crate::dialog_layer::close(window, cx);
 }
 
 /// The one shared confirmation: a title, one paragraph, a verb and Cancel. A destructive verb is drawn as Danger.
@@ -341,7 +337,7 @@ pub fn confirm(
     open(window, cx, move |_, _| {
         let on_confirm = on_confirm.clone();
         let spec = DialogSpec::new(title.clone(), text(Text::Body, message.clone()), verb.clone(), move |window, cx| {
-            window.close_dialog(cx);
+            crate::dialog_layer::close(window, cx);
             on_confirm(window, cx);
         });
         let spec = if CONFIRM_FOCUSES_CANCEL.load(Ordering::Relaxed) { spec.focus_cancel() } else { spec };
@@ -353,7 +349,7 @@ pub fn confirm(
 pub fn message(window: &mut Window, cx: &mut App, title: impl Into<SharedString>, message: impl Into<SharedString>) {
     let (title, message) = (title.into(), message.into());
     open(window, cx, move |_, _| {
-        DialogSpec::new(title.clone(), text(Text::Body, message.clone()), Verb::new("Close"), |window, cx| window.close_dialog(cx))
+        DialogSpec::new(title.clone(), text(Text::Body, message.clone()), Verb::new("Close"), |window, cx| crate::dialog_layer::close(window, cx))
             .hide_primary(true)
             .cancel("Close")
     });

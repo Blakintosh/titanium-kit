@@ -353,7 +353,7 @@ impl RenderOnce for OverlayGroup {
             }
         }
         if let Some(tip) = self.tooltip {
-            row = row.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx));
+            row = row.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
         }
         row
     }
@@ -433,7 +433,7 @@ impl RenderOnce for OverlayText {
                 .role(Role::Label)
                 .aria_label(self.text)
                 .test_support()
-                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx))
                 .into_any_element(),
             _ => body.into_any_element(),
         }

@@ -263,7 +263,7 @@ fn caption_button(index: usize, size: f32, maximized: bool, cx: &mut App) -> Any
         .on_a11y_action(gpui_kit::AccessibleAction::Click, move |_, window, _| caption_action(index, window))
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .active(move |s| s.bg(press_bg))
-        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+        .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx))
         .child(mark)
         .into_any_element()
 }
@@ -802,7 +802,7 @@ impl RenderOnce for StatusBar {
                     let el = div().id("status-right").flex_none().text_color(p.muted.hsla()).child(r);
                     match tip {
                         Some(tip) => el
-                            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+                            .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx))
                             .into_any_element(),
                         None => el.into_any_element(),
                     }
@@ -823,7 +823,7 @@ impl RenderOnce for StatusBar {
                     }
                     match f.tooltip {
                         Some(tip) => el
-                            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+                            .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx))
                             .into_any_element(),
                         None => el.into_any_element(),
                     }
@@ -873,7 +873,7 @@ impl RenderOnce for SidebarFoot {
         let note = self.note.map(|(text, tip)| {
             let el = div().id("foot-note").child(crate::primitives::text(crate::tokens::Text::Caption, text).fg(crate::theme::Fg::Subtle));
             match tip {
-                Some(tip) => el.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)).into_any_element(),
+                Some(tip) => el.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx)).into_any_element(),
                 None => el.into_any_element(),
             }
         });

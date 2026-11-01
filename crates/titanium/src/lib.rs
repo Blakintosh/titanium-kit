@@ -26,6 +26,7 @@ pub mod lists;
 pub mod logview;
 pub mod media;
 pub mod menu;
+pub(crate) mod dialog_layer;
 pub(crate) mod menu_view;
 pub(crate) mod textbox;
 pub mod message;
@@ -61,6 +62,7 @@ use gpui_kit::App;
 /// Initialise GPUI Kit and Titanium. Call once, before opening a window.
 pub fn init(theme: theme::ThemeId, cx: &mut App) {
     gpui_kit::init(cx);
+    dialog_layer::init(cx);
     // IBM Plex Mono (OFL) is bundled so data text is identical on every machine. Segoe UI Variable is the system
     // UI face. Sora is pending a TTF build of the font (only woff2 is available locally).
     let fonts = vec![

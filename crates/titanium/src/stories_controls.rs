@@ -1,6 +1,6 @@
 //! Stories for the L2 controls and the log view.
 
-use gpui_kit::{IntoElement as _, SharedString};
+use gpui_kit::{InteractiveElement as _, IntoElement as _, TestSupportExt as _, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _};
 
 use crate::controls::{Badge, Checkbox, EmptyState, FilterChip, Kbd, Segmented, StatusPill};
 use crate::logview::{LogSource, LogTone, LogView};
@@ -81,6 +81,47 @@ Added the courtyard.")
                     .child(SearchField::new(&found).width(Width::FieldMedium))
                     .child(TextArea::new(&notes, AreaHeight::Short))
                     .child(TextArea::new(&blank, AreaHeight::Short).locked(true))
+                    .into_any_element()
+            },
+        },
+        Story {
+            name: "overlays/dialog",
+            render: |_, _| {
+                use crate::button::Button;
+                use crate::dialog::{self, DialogSpec, Verb};
+                use crate::primitives::text;
+                use crate::tokens::Text;
+                vstack()
+                    .gap(Space::S2)
+                    .child(Button::new("open-dialog", "Open dialog").on_click(|_, window, cx| {
+                        dialog::open(window, cx, |_, _| {
+                            let mut spec = DialogSpec::new("Rename asset", text(Text::Body, "Names can't contain spaces."), Verb::new("Rename"), |window, cx| {
+                                dialog::close(window, cx)
+                            });
+                            spec.subtitle = Some("ar_standard_mp".into());
+                            spec
+                        })
+                    }))
+                    .child(Button::new("open-blocked", "Open blocked dialog").on_click(|_, window, cx| {
+                        dialog::open(window, cx, |_, _| {
+                            let mut spec = DialogSpec::new("Publish update", text(Text::Body, "Uploads the zone to the Workshop."), Verb::new("Publish"), |_, _| {});
+                            spec.blocked = Some("Fix 1 blocker first".into());
+                            spec.error = Some("The last upload failed.".into());
+                            spec
+                        })
+                    }))
+                    .child(crate::flyout::FlyoutButton::new("story-flyout", "Filters").icon(crate::icon::Icon::Filter).width(240.).content(|_, _| {
+                        text(Text::Body, "Only pills, a box that narrows the lists.").into_any_element()
+                    }))
+                    .child(
+                        gpui_kit::div()
+                            .id("tip-target")
+                            .test_support()
+                            .w(gpui_kit::px(120.))
+                            .h(gpui_kit::px(24.))
+                            .child("Hover for a tip")
+                            .tooltip(|window, cx| crate::tooltip::view("Shown after a short delay.", window, cx)),
+                    )
                     .into_any_element()
             },
         },
