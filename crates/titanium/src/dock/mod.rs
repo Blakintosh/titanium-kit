@@ -49,12 +49,18 @@ pub trait Pane: Panel {
     fn holed(&self, _cx: &App) -> bool {
         false
     }
+    /// Alone in its tab group, whether the pane shows a tab strip. One that draws its own header (a title, its own
+    /// float and close) answers false; it moves through the dock's methods instead of a dragged tab.
+    fn tab_bar(&self, _cx: &App) -> bool {
+        true
+    }
 }
 
 /// The presentation half behind a [`PaneHandle`]: what the skin asks of a pane that base's `PanelView` can't say.
 trait PaneView: PanelView {
     fn tab(&self, cx: &App) -> Tab;
     fn holed(&self, cx: &App) -> bool;
+    fn tab_bar(&self, cx: &App) -> bool;
     fn remove_from(&self, area: &Entity<DockArea>, window: &mut Window, cx: &mut App);
 }
 
@@ -64,6 +70,9 @@ impl<P: Pane> PaneView for Entity<P> {
     }
     fn holed(&self, cx: &App) -> bool {
         self.read(cx).holed(cx)
+    }
+    fn tab_bar(&self, cx: &App) -> bool {
+        self.read(cx).tab_bar(cx)
     }
     fn remove_from(&self, area: &Entity<DockArea>, window: &mut Window, cx: &mut App) {
         let pane = self.clone();
@@ -90,6 +99,9 @@ impl PaneHandle {
     }
     pub fn holed(&self, cx: &App) -> bool {
         self.0.holed(cx)
+    }
+    pub fn tab_bar(&self, cx: &App) -> bool {
+        self.0.tab_bar(cx)
     }
 }
 

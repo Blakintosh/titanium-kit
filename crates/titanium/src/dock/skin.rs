@@ -111,6 +111,12 @@ impl TabGroupRenderer for TabSkin {
     fn render_tab_bar(&self, group: &TabGroupContext, _: &mut Window, cx: &mut App) -> AnyElement {
         // The strip shows the visible panes; its indices map back to the group's.
         let shown: Vec<usize> = group.panels().iter().enumerate().filter(|(_, p)| p.visible(cx)).map(|(i, _)| i).collect();
+        // A lone pane that draws its own header has no strip.
+        if let [only] = shown.as_slice()
+            && PaneHandle::of(&group.panels()[*only]).is_some_and(|h| !h.tab_bar(cx))
+        {
+            return gpui_kit::Empty.into_any_element();
+        }
         let tabs: Vec<Tab> = shown.iter().map(|&i| self.tab(group, i, cx)).collect();
         let drags = shown.iter().map(|&i| group.is_draggable().then(|| group.drag_panel(i, cx)).flatten()).collect();
         let selected = shown.iter().position(|&i| i == group.active_ix()).unwrap_or(0);

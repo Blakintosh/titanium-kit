@@ -450,3 +450,56 @@ fn a_locked_dock_locks_its_area_and_stays_locked_after_a_pane_floats(cx: &mut Te
         assert!(!dock.is_locked() && !dock.area().read(cx).is_locked(), "unlocked again");
     });
 }
+
+/// A pane that draws its own header, as Apex's preview does.
+struct HeaderPane {
+    focus: FocusHandle,
+}
+
+impl EventEmitter<PanelEvent> for HeaderPane {}
+
+impl Focusable for HeaderPane {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for HeaderPane {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child("Preview")
+    }
+}
+
+impl Panel for HeaderPane {
+    fn panel_name(&self) -> &'static str {
+        "Preview"
+    }
+}
+
+impl Pane for HeaderPane {
+    fn tab(&self, _: &App) -> Tab {
+        Tab::new("Preview")
+    }
+    fn tab_bar(&self, _: &App) -> bool {
+        false
+    }
+}
+
+#[gpui_kit::test]
+fn a_lone_pane_that_draws_its_own_header_has_no_tab_strip(cx: &mut TestAppContext) {
+    let (window, host) = open(cx);
+    cx.update_window(window, |_, window, cx| {
+        let header = pane(cx.new(|cx| HeaderPane { focus: cx.focus_handle() }));
+        let dock = host.read(cx).dock.clone();
+        dock.update(cx, |d, cx| d.area().update(cx, |a, cx| a.set_center(DockLayout::tabs().panel_view(header, cx), window, cx)));
+    })
+    .expect("window");
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let (node, _) = groups(&host, cx)[0].clone();
+        assert!(window.try_find(content(node)).is_some(), "the pane is drawn");
+        assert!(window.try_find(strip(node)).is_none(), "with no strip above it");
+    })
+    .expect("window");
+}
