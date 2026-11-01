@@ -1,6 +1,5 @@
 //! L3 shell pieces: `TitleBar`, `Toolbar`, `StatusBar`, `Card`, and the resizable `VerticalSplit`.
 
-use gpui_kit::component::TitleBar as KitTitleBar;
 use gpui_kit::component::resizable::{ResizableState, resizable_panel, v_resizable};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, DragMoveEvent, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
@@ -29,7 +28,7 @@ pub fn window_options_sized(
     first_run: Option<(f32, f32)>,
     cx: &App,
 ) -> WindowOptions {
-    let mut options = KitTitleBar::window_options();
+    let mut options = base_window_options();
     if mica {
         options.window_background = gpui_kit::WindowBackgroundAppearance::MicaBackdrop;
     }
@@ -305,61 +304,157 @@ impl RenderOnce for TitleBar {
                 .children(buttons)
                 .into_any_element();
         }
-        KitTitleBar::new().bg(p.base.hsla()).border_b_0().child(
-            div()
-                .flex()
-                .items_center()
-                .w_full()
-                .h_full()
-                .gap(px(2.))
-                .pl(px(2.))
-                .child(div().ml(px(6.)).mr(px(8.)).text_color(p.fg.hsla()).child(crate::mark::mark(crate::mark::MarkSize::Small, cx)))
-                .children(self.left)
-                .child(div().flex_1())
-                .children(self.right.into_iter().map(occlude))
-                .children(caption_names(window)),
-        )
-        .into_any_element()
+        let content = div()
+            .flex()
+            .items_center()
+            .w_full()
+            .h_full()
+            .gap(px(2.))
+            .pl(px(2.))
+            .child(div().ml(px(6.)).mr(px(8.)).text_color(p.fg.hsla()).child(crate::mark::mark(crate::mark::MarkSize::Small, cx)))
+            .children(self.left)
+            .child(div().flex_1())
+            .children(self.right.into_iter().map(occlude));
+        classic_bar(p, content, window, cx)
     }
 }
 
-/// Kit's caption buttons, each this wide (`TITLE_BAR_HEIGHT`), to the right of the bar's content.
-const CAPTION_WIDTH: f32 = 34.;
-
-/// The caption buttons' names: "Minimize", "Maximize" (or "Restore"), "Close", in the order Kit draws them.
+/// The caption buttons' names: "Minimize", "Maximize" (or "Restore"), "Close", in the order they are drawn.
 pub fn caption_labels(maximized: bool) -> [&'static str; 3] {
     ["Minimize", if maximized { "Restore" } else { "Maximize" }, "Close"]
 }
 
-/// Kit draws the minimize, maximize and close buttons with no role or name. These name them for accessibility: one
-/// unpainted button-role box laid over each, just past the bar's content where Kit puts them. They take no input:
-/// Kit's own buttons, painted after them, still answer the pointer (and Windows' hit test, which makes them caption
-/// buttons with Snap layouts).
-fn caption_names(window: &Window) -> Option<AnyElement> {
-    if !cfg!(target_os = "windows") {
-        return None;
+/// The window options every Titanium window starts from: a transparent client-drawn title bar that the app owns the
+/// dragging of (the bar moves the window itself and handles its double click).
+pub fn base_window_options() -> WindowOptions {
+    WindowOptions {
+        titlebar: Some(gpui_kit::TitlebarOptions { title: None, appears_transparent: true, traffic_light_position: Some(gpui_kit::point(px(9.), px(9.))) }),
+        app_owns_titlebar_drag: true,
+        ..Default::default()
     }
-    let names = caption_labels(window.is_maximized());
-    Some(
+}
+
+/// Width of one of the 34 px bar's caption buttons.
+const CAPTION_WIDTH: f32 = 34.;
+
+/// The bar with its 34 px caption buttons: the content takes the room, the buttons sit at the right end.
+pub(crate) fn classic_bar(p: crate::theme::Palette, content: gpui_kit::Div, window: &mut Window, cx: &mut App) -> AnyElement {
+    use gpui_kit::MouseButton;
+    let moving = window.use_state(cx, |_, _| false);
+    let drag = |down: bool| {
+        let moving = moving.clone();
+        move |_: &gpui_kit::MouseDownEvent, _: &mut Window, cx: &mut App| moving.update(cx, |m, _| *m = down)
+    };
+    let supported = window.window_controls();
+    let maximized = window.is_maximized();
+    let buttons: Vec<AnyElement> = if cfg!(target_os = "windows") {
+        let mut v = Vec::new();
+        if supported.minimize {
+            v.push(control(0, maximized, &p, cx));
+        }
+        if supported.maximize {
+            v.push(control(1, maximized, &p, cx));
+        }
+        v.push(control(2, maximized, &p, cx));
+        v
+    } else {
+        Vec::new()
+    };
+    div().flex_shrink_0().child(
         div()
-            .absolute()
-            .top_0()
-            .left(gpui_kit::relative(1.))
-            .h_full()
-            .w(px(CAPTION_WIDTH * names.len() as f32))
+            .id("title-bar")
             .flex()
-            .children(names.into_iter().enumerate().map(|(index, name)| {
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .h(px(CAPTION_WIDTH))
+            .pl(px(12.))
+            .bg(p.base.hsla())
+            .test_support()
+            .on_mouse_down_out({
+                let moving = moving.clone();
+                move |_, _, cx| moving.update(cx, |m, _| *m = false)
+            })
+            .on_mouse_down(MouseButton::Left, drag(true))
+            .on_mouse_up(MouseButton::Left, {
+                let moving = moving.clone();
+                move |_, _, cx| moving.update(cx, |m, _| *m = false)
+            })
+            .on_mouse_move({
+                let moving = moving.clone();
+                move |_, window, cx| {
+                    if *moving.read(cx) {
+                        moving.update(cx, |m, _| *m = false);
+                        window.start_window_move();
+                    }
+                }
+            })
+            .child(
                 div()
-                    .id(SharedString::from(format!("caption-{}", name.to_lowercase())))
-                    .role(Role::Button)
-                    .aria_label(name)
-                    .on_a11y_action(gpui_kit::AccessibleAction::Click, move |_, window, _| caption_action(index, window))
-                    .test_support()
-                    .w(px(CAPTION_WIDTH))
+                    .id("bar")
+                    .flex()
                     .h_full()
-            }))
-            .into_any_element(),
+                    .justify_between()
+                    .flex_shrink_0()
+                    .flex_1()
+                    .window_control_area(gpui_kit::WindowControlArea::Drag)
+                    .when_fullscreen(window.is_fullscreen())
+                    .child(content),
+            )
+            .child(div().id("window-controls").test_support().flex().items_center().flex_shrink_0().h_full().children(buttons)),
     )
+    .into_any_element()
+}
+
+trait FullscreenPad: Styled + Sized {
+    fn when_fullscreen(self, on: bool) -> Self {
+        if on { self.pl(px(12.)) } else { self }
+    }
+}
+
+impl<T: Styled> FullscreenPad for T {}
+
+/// One of the 34 px caption buttons: named for assistive technology (with Invoke), and Windows' own hit-test area, so
+/// Snap layouts and the system's press handling stay. Close lights red on the pointer.
+fn control(index: usize, maximized: bool, p: &crate::theme::Palette, cx: &App) -> AnyElement {
+    use gpui_kit::component::{Icon, IconName, Sizable as _};
+    use gpui_kit::{Hsla, WindowControlArea};
+    let dark = Theme::get(cx).id.is_dark();
+    let (hover_bg, active_bg, hover_fg) = if index == 2 {
+        // Kit's danger colours, as they are in each theme family.
+        if dark {
+            (Hsla { h: 0., s: 0.906, l: 0.708, a: 1. }, Hsla { h: 0., s: 0.906, l: 0.5664, a: 1. }, Hsla { h: 0., s: 0.722, l: 0.506, a: 1. })
+        } else {
+            (Hsla { h: 0., s: 0.842, l: 0.602, a: 1. }, Hsla { h: 0., s: 0.842, l: 0.5418, a: 1. }, Hsla { h: 0., s: 0., l: 0.98, a: 1. })
+        }
+    } else {
+        (p.hover.hsla(), p.hover.hsla(), p.fg.hsla())
+    };
+    let (icon, area, name) = match (index, maximized) {
+        (0, _) => (IconName::WindowMinimize, WindowControlArea::Min, "Minimize"),
+        (1, true) => (IconName::WindowRestore, WindowControlArea::Max, "Restore"),
+        (1, false) => (IconName::WindowMaximize, WindowControlArea::Max, "Maximize"),
+        _ => (IconName::WindowClose, WindowControlArea::Close, "Close"),
+    };
+    div()
+        .id(SharedString::from(format!("caption-{}", name.to_lowercase())))
+        .role(Role::Button)
+        .aria_label(name)
+        .test_support()
+        .flex()
+        .w(px(CAPTION_WIDTH))
+        .h_full()
+        .flex_shrink_0()
+        .justify_center()
+        .items_center()
+        .text_color(p.fg.hsla())
+        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+        .active(move |s| s.bg(active_bg).text_color(hover_fg))
+        .window_control_area(area)
+        // The pointer reaches these through Windows' hit test; assistive technology gets Invoke.
+        .on_a11y_action(gpui_kit::AccessibleAction::Click, move |_, window, _| caption_action(index, window))
+        .child(Icon::new(icon).small())
+        .into_any_element()
 }
 
 /// A row of ghost buttons under the title bar, with an optional divider between groups.

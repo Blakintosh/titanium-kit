@@ -2,7 +2,6 @@
 //! the dialog anatomy in a window of its own: header (title, subtitle), body, footer with the status on the left
 //! and the buttons on the right.
 
-use gpui_kit::component::TitleBar as KitTitleBar;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, Bounds, Entity, IntoElement, ParentElement, Pixels, Render, RenderOnce, SharedString,
     Styled, Window, WindowBounds, WindowKind, WindowOptions, div, point, px, size,
@@ -34,7 +33,7 @@ pub fn open_tool_window_at<V: Render>(
     build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
 ) -> anyhow::Result<(AnyWindowHandle, Entity<V>)> {
     let title = title.into();
-    let mut options: WindowOptions = KitTitleBar::window_options();
+    let mut options: WindowOptions = crate::shell::base_window_options();
     if let Some(bar) = options.titlebar.as_mut() {
         bar.title = Some(title);
     }
@@ -148,18 +147,17 @@ impl ToolShell {
 }
 
 impl RenderOnce for ToolShell {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = &Theme::get(cx).palette;
-        let bar = KitTitleBar::new().bg(p.base.hsla()).border_b_0().child(
-            div()
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = Theme::get(cx).palette;
+        let content = div()
                 .flex()
                 .items_center()
                 .gap(Space::S2.px())
                 .pl(px(2.))
                 .text_color(p.muted.hsla())
                 .child(crate::mark::mark(crate::mark::MarkSize::Small, cx))
-                .child(crate::primitives::text(Text::Caption, self.title.clone()).fg(Fg::Muted)),
-        );
+                .child(crate::primitives::text(Text::Caption, self.title.clone()).fg(Fg::Muted));
+        let bar = crate::shell::classic_bar(p, content, window, cx);
         div()
             .size_full()
             .flex()
