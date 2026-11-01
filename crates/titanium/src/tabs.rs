@@ -200,12 +200,18 @@ pub struct TabStrip {
     selected: usize,
     on_event: Option<TabHandler>,
     moves: Option<Moves>,
+    height: Option<f32>,
 }
 
 impl TabStrip {
     /// `label` names the strip for accessibility ("Open assets").
     pub fn new(id: impl Into<SharedString>, label: impl Into<SharedString>, tabs: Vec<Tab>, selected: usize) -> Self {
-        TabStrip { id: id.into(), label: label.into(), tabs, selected, on_event: None, moves: None }
+        TabStrip { id: id.into(), label: label.into(), tabs, selected, on_event: None, moves: None, height: None }
+    }
+    /// The strip's height (default its own 34 px): the bar it sits in, so its tabs are cells of that bar top to bottom.
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
+        self
     }
     /// Kept for callers written against the old overflow menu, which listed only the hidden tabs in this order. The
     /// list now shows every tab in strip order (AP-SHELL-16), so this changes nothing.
@@ -352,6 +358,7 @@ fn tab_width(window: &Window, tab: &Tab, shown: &str) -> f32 {
 
 impl RenderOnce for TabStrip {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let strip_height = self.height.unwrap_or(HEIGHT + 2.);
         let focus = crate::focus::handle(&ElementId::from(self.id.clone()), true, window, cx);
         let state: Entity<StripState> =
             window.use_keyed_state(ElementId::from(SharedString::from(format!("{}-state", self.id))), cx, |_, _| StripState::default());
@@ -443,7 +450,7 @@ impl RenderOnce for TabStrip {
             .flex_none()
             .items_center()
             .w_full()
-            .h(px(HEIGHT + 2.))
+            .h(px(strip_height))
             .overflow_hidden()
             .bg(p.sunken.hsla())
             .on_prepaint(move |bounds, _, cx| {
@@ -480,7 +487,7 @@ impl RenderOnce for TabStrip {
             .children(more_right);
         // The list opened by Show all tabs hangs from the strip's right end.
         let list = popup.map(|popup| {
-            div().absolute().top(px(HEIGHT)).right(px(8.)).child(deferred(
+            div().absolute().top(px(strip_height - 2.)).right(px(8.)).child(deferred(
                 anchored().anchor(Anchor::TopRight).snap_to_window_with_margin(px(8.)).child(div().occlude().top_1().child(popup)),
             ))
         });
