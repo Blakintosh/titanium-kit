@@ -111,7 +111,7 @@ pub mod prelude {
     pub use crate::button::{Button, ButtonKind, IconButton};
     pub use crate::controls::{Badge, Checkbox, Dot, EmptyState, FilterChip, Kbd, ProgressLine, Segmented, StatusPill};
     pub use crate::dialog::{DialogSpec, Field, Verb};
-    pub use crate::lists::{Banner, CheckRow, CheckStatus, Glyph, ListRow};
+    pub use crate::lists::{Banner, CheckRow, CheckStatus, Glyph, ItemDrag, ItemDrop, ListRow, item_drag};
     pub use crate::media::{AreaHeight, DropZone, TextArea, TextAreaState, ThumbSize, Thumbnail, pick_files, pick_folder, pick_save_path, text_area};
     pub use crate::tool_window::ToolShell;
     pub use crate::flyout::FlyoutButton;

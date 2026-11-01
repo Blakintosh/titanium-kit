@@ -73,7 +73,7 @@ From `crates/titanium/src/tokens.rs`. Only these values exist; a screen names a 
 - **Text** (size/line height, px): `Micro` 11/14, `Caption` 12/16, `Body` 13/18, `BodyStrong` 13/18, `Subhead` 15/20, `SectionHeading` 14.5/20, `Overline` 10.5/14, `Title` 19/26, `Display` 22/30, `Mono` 12.5/20, `MonoSmall` 12/16
 - **Width** (px): `FieldShort` 160, `FieldMedium` 260, `Picker380` 380, `Picker430` 430, `Dialog430` 430, `Dialog480` 480, `Dialog560` 560, `Wide` 960, `StepsColumn` 300, `IconSlot` 28, `Aside` 320, `Sidebar` 300, `Column72` 72, `Column96` 96, `Column56` 56, `Column128` 128, `Column120` 120, `SectionRail` 212
 
-### Components (102): the closed list
+### Components (103): the closed list
 
 Every public struct that renders. If a screen needs one that isn't here, it is added to the kit (rustdoc with `# Use when`, `# Don't use when` and `# Example`, and a story), never built in the app.
 
@@ -88,7 +88,7 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `grid`: `DataGrid`
 - `hscroll`: `HScrollBar`
 - `list`: `VirtualList`
-- `lists`: `Banner`, `CheckRow`, `Glyph`, `ListRow`
+- `lists`: `Banner`, `CheckRow`, `Glyph`, `ItemDrop`, `ListRow`
 - `logview`: `LogView`
 - `media`: `DropZone`, `TextArea`, `Thumbnail`
 - `menu`: `MenuBar`, `MenuButton`, `SplitButton`

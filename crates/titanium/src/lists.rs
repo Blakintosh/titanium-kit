@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
+    AppContext as _, Context, Render, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::button::Button;
@@ -16,6 +16,95 @@ use crate::theme::{Fg, Intent, Kind, Theme};
 use crate::tokens::{Radius, Space, Text};
 
 type RowClick = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// What a dragged item carries inside the app: a type name the drop tests (a browser's mime, `radiant/x-fx`) and its text.
+/// A `ListRow` with `.drag` starts one; an `ItemDrop` takes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemDrag {
+    pub mime: SharedString,
+    pub text: SharedString,
+}
+
+impl ItemDrag {
+    pub fn new(mime: impl Into<SharedString>, text: impl Into<SharedString>) -> Self {
+        ItemDrag { mime: mime.into(), text: text.into() }
+    }
+}
+
+/// The text under the pointer while an item is dragged.
+struct ItemGhost(SharedString);
+
+impl Render for ItemGhost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = &Theme::get(cx).palette;
+        div()
+            .px(Space::S2.px())
+            .rounded(Radius::Sm.px())
+            .border_1()
+            .border_color(p.accent.hsla())
+            .bg(p.card.hsla())
+            .child(crate::primitives::text(Text::Caption, self.0.clone()))
+    }
+}
+
+/// Starts an `ItemDrag` from any element (a row, a thumbnail tile): the ghost is the payload's text.
+pub fn item_drag<E: StatefulInteractiveElement>(el: E, payload: ItemDrag) -> E {
+    el.on_drag(payload, |d, _, _, cx| cx.new(|_| ItemGhost(d.text.clone())))
+}
+
+type ItemDropHandler = Rc<dyn Fn(&ItemDrag, &mut Window, &mut App)>;
+
+/// An area that takes the `ItemDrag`s whose mime it accepts (a view that takes browser items). Drags of other mimes pass over it.
+///
+/// # Use when
+/// Items dragged out of a list land on a surface (a viewport, another list).
+/// # Don't use when
+/// Files from Explorer: use `DropZone`.
+/// # Example
+/// ```ignore
+/// ItemDrop::new("view-drop", view).accepts(&["radiant/x-fx"]).on_drop(|drag, w, cx| …)
+/// ```
+#[derive(IntoElement)]
+pub struct ItemDrop {
+    id: ElementId,
+    child: AnyElement,
+    accepts: Vec<SharedString>,
+    on_drop: Option<ItemDropHandler>,
+}
+
+impl ItemDrop {
+    pub fn new(id: impl Into<ElementId>, child: impl IntoElement) -> Self {
+        ItemDrop { id: id.into(), child: child.into_any_element(), accepts: Vec::new(), on_drop: None }
+    }
+    /// The mimes it takes; none, it takes every drag.
+    pub fn accepts(mut self, mimes: &[&str]) -> Self {
+        self.accepts = mimes.iter().map(|m| SharedString::from((*m).to_owned())).collect();
+        self
+    }
+    pub fn on_drop(mut self, handler: impl Fn(&ItemDrag, &mut Window, &mut App) + 'static) -> Self {
+        self.on_drop = Some(Rc::new(handler));
+        self
+    }
+    /// Whether a drop of `drag` reaches the handler.
+    pub fn takes(accepts: &[SharedString], drag: &ItemDrag) -> bool {
+        accepts.is_empty() || accepts.contains(&drag.mime)
+    }
+}
+
+impl RenderOnce for ItemDrop {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let mut zone = div().id(self.id).size_full().flex().flex_col().child(self.child);
+        if let Some(handler) = self.on_drop {
+            let accepts = self.accepts;
+            zone = zone.on_drop(move |drag: &ItemDrag, window, cx| {
+                if ItemDrop::takes(&accepts, drag) {
+                    handler(drag, window, cx);
+                }
+            });
+        }
+        zone
+    }
+}
 
 /// An icon in an intent colour that says a state: a finding's severity, a job's status.
 ///
@@ -126,6 +215,7 @@ pub struct ListRow {
     tooltip: Option<SharedString>,
     on_click: Option<RowClick>,
     menu: Vec<MenuEntry>,
+    drag: Option<ItemDrag>,
 }
 
 impl ListRow {
@@ -145,7 +235,13 @@ impl ListRow {
             tooltip: None,
             on_click: None,
             menu: Vec::new(),
+            drag: None,
         }
+    }
+    /// The row can be dragged out, carrying `payload` (a browser item onto a view). `None`, it cannot.
+    pub fn drag(mut self, payload: Option<ItemDrag>) -> Self {
+        self.drag = payload;
+        self
     }
     /// The row's right-click menu (a browser item's Toggle Favorite). No entries, no menu.
     pub fn menu(mut self, entries: Vec<MenuEntry>) -> Self {
@@ -259,6 +355,9 @@ impl RenderOnce for ListRow {
         }
         if let Some(tip) = self.tooltip {
             row = row.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
+        }
+        if let Some(payload) = self.drag {
+            row = item_drag(row, payload);
         }
         if self.menu.is_empty() { row.into_any_element() } else { row.context_menu(Rc::new(self.menu)).into_any_element() }
     }
@@ -439,5 +538,19 @@ impl RenderOnce for Banner {
                 (self.show_rows && !self.rows.is_empty())
                     .then(|| div().flex().flex_col().px(Space::S4.px()).pb(Space::S2.px()).children(self.rows)),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_item_drop_takes_only_the_mimes_it_accepts() {
+        let fx = ItemDrag::new("radiant/x-fx", "dirt/puff");
+        let accepts = vec![SharedString::from("radiant/x-fx"), SharedString::from("radiant/x-prefab")];
+        assert!(ItemDrop::takes(&accepts, &fx));
+        assert!(!ItemDrop::takes(&accepts, &ItemDrag::new("radiant/x-material", "caulk")));
+        assert!(ItemDrop::takes(&[], &fx), "no list takes every drag");
     }
 }
