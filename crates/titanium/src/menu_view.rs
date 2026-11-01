@@ -427,13 +427,15 @@ impl Render for MenuView {
                     )
                     .into_any_element(),
                 MenuEntry::Item { label, checked, radio, disabled, keys, hint, detail, .. } => {
-                    let mut name = match hint {
+                    let name = match hint {
                         Some(hint) => SharedString::from(format!("{label} ({hint})")),
                         None => label.clone(),
                     };
-                    if let Some(reason) = disabled {
-                        name = SharedString::from(format!("{name} — {reason}"));
-                    }
+                    // Why it's disabled is a tooltip, not part of the row's text: the row reads as its command.
+                    let row = match disabled.clone() {
+                        Some(reason) => row.tooltip(move |window, cx| crate::tooltip::view(reason.clone(), window, cx)),
+                        None => row,
+                    };
                     crate::chase_hints::menu_item(&name, *checked, disabled.is_some());
                     let mark = if *checked {
                         Some(if *radio { crate::icon::Icon::Dot } else { crate::icon::Icon::Check }.xsmall().into_any_element())
