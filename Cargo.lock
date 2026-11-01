@@ -6873,6 +6873,7 @@ dependencies = [
  "anyhow",
  "chase",
  "gpui-kit",
+ "serde_json",
  "titanium",
 ]
 
