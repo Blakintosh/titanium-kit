@@ -431,3 +431,22 @@ fn a_docks_options_size_its_floating_windows_and_hand_them_to_the_app(cx: &mut T
         assert_eq!(dock.read(cx).home("Textures").and_then(|h| h.floating).map(|f| f.size), Some((500., 320.)));
     });
 }
+
+#[gpui_kit::test]
+fn a_locked_dock_locks_its_area_and_stays_locked_after_a_pane_floats(cx: &mut TestAppContext) {
+    let (window, host) = open(cx);
+    let id = cx.update(|cx| host.read(cx).panes[3].panel_id(cx));
+    on_dock(cx, window, &host, |dock, window, cx| dock.set_locked(true, window, cx));
+    cx.update(|cx| {
+        let dock = host.read(cx).dock.read(cx);
+        assert!(dock.is_locked() && dock.area().read(cx).is_locked(), "the main area is locked");
+    });
+    // The app's own calls still move panes; the floating window opens locked, and unlocking reaches it.
+    on_dock(cx, window, &host, |dock, window, cx| dock.float_rect(id, (300., 200.), (500., 300.), window, cx));
+    cx.update(|cx| assert!(host.read(cx).dock.read(cx).is_shown(id, cx), "Textures floats"));
+    on_dock(cx, window, &host, |dock, window, cx| dock.set_locked(false, window, cx));
+    cx.update(|cx| {
+        let dock = host.read(cx).dock.read(cx);
+        assert!(!dock.is_locked() && !dock.area().read(cx).is_locked(), "unlocked again");
+    });
+}

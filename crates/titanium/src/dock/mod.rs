@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 
 pub use gpui_kit::base::dock::{
     DockArea, DockAreaState, DockLayout, DockPlacement, InsertTarget, NodeId, PaneNode, PaneRef, Panel, PanelBuildContext, PanelEvent,
-    PanelId, PanelRegistry, PanelState, PanelView, TabGroup,
+    PanelId, PanelInfo, PanelRegistry, PanelState, PanelView, TabGroup, register_panel,
 };
 pub use gpui_kit::base::Placement;
 pub(crate) use stories::stories;
@@ -241,6 +241,8 @@ pub struct Dock {
     floats: Vec<Float>,
     homes: HashMap<String, Home>,
     options: DockOptions,
+    /// The main area and every floating window refuse moves ([`Dock::set_locked`]).
+    locked: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -262,12 +264,35 @@ impl Dock {
                 cx.emit(DockEvent::Changed);
             }
         });
-        Dock { id, area, window: window.window_handle(), floats: Vec::new(), homes: HashMap::new(), options, _subscriptions: vec![changed] }
+        Dock {
+            id,
+            area,
+            window: window.window_handle(),
+            floats: Vec::new(),
+            homes: HashMap::new(),
+            options,
+            locked: false,
+            _subscriptions: vec![changed],
+        }
     }
 
     /// The main area: lay it out with `set_center` / `set_dock`, or drive it directly.
     pub fn area(&self) -> &Entity<DockArea> {
         &self.area
+    }
+
+    /// Locks the dock (an app's "Lock Window Positions"): no tab drags, drops or Float / Dock moves in the main area or
+    /// in any floating window, now or opened later. The app's own calls still move panes.
+    pub fn set_locked(&mut self, locked: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.locked = locked;
+        self.area.update(cx, |area, cx| area.set_locked(locked, window, cx));
+        for float in &self.floats {
+            float.set_locked(locked, cx);
+        }
+    }
+
+    pub fn is_locked(&self) -> bool {
+        self.locked
     }
 
     /// Where `name` goes when shown again, if it has been placed before.
@@ -438,7 +463,10 @@ impl Dock {
         let dock = cx.entity().downgrade();
         let id = SharedString::from(format!("{}-float-{}", self.id, self.floats.len()));
         match Float::open(id, dock, panes, at, &self.options, cx) {
-            Ok(float) => self.floats.push(float),
+            Ok(float) => {
+                float.set_locked(self.locked, cx);
+                self.floats.push(float);
+            }
             Err(error) => report(&format!("titanium::dock: could not open a floating window: {error:#}")),
         }
         cx.emit(DockEvent::Changed);
@@ -494,7 +522,10 @@ impl Dock {
             let dock = cx.entity().downgrade();
             let id = SharedString::from(format!("{}-float-{}", self.id, self.floats.len()));
             match Float::open_saved(id, dock, saved.area, at, &self.options, cx) {
-                Ok(float) => self.floats.push(float),
+                Ok(float) => {
+                    float.set_locked(self.locked, cx);
+                    self.floats.push(float);
+                }
                 Err(error) => report(&format!("titanium::dock: could not restore a floating window: {error:#}")),
             }
         }

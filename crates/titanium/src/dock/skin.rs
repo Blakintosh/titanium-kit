@@ -178,8 +178,9 @@ impl TabSkin {
         // A floating window's pane is its group's last, which base won't close; the dock closes it (and the window).
         let closable = group.is_panel_closable(id, cx) || (self.floating && panel.closable(cx));
         let mut more = Vec::new();
-        // Only our own panes move between windows: the dock can take one out of an area by its type.
-        if ours.is_some() {
+        // Only our own panes move between windows: the dock can take one out of an area by its type. A locked group's
+        // panes stay where they are (Lock Window Positions): no Float or Dock.
+        if ours.is_some() && !group.is_locked() {
             let dock = self.dock.clone();
             more.push(if self.floating {
                 MenuEntry::item("Dock", move |_, cx| in_dock_window(dock.clone(), cx, move |dock, window, cx| dock.dock(id, window, cx)))

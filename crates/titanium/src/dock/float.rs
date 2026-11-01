@@ -120,6 +120,15 @@ impl Float {
         });
     }
 
+    /// Locks or unlocks this window's area, as the main one is.
+    pub(crate) fn set_locked(&self, locked: bool, cx: &mut App) {
+        let area = self.view.read(cx).area.clone();
+        if area.read(cx).is_locked() == locked {
+            return;
+        }
+        let _ = self.window.update(cx, move |_, window, cx| area.update(cx, |area, cx| area.set_locked(locked, window, cx)));
+    }
+
     pub(crate) fn close(&self, cx: &mut App) {
         let _ = self.window.update(cx, |_, window, _| window.remove_window());
     }

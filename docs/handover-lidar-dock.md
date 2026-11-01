@@ -27,7 +27,7 @@ across the three apps.
 | `activate(id)` | `Dock::show(pane)` (selects it when it's shown) |
 | `Home { anchor, side }` | `Home::docked`: the group while the app runs, else `beside` (a lone group: the pane next to it and the side), else `neighbours` (a tab: the panes it shared the group with) |
 | `set_sizes(path, sizes)` | `DockArea::set_split_sizes(node, sizes)` |
-| `locked` (Lock Window Positions) | `DockArea::set_locked` |
+| `locked` (Lock Window Positions) | `Dock::set_locked` (the main area and its floating windows) |
 | `LidarLayout.json` (`Layout::to_json`) | `Dock::dump` → `DockSnapshot` (serde): area, floating windows, homes; `Dock::load` rebuilds panes through base's `PanelRegistry` |
 
 ## Viewports
