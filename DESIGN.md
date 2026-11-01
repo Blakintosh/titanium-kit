@@ -70,7 +70,7 @@ From `crates/titanium/src/tokens.rs`. Only these values exist; a screen names a 
 - **ControlSize** (px): `Compact` 24, `Default` 28, `Large` 32
 - **Radius** (px): `Xs` 3, `Sm` 4, `Md` 6, `Lg` 8, `Xl` 10, `Full` 9999
 - **Space** (px): `S0` 0, `S0_5` 2, `S1` 4, `S1_5` 6, `S2` 8, `S2_5` 10, `S3` 12, `S4` 16, `S5` 20, `S6` 24, `S8` 32, `S10` 40
-- **Text** (size/line height, px): `Micro` 11/14, `Caption` 12/16, `Body` 13/18, `BodyStrong` 13/18, `Subhead` 15/20, `SectionHeading` 14.5/20, `Overline` 10.5/14, `Title` 19/26, `Display` 22/30, `Mono` 12.5/20, `MonoSmall` 12/16
+- **Text** (size/line height, px): `Micro` 11/14, `Caption` 12/16, `Body` 14/20, `BodyStrong` 14/20, `Subhead` 15/20, `SectionHeading` 14.5/20, `Overline` 10.5/14, `Title` 19/26, `Display` 22/30, `Mono` 12.5/20, `MonoSmall` 12/16
 - **Width** (px): `FieldShort` 160, `FieldMedium` 260, `Picker380` 380, `Picker430` 430, `Dialog430` 430, `Dialog480` 480, `Dialog560` 560, `Wide` 960, `StepsColumn` 300, `IconSlot` 28, `Aside` 320, `Sidebar` 300, `Column72` 72, `Column96` 96, `Column56` 56, `Column128` 128, `Column120` 120, `SectionRail` 212
 
 ### Components (104): the closed list

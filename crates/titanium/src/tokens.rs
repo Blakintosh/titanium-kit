@@ -143,8 +143,9 @@ impl Text {
         let (size, line, weight, face) = match self {
             Text::Micro => (11., 14., FontWeight::NORMAL, Face::Ui),
             Text::Caption => (12., 16., FontWeight::NORMAL, Face::Ui),
-            Text::Body => (13., 18., FontWeight::NORMAL, Face::Ui),
-            Text::BodyStrong => (13., 18., FontWeight::SEMIBOLD, Face::Ui),
+            // 14/20: Barlow is narrow with a short x-height, so it reads a size smaller than Segoe did at 13.
+            Text::Body => (14., 20., FontWeight::NORMAL, Face::Ui),
+            Text::BodyStrong => (14., 20., FontWeight::SEMIBOLD, Face::Ui),
             Text::Subhead => (15., 20., FontWeight::MEDIUM, Face::Ui),
             Text::SectionHeading => (14.5, 20., FontWeight::SEMIBOLD, Face::Ui),
             Text::Overline => (10.5, 14., FontWeight::MEDIUM, Face::Mono),
