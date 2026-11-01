@@ -499,16 +499,23 @@ pub struct Card {
     pad: Option<Space>,
     holed: bool,
     flat: bool,
+    borderless: bool,
 }
 
 impl Card {
     pub fn new() -> Self {
-        Card { children: Vec::new(), grow: false, width: None, height: None, pad: None, holed: false, flat: false }
+        Card { children: Vec::new(), grow: false, width: None, height: None, pad: None, holed: false, flat: false, borderless: false }
     }
     /// A pane inside another card: no surface, border or corners of its own (the card around it has them), only the
     /// card's layout. A flat card that is `holed` leaves painting around the hole to the card around it.
     pub fn flat(mut self) -> Self {
         self.flat = true;
+        self
+    }
+    /// The card's surface without its border: for a pane whose edge another card's border already draws (the
+    /// Explorer beside the content card), so the line between them isn't doubled.
+    pub fn borderless(mut self) -> Self {
+        self.borderless = true;
         self
     }
     /// A card that holds a 3D viewport: its surface is painted around the viewport's hole, not under it
@@ -560,7 +567,9 @@ impl RenderOnce for Card {
         let p = &Theme::get(cx).palette;
         let mut d = div().relative().flex().flex_col().min_w_0().min_h_0().overflow_hidden();
         if !self.flat {
-            d = d.border_1().border_color(p.border.hsla()).rounded(Radius::Xl.px());
+            if !self.borderless {
+                d = d.border_1().border_color(p.border.hsla()).rounded(Radius::Xl.px());
+            }
             d = if self.holed { d.child(crate::holes::surface_around(crate::theme::Surface::Card, Radius::Xl)) } else { d.bg(p.card.hsla()) };
         }
         if self.grow {
