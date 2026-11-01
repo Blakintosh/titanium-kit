@@ -231,8 +231,8 @@ const KEY_CONTEXT: &str = "LogView";
 /// The log's keys. `titanium::init` binds them.
 pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
-        gpui_kit::KeyBinding::new("secondary-a", SelectAll, Some(KEY_CONTEXT)),
-        gpui_kit::KeyBinding::new("secondary-c", Copy, Some(KEY_CONTEXT)),
+        gpui_kit::KeyBinding::new("ctrl-a", SelectAll, Some(KEY_CONTEXT)),
+        gpui_kit::KeyBinding::new("ctrl-c", Copy, Some(KEY_CONTEXT)),
     ]);
 }
 

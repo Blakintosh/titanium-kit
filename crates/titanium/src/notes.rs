@@ -13,7 +13,7 @@ use crate::menu_view::ContextMenuExt as _;
 use gpui_kit::{
     Anchor, AnyElement, App, AppContext as _, Bounds, Context, DispatchPhase, DragMoveEvent, ElementId, Entity, FocusHandle, Hsla,
     InteractiveElement as _, IntoElement, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Render, RenderOnce, Role,
-    ScrollDelta, ScrollWheelEvent, SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, TextAlign, TextRun, Window, anchored, canvas,
+    ScrollDelta, ScrollEvent, SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, TextAlign, TextRun, Window, anchored, canvas,
     deferred, div, fill, point, px, quad, size,
 };
 
@@ -472,7 +472,7 @@ impl RenderOnce for NoteLanes {
         }
         if let Some(handler) = self.on_wheel.clone() {
             let origin = origin.clone();
-            el = el.on_scroll_wheel(move |e: &ScrollWheelEvent, window, cx| {
+            el = el.on_scroll(move |e: &ScrollEvent, window, cx| {
                 let d = match e.delta {
                     ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
                     ScrollDelta::Lines(l) => (l.x * WHEEL_NOTCH, l.y * WHEEL_NOTCH),

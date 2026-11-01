@@ -763,7 +763,7 @@ impl Element for MenuLayer {
                 div()
                     .w(window.bounds().size.width)
                     .h(window.bounds().size.height)
-                    .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                    .on_scroll(|_, _, cx| cx.stop_propagation())
                     .child(anchored().position(self.position).snap_to_window_with_margin(px(8.)).anchor(Anchor::TopLeft).child(self.menu.clone())),
             ),
         )

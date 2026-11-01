@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, AsyncApp, Keystroke, Modifiers, PlatformInput, ScrollDelta, ScrollWheelEvent, TouchPhase, Window, point, px,
+    AnyWindowHandle, App, AppContext as _, AsyncApp, Keystroke, Modifiers, PlatformInput, ScrollDelta, ScrollEvent, TouchPhase, Window, point, px,
 };
 #[cfg(feature = "inspect")]
 use gpui_kit::{MouseButton, MouseMoveEvent};
@@ -40,18 +40,19 @@ pub(super) fn apply_input(request: &Request, host: &Host, window: &mut Window, c
         }
         Request::Scroll { selector, delta } => {
             let position = scroll_target(window, selector.as_deref())?;
-            let event = ScrollWheelEvent {
+            let event = ScrollEvent {
                 position,
                 delta: ScrollDelta::Pixels(point(px(0.), px(-delta))),
                 modifiers: Modifiers::default(),
                 touch_phase: TouchPhase::Moved,
+                source: Default::default(),
             };
-            window.dispatch_event(PlatformInput::ScrollWheel(event), cx);
+            window.dispatch_event(PlatformInput::Scroll(event), cx);
             Ok(format!("scrolled {delta} px"))
         }
         Request::Key { keys } => {
             for key in keys.split_whitespace() {
-                let keystroke = Keystroke::parse(key).map_err(|e| format!("{key}: {e}"))?;
+                let keystroke = Keystroke::parse_with_os(key, super::host_os()).map_err(|e| format!("{key}: {e}"))?;
                 window.dispatch_keystroke(keystroke, cx);
             }
             Ok(format!("pressed {keys}"))
@@ -59,7 +60,7 @@ pub(super) fn apply_input(request: &Request, host: &Host, window: &mut Window, c
         Request::Type { text } => {
             for ch in text.chars() {
                 let key = if ch == ' ' { "space".to_string() } else { ch.to_string() };
-                let keystroke = Keystroke::parse(&key).map_err(|e| format!("{ch:?}: {e}"))?;
+                let keystroke = Keystroke::parse_with_os(&key, super::host_os()).map_err(|e| format!("{ch:?}: {e}"))?;
                 window.dispatch_keystroke(keystroke, cx);
             }
             Ok(format!("typed {} characters", text.chars().count()))

@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use gpui_kit::{
-    AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, ScrollDelta, ScrollWheelEvent,
+    AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, ScrollDelta, ScrollEvent,
     Styled as _, anchored, deferred, div, px,
 };
 
@@ -61,7 +61,7 @@ impl ListScroll {
 
 /// How many lines a wheel event moves. Windows already reports its notches as lines (three per notch by default);
 /// pixel deltas (touchpads) count in line heights.
-pub(crate) fn wheel_lines(event: &ScrollWheelEvent) -> f32 {
+pub(crate) fn wheel_lines(event: &ScrollEvent) -> f32 {
     match event.delta {
         ScrollDelta::Lines(p) => p.y,
         ScrollDelta::Pixels(p) => f32::from(p.y) / LINE,

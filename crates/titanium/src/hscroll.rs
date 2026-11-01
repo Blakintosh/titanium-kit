@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use gpui_kit::{
     App, Bounds, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
-    Pixels, RenderOnce, Role, ScrollDelta, ScrollWheelEvent, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Pixels, RenderOnce, Role, ScrollDelta, ScrollEvent, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, Window, canvas, div, fill, point, px, size,
 };
 
@@ -118,7 +118,7 @@ impl HScroll {
     }
 
     /// A wheel event's sideways move, when it is one (Shift+wheel, or a sideways wheel).
-    fn wheel_dx(event: &ScrollWheelEvent) -> Option<f32> {
+    fn wheel_dx(event: &ScrollEvent) -> Option<f32> {
         let d = match event.delta {
             ScrollDelta::Pixels(p) => point(f32::from(p.x), f32::from(p.y)),
             ScrollDelta::Lines(l) => point(l.x * NOTCH, l.y * NOTCH),
@@ -162,7 +162,7 @@ pub(crate) fn wheel_catcher(scroll: HScroll) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
-            window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+            window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                 if phase != DispatchPhase::Capture || !bounds.contains(&event.position) || !scroll.can_scroll() {
                     return;
                 }

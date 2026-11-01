@@ -1,7 +1,7 @@
 # GPUI and GPUI Kit: notes from building on them
 
 What the API index (`cargo xtask kit-index`, then `rg -i <word> rust/target/kit-index/`) can't tell you: behaviour
-that cost real time to find. Versions: gpui-pre 0.3.9, gpui-kit 0.7.3. Each note says what happens, then what to do.
+that cost real time to find. Versions: written against gpui-pre 0.3.9 and gpui-kit 0.7.3; the kit is now on gpui-pre 0.3.10 and gpui-kit 0.8.1, so a note about Kit's component layer may no longer apply. Each note says what happens, then what to do.
 
 ## Focus and keyboard
 

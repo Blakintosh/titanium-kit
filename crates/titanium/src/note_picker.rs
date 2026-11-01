@@ -399,7 +399,7 @@ impl NotePicker {
             })
             .collect::<Vec<_>>();
         let shown = len.min(MAX_LINES) as f32;
-        card.on_scroll_wheel(cx.listener(move |this, event, _, cx| {
+        card.on_scroll(cx.listener(move |this, event, _, cx| {
             if let Some(list) = this.list.as_mut() {
                 list.scroll.wheel_in(popup::wheel_lines(event), len, MAX_LINES);
             }

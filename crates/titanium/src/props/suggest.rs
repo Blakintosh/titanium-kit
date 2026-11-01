@@ -501,7 +501,7 @@ impl SuggestField {
                     .into_any_element()
             })
             .collect();
-        card.on_scroll_wheel(cx.listener(move |this, event, _, cx| {
+        card.on_scroll(cx.listener(move |this, event, _, cx| {
             if let Some(list) = this.list.as_mut() {
                 list.scroll.wheel(popup::wheel_lines(event), len);
             }

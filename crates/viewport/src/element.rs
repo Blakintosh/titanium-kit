@@ -6,7 +6,7 @@ use std::sync::Arc;
 use gpui_kit::{
     App, Bounds, DispatchPhase, FocusHandle, Hitbox, HitboxBehavior, InteractiveElement as _,
     IntoElement, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement as _, Pixels, Point, RenderOnce, ScrollWheelEvent, Styled as _,
+    MouseUpEvent, ParentElement as _, Pixels, Point, RenderOnce, ScrollEvent, Styled as _,
     Window, canvas, div, px,
 };
 
@@ -339,7 +339,7 @@ fn listen_mouse(
     }
     {
         let emit = emit.clone();
-        window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
+        window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble || !hitbox.is_hovered(window) {
                 return;
             }

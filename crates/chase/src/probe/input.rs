@@ -130,7 +130,7 @@ pub(super) async fn drag(
     cx: &mut AsyncApp,
 ) -> Result<String, String> {
     let (button, modifiers) = (mouse_button(button)?, gpui_mods(mods)?);
-    let key = then_key.map(|k| Keystroke::parse(&normalize_key(k)).map_err(|e| format!("{k}: {e}"))).transpose()?;
+    let key = then_key.map(|k| Keystroke::parse_with_os(&normalize_key(k), super::host_os()).map_err(|e| format!("{k}: {e}"))).transpose()?;
     let mut start = point(px(0.), px(0.));
     cx.update_window(window, |_, window, cx| {
         start = resolve_point(window, from)?;
@@ -178,7 +178,7 @@ pub(super) fn mouse_up(window: &mut Window, cx: &mut App) -> Result<String, Stri
 }
 
 fn parse_key(keys: &str) -> Result<Keystroke, String> {
-    Keystroke::parse(&normalize_key(keys)).map_err(|e| format!("{keys}: {e}"))
+    Keystroke::parse_with_os(&normalize_key(keys), super::host_os()).map_err(|e| format!("{keys}: {e}"))
 }
 
 /// Presses `keys` and leaves them down.

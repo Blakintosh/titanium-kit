@@ -17,7 +17,7 @@ The parts Blackbird and Apex share, kept out of both apps' repos:
 ```toml
 # Cargo.toml (workspace)
 [workspace.dependencies]
-gpui-kit = { version = "=0.7.3", default-features = false, features = ["component", "assets"] }  # the same as titanium-kit's
+gpui-kit = { version = "=0.8.1", default-features = false, features = ["assets"] }  # the same as titanium-kit's
 titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "<commit>" }
 chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "<commit>" }
 winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "<commit>" }

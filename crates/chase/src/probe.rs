@@ -12,7 +12,7 @@ use anyhow::Context as _;
 #[cfg(feature = "inspect")]
 use gpui_kit::base::test_support;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, AsyncApp, Keystroke, Modifiers, Pixels, PlatformInput, Point, ScrollDelta, ScrollWheelEvent,
+    AnyWindowHandle, App, AppContext as _, AsyncApp, Keystroke, Modifiers, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
     TouchPhase, Window, point, px,
 };
 #[cfg(feature = "inspect")]
@@ -175,6 +175,17 @@ async fn settle_tooltip(window: AnyWindowHandle, cx: &mut AsyncApp) -> Result<()
     next_frame(window, cx).await?;
     crate::hints::expire_unseen();
     Ok(())
+}
+
+/// The OS a typed keystroke is read for (`secondary-` and the like): the one chase runs on.
+pub(crate) fn host_os() -> gpui_kit::OperatingSystem {
+    if cfg!(target_os = "macos") {
+        gpui_kit::OperatingSystem::Mac
+    } else if cfg!(windows) {
+        gpui_kit::OperatingSystem::Windows
+    } else {
+        gpui_kit::OperatingSystem::Linux
+    }
 }
 
 /// Waits until the window has drawn a fresh frame.
@@ -374,7 +385,7 @@ fn compact_path(path: &[gpui_kit::ElementId]) -> String {
 /// platform's next frame and is excluded, because `Window::present` isn't public.
 fn perf(window: &mut Window, selector: Option<&str>, steps: u32, delta: f32, keys: Option<&str>, cx: &mut App) -> Result<String, String> {
     let keys: Vec<Keystroke> = match keys {
-        Some(keys) => keys.split_whitespace().map(|k| Keystroke::parse(k).map_err(|e| format!("{k}: {e}"))).collect::<Result<_, _>>()?,
+        Some(keys) => keys.split_whitespace().map(|k| Keystroke::parse_with_os(k, host_os()).map_err(|e| format!("{k}: {e}"))).collect::<Result<_, _>>()?,
         None => Vec::new(),
     };
     let position = if keys.is_empty() { scroll_target(window, selector)? } else { window_centre(window) };
@@ -384,15 +395,16 @@ fn perf(window: &mut Window, selector: Option<&str>, steps: u32, delta: f32, key
     for step in 0..steps {
         // Down for the first half, back up for the second, so the run covers fresh and revisited rows.
         let sign = if step < steps / 2 { -1.0 } else { 1.0 };
-        let event = ScrollWheelEvent {
+        let event = ScrollEvent {
             position,
             delta: ScrollDelta::Pixels(point(px(0.), px(sign * delta))),
             modifiers,
             touch_phase: TouchPhase::Moved,
+            source: Default::default(),
         };
         let t0 = Instant::now();
         if keys.is_empty() {
-            window.dispatch_event(PlatformInput::ScrollWheel(event), cx);
+            window.dispatch_event(PlatformInput::Scroll(event), cx);
         } else {
             window.dispatch_keystroke(keys[step as usize % keys.len()].clone(), cx);
         }

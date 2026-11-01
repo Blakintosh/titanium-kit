@@ -323,7 +323,7 @@ impl ChoiceField {
             .test_support()
             .w(width)
             .text_color(p.fg.hsla())
-            .on_scroll_wheel(cx.listener(move |this, event, _, cx| {
+            .on_scroll(cx.listener(move |this, event, _, cx| {
                 this.scroll.wheel(popup::wheel_lines(event), len);
                 cx.stop_propagation();
                 cx.notify();
