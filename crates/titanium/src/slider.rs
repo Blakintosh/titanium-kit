@@ -1,11 +1,11 @@
-//! A horizontal slider over a range of numbers (GPUI Kit's, with Titanium's states): the value follows the app, and
+//! A horizontal slider over a range of numbers (base's slider, drawn by Titanium): the value follows the app, and
 //! the app hears each move and the release.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::focus::FocusRing as _;
-use gpui_kit::component::slider::{Slider as KitSlider, SliderEvent, SliderState};
+use gpui_kit::base::slider::{SliderEvent, SliderState};
 use gpui_kit::{
     App, AppContext as _, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
@@ -152,7 +152,7 @@ impl RenderOnce for Slider {
             .aria_value(format!("{}", state.read(cx).value().start()))
             .flex_1()
             .min_w_0()
-            .child(KitSlider::new(&state).horizontal().disabled(self.disabled))
+            .child(SliderView { state: state.clone(), disabled: self.disabled })
     }
 }
 
@@ -213,5 +213,121 @@ impl RenderOnce for SliderMarks {
             None => track,
         };
         div().id(self.id).role(Role::Group).aria_label(self.label).test_support().flex().w_full().child(track)
+    }
+}
+
+/// The track, the filled part and the thumb. Base owns the pointer, the keys and the value; this is the drawing: a 6 px
+/// track, a 16 px thumb, and a ring in the accent that grows round the thumb under the pointer or a press.
+#[derive(IntoElement)]
+struct SliderView {
+    state: Entity<SliderState>,
+    disabled: bool,
+}
+
+#[derive(Default)]
+struct ThumbPointer {
+    hovered: bool,
+    pressed: bool,
+}
+
+impl RenderOnce for SliderView {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        use gpui_kit::base::{Slider as BaseSlider, SliderIndicator, SliderThumb, SliderTrack, Spring, spring};
+        use gpui_kit::{Hsla, MouseButton, px, relative};
+        let percentage = self.state.read(cx).percentage();
+        // Kit's neutral slider colours, as they were: a light bar and a dark thumb on dark themes, the reverse on light.
+        let dark = crate::theme::Theme::get(cx).id.is_dark();
+        let (bar, thumb_bg) = if dark {
+            (Hsla { h: 0., s: 0., l: 0.98, a: 1. }, Hsla { h: 0., s: 0., l: 0.039_215_688, a: 1. })
+        } else {
+            (Hsla { h: 0., s: 0., l: 0.09, a: 1. }, Hsla { h: 0., s: 0., l: 1., a: 1. })
+        };
+        let ring_color = crate::theme::Theme::get(cx).palette.accent.hsla();
+        let id = self.state.entity_id();
+        let pointer = window.use_keyed_state(("slider-thumb-ring", id), cx, |_, _| ThumbPointer::default());
+        let active = { let p = pointer.read(cx); p.hovered || p.pressed };
+        let grow = spring((("slider-thumb-ring", id), "end"), if active { 1. } else { 0. }, Spring::new(std::time::Duration::from_millis(180)), window, cx);
+        let ring_width = px(3.) * grow;
+        let ring = ring_color.alpha(0.5 * grow);
+        let mut thumb = SliderThumb::new(&self.state).start(false).disabled(self.disabled);
+        if !self.disabled {
+            thumb = thumb
+                .absolute()
+                .top(px(-5.))
+                .left(relative(percentage.end))
+                .ml(-px(8.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_shrink_0()
+                .rounded(px(9999.))
+                .bg(bar.opacity(0.5))
+                .size_4()
+                .p(px(1.))
+                .on_hover({
+                    let pointer = pointer.clone();
+                    move |entered, _, cx| {
+                        let entered = *entered;
+                        pointer.update(cx, |p, cx| {
+                            if p.hovered != entered {
+                                p.hovered = entered;
+                                cx.notify();
+                            }
+                        })
+                    }
+                })
+                // Base's thumb stops the press to own the drag, so it is read on the way down.
+                .capture_any_mouse_down(press(&pointer, true))
+                .capture_any_mouse_up(press(&pointer, false))
+                .on_mouse_up_out(MouseButton::Left, press(&pointer, false))
+                .child(
+                    div()
+                        .flex_none()
+                        .absolute()
+                        .top(-ring_width)
+                        .left(-ring_width)
+                        .right(-ring_width)
+                        .bottom(-ring_width)
+                        .rounded(px(9999.))
+                        .border(ring_width)
+                        .border_color(ring),
+                )
+                .child(div().flex_shrink_0().size_full().rounded(px(9999.)).bg(thumb_bg));
+        }
+        BaseSlider::new(&self.state)
+            .disabled(self.disabled)
+            .flex()
+            .flex_1()
+            .items_center()
+            .justify_center()
+            .w_full()
+            .bg(gpui_kit::transparent_black())
+            .text_color(crate::theme::Theme::get(cx).palette.fg.hsla())
+            .child(
+                SliderTrack::new(&self.state).disabled(self.disabled).flex().items_center().h_6().w_full().flex_shrink_0().child(
+                    SliderIndicator::new(&self.state)
+                        .relative()
+                        .w_full()
+                        .h_1p5()
+                        .bg(bar.opacity(0.2))
+                        .active(move |s| s.bg(bar.opacity(0.4)))
+                        .rounded(px(9999.))
+                        .child(div().absolute().h_full().left(relative(percentage.start)).right(relative(1. - percentage.end)).bg(bar).rounded(px(9999.)))
+                        .child(thumb),
+                ),
+            )
+    }
+}
+
+/// Records a press on the thumb (or its end), for the ring.
+fn press<E>(pointer: &Entity<ThumbPointer>, down: bool) -> impl Fn(&E, &mut Window, &mut App) + use<E> {
+    let pointer = pointer.clone();
+    move |_, _, cx| {
+        pointer.update(cx, |p, cx| {
+            if p.pressed != down {
+                p.pressed = down;
+                cx.notify();
+            }
+        })
     }
 }

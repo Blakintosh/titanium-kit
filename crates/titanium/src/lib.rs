@@ -28,6 +28,7 @@ pub mod media;
 pub mod menu;
 pub(crate) mod dialog_layer;
 pub(crate) mod menu_view;
+pub(crate) mod resize_handle;
 pub(crate) mod textbox;
 pub mod message;
 pub mod palette;

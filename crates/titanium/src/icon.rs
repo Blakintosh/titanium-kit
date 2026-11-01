@@ -1,7 +1,8 @@
 //! The icon set both apps use. A closed enum, so screens can't reach for arbitrary glyphs.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon as KitIcon, Sizable};
+use gpui_kit::component::Icon as KitIcon;
+use gpui_kit::{App, Hsla, IntoElement, Pixels, RenderOnce, SharedString, StyleRefinement, Styled, Window, px, svg};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
@@ -127,15 +128,72 @@ impl Icon {
         KitIcon::new(self.name())
     }
 
-    pub(crate) fn xsmall(self) -> KitIcon {
-        KitIcon::new(self.name()).xsmall()
+    /// 12 px.
+    pub(crate) fn xsmall(self) -> IconView {
+        IconView::new(self.name().path()).sized(px(12.))
     }
 
-    pub(crate) fn large(self) -> KitIcon {
-        KitIcon::new(self.name()).large()
+    /// 24 px.
+    pub(crate) fn large(self) -> IconView {
+        IconView::new(self.name().path()).sized(px(24.))
     }
 
-    pub(crate) fn small(self) -> KitIcon {
-        KitIcon::new(self.name()).small()
+    /// 14 px.
+    pub(crate) fn small(self) -> IconView {
+        IconView::new(self.name().path()).sized(px(14.))
+    }
+}
+
+/// An icon drawn by Titanium: the glyph's SVG from the bundled icon set, tinted with the text colour (or its own), at a
+/// fixed size or the surrounding text's.
+#[derive(IntoElement)]
+pub(crate) struct IconView {
+    path: SharedString,
+    size: Option<Pixels>,
+    color: Option<Hsla>,
+    style: StyleRefinement,
+}
+
+impl IconView {
+    pub(crate) fn new(path: SharedString) -> Self {
+        IconView { path, size: None, color: None, style: StyleRefinement::default() }
+    }
+
+    /// A raw glyph from the icon set by name, for the few that aren't in [`Icon`] (the caption buttons').
+    pub(crate) fn named(name: IconName) -> Self {
+        Self::new(name.path())
+    }
+
+    pub(crate) fn sized(mut self, size: Pixels) -> Self {
+        self.size = Some(size);
+        self
+    }
+}
+
+impl Styled for IconView {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+
+    fn text_color(mut self, color: impl Into<Hsla>) -> Self {
+        self.color = Some(color.into());
+        self
+    }
+}
+
+impl RenderOnce for IconView {
+    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+        let text_size = window.text_style().font_size.to_pixels(window.rem_size());
+        let color = self.color.unwrap_or(window.text_style().color);
+        let has_size = self.style.size.width.is_some() || self.style.size.height.is_some();
+        let mut icon = svg();
+        *icon.style() = self.style;
+        let icon = icon.flex_shrink_0().text_color(color);
+        let icon = if has_size { icon } else { icon.size(text_size) };
+        let icon = match self.size {
+            Some(size) => icon.size(size),
+            None => icon,
+        };
+        icon.path(self.path)
     }
 }

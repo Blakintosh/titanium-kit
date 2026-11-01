@@ -1,6 +1,7 @@
 //! L3 shell pieces: `TitleBar`, `Toolbar`, `StatusBar`, `Card`, and the resizable `VerticalSplit`.
 
-use gpui_kit::component::resizable::{ResizableState, resizable_panel, v_resizable};
+use gpui_kit::base::{ResizableState, resizable_panel};
+use crate::resize_handle::v_resizable;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, DragMoveEvent, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
     Bounds, ParentElement, Pixels, Render, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled, TestSupportExt as _,
@@ -417,7 +418,7 @@ impl<T: Styled> FullscreenPad for T {}
 /// One of the 34 px caption buttons: named for assistive technology (with Invoke), and Windows' own hit-test area, so
 /// Snap layouts and the system's press handling stay. Close lights red on the pointer.
 fn control(index: usize, maximized: bool, p: &crate::theme::Palette, cx: &App) -> AnyElement {
-    use gpui_kit::component::{Icon, IconName, Sizable as _};
+    use gpui_kit::assets::IconName;
     use gpui_kit::{Hsla, WindowControlArea};
     let dark = Theme::get(cx).id.is_dark();
     let (hover_bg, active_bg, hover_fg) = if index == 2 {
@@ -453,7 +454,7 @@ fn control(index: usize, maximized: bool, p: &crate::theme::Palette, cx: &App) -
         .window_control_area(area)
         // The pointer reaches these through Windows' hit test; assistive technology gets Invoke.
         .on_a11y_action(gpui_kit::AccessibleAction::Click, move |_, window, _| caption_action(index, window))
-        .child(Icon::new(icon).small())
+        .child(crate::icon::IconView::named(icon).sized(px(14.)))
         .into_any_element()
 }
 
@@ -578,7 +579,7 @@ impl RenderOnce for Card {
     }
 }
 
-/// Two panes stacked with a hairline drag handle; the split is remembered by GPUI Kit's resizable state.
+/// Two panes stacked with a hairline drag handle; the split is remembered by base's resizable state.
 ///
 /// GPUI Kit's handle can be grabbed 4 px either side of its line. The split adds `SPLIT_REACH` more on each side,
 /// so the seam is easy to catch; a drag there moves the same split the handle does.
