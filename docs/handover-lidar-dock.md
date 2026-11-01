@@ -30,6 +30,14 @@ across the three apps.
 | `locked` (Lock Window Positions) | `DockArea::set_locked` |
 | `LidarLayout.json` (`Layout::to_json`) | `Dock::dump` → `DockSnapshot` (serde): area, floating windows, homes; `Dock::load` rebuilds panes through base's `PanelRegistry` |
 
+## Viewports
+
+Camera, XY and the extra views draw through holes (`titanium::holes`). Make the dock with
+`Dock::with_options(DockOptions { holes: true, .. })` in the main (hole) window and answer `Pane::holed` with true for
+those panes: the dock then paints no background behind them, and their floating windows are hole windows. Use
+`float_opened` to make a floating window owned by the main window (`winx::app_window::set_owner` with
+`viewport::window_hwnd`), and `float_wrap` to put the main window's key scope around it so shortcuts work there.
+
 ## Steps
 
 1. Make each pane a `Pane` (`crates/lidar/src/shell/panes.rs` and the `Env` panes): `Panel` + `Pane`, and register a

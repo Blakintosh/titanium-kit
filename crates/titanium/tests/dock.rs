@@ -400,3 +400,34 @@ fn a_pane_floats_at_a_given_rect(cx: &mut TestAppContext) {
         assert_eq!(home.floating.map(|f| f.size), Some((500., 300.)));
     });
 }
+
+#[gpui_kit::test]
+fn a_docks_options_size_its_floating_windows_and_hand_them_to_the_app(cx: &mut TestAppContext) {
+    let (window, host) = open(cx);
+    let opened: Rc<RefCell<Vec<AnyWindowHandle>>> = Rc::default();
+    let seen = opened.clone();
+    // A second dock in the same window, with options; it takes Textures from the first.
+    let (dock, id) = cx
+        .update_window(window, |_, window, cx| {
+            let options = titanium::dock::DockOptions {
+                float_size: (500., 320.),
+                float_opened: Some(Rc::new(move |w, _| seen.borrow_mut().push(w))),
+                ..Default::default()
+            };
+            let pane = host.read(cx).panes[3].clone();
+            let id = pane.panel_id(cx);
+            let entity = host.read(cx).entities[3].clone();
+            let first = host.read(cx).dock.clone();
+            first.update(cx, |d, cx| d.area().update(cx, |a, cx| a.remove_panel(entity, window, cx)));
+            let dock = cx.new(|cx| Dock::with_options("dock2", options, window, cx));
+            dock.update(cx, |d, cx| d.area().update(cx, |a, cx| a.set_center(DockLayout::tabs().panel_view(pane, cx), window, cx)));
+            (dock, id)
+        })
+        .expect("window");
+    cx.update_window(window, |_, window, cx| dock.update(cx, |d, cx| d.float(id, None, window, cx))).expect("window");
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert_eq!(opened.borrow().len(), 1, "the app saw its window open");
+        assert_eq!(dock.read(cx).home("Textures").and_then(|h| h.floating).map(|f| f.size), Some((500., 320.)));
+    });
+}

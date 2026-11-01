@@ -9,12 +9,10 @@ use gpui_kit::{
     WeakEntity, Window, div,
 };
 
-use super::{Dock, DockAreaState, DockLayout, DockPlacement, FloatHome, FloatSnapshot, PaneHandle, PanelId, PanelView, remove, skin::Skin};
+use super::{Dock, DockAreaState, DockLayout, DockOptions, DockPlacement, FloatHome, FloatSnapshot, FloatWrap, PaneHandle, PanelId, PanelView, remove, skin::Skin};
+use gpui_kit::prelude::FluentBuilder as _;
 use crate::theme::{Fg, Theme};
 use crate::tokens::{Space, Text};
-
-/// The smallest a floating window gets.
-const MIN: (f32, f32) = (200., 140.);
 
 /// One floating window, as the dock keeps it.
 pub(crate) struct Float {
@@ -25,6 +23,9 @@ pub(crate) struct Float {
 /// What a floating window draws: its title bar and its area.
 pub(crate) struct FloatWindow {
     area: gpui_kit::Entity<super::DockArea>,
+    /// In a hole window: no background of its own (the backdrop paints it around the holes).
+    holes: bool,
+    wrap: Option<FloatWrap>,
     /// Where the window is, as last drawn: what it saves, and where its panes float again when shown.
     at: FloatHome,
     _subscriptions: Vec<Subscription>,
@@ -37,22 +38,55 @@ enum Content {
 }
 
 impl Float {
-    pub(crate) fn open(id: SharedString, dock: WeakEntity<Dock>, panes: Vec<Arc<dyn PanelView>>, at: FloatHome, cx: &mut App) -> anyhow::Result<Float> {
-        Self::open_with(id, dock, Content::Panes(panes), at, cx)
+    pub(crate) fn open(
+        id: SharedString,
+        dock: WeakEntity<Dock>,
+        panes: Vec<Arc<dyn PanelView>>,
+        at: FloatHome,
+        options: &DockOptions,
+        cx: &mut App,
+    ) -> anyhow::Result<Float> {
+        Self::open_with(id, dock, Content::Panes(panes), at, options, cx)
     }
 
-    pub(crate) fn open_saved(id: SharedString, dock: WeakEntity<Dock>, state: DockAreaState, at: FloatHome, cx: &mut App) -> anyhow::Result<Float> {
-        Self::open_with(id, dock, Content::Saved(Box::new(state)), at, cx)
+    pub(crate) fn open_saved(
+        id: SharedString,
+        dock: WeakEntity<Dock>,
+        state: DockAreaState,
+        at: FloatHome,
+        options: &DockOptions,
+        cx: &mut App,
+    ) -> anyhow::Result<Float> {
+        Self::open_with(id, dock, Content::Saved(Box::new(state)), at, options, cx)
     }
 
-    fn open_with(id: SharedString, dock: WeakEntity<Dock>, content: Content, at: FloatHome, cx: &mut App) -> anyhow::Result<Float> {
+    fn open_with(id: SharedString, dock: WeakEntity<Dock>, content: Content, at: FloatHome, options: &DockOptions, cx: &mut App) -> anyhow::Result<Float> {
         let title = match &content {
             Content::Panes(panes) => panes.first().map(|p| title_of(p, cx)).unwrap_or_default(),
             Content::Saved(_) => SharedString::default(),
         };
-        let (window, view) = crate::tool_window::open_tool_window_at(title, at.size, MIN, Some(at.origin), cx, move |window, cx| {
-            cx.new(|cx| FloatWindow::new(id, dock, content, at, window, cx))
-        })?;
+        let (holes, wrap) = (options.holes, options.float_wrap.clone());
+        let build = move |window: &mut Window, cx: &mut App| cx.new(|cx| FloatWindow::new(id, dock, content, at, holes, wrap, window, cx));
+        let (window, view) = if holes {
+            // A hole window, at the place it had (or centred), with the pane's viewport showing through.
+            let placement = crate::shell::WindowPlacement {
+                width: f64::from(at.size.0),
+                height: f64::from(at.size.1),
+                x: f64::from(at.origin.0),
+                y: f64::from(at.origin.1),
+                maximized: false,
+            };
+            let mut options_w = crate::holes::hole_tool_window_options(Some(placement), at.size, options.float_min, (60., 12.), cx);
+            if let Some(bar) = options_w.titlebar.as_mut() {
+                bar.title = Some(title);
+            }
+            crate::holes::open_hole_window(options_w, cx, build)?
+        } else {
+            crate::tool_window::open_tool_window_at(title, at.size, options.float_min, Some(at.origin), cx, build)?
+        };
+        if let Some(opened) = &options.float_opened {
+            opened(window, cx);
+        }
         Ok(Float { window, view })
     }
 
@@ -97,8 +131,18 @@ impl Float {
 }
 
 impl FloatWindow {
-    fn new(id: SharedString, dock: WeakEntity<Dock>, content: Content, at: FloatHome, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let skin = Skin::new(id.clone(), dock.clone(), true);
+    #[allow(clippy::too_many_arguments)] // what the window holds and how it is drawn, all fixed when it opens
+    fn new(
+        id: SharedString,
+        dock: WeakEntity<Dock>,
+        content: Content,
+        at: FloatHome,
+        holes: bool,
+        wrap: Option<FloatWrap>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let skin = Skin::new(id.clone(), dock.clone(), true, holes);
         let area = cx.new(|cx| super::DockArea::new(id, None, window, cx).with_renderer(skin));
         match content {
             Content::Panes(panes) => {
@@ -139,7 +183,7 @@ impl FloatWindow {
             }
             true
         });
-        FloatWindow { area, at, _subscriptions: vec![emptied] }
+        FloatWindow { area, holes, wrap, at, _subscriptions: vec![emptied] }
     }
 
     /// The shown pane's title, for the title bar.
@@ -177,6 +221,18 @@ impl Render for FloatWindow {
             .child(crate::mark::mark(crate::mark::MarkSize::Small, cx))
             .child(crate::primitives::text(Text::Caption, title).fg(Fg::Muted));
         let bar = crate::shell::classic_bar(p, content, window, cx);
-        div().size_full().flex().flex_col().bg(p.base.hsla()).text_color(p.fg.hsla()).child(bar).child(div().flex_1().min_h_0().flex().child(self.area.clone()))
+        let body = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .when(!self.holes, |d| d.bg(p.base.hsla()))
+            .text_color(p.fg.hsla())
+            .child(bar)
+            .child(div().flex_1().min_h_0().flex().child(self.area.clone()))
+            .into_any_element();
+        match &self.wrap {
+            Some(wrap) => wrap(body, window, cx),
+            None => body,
+        }
     }
 }

@@ -18,6 +18,8 @@ use gpui_kit::{
     Styled as _, WeakEntity, Window, div, point, px,
 };
 
+use gpui_kit::prelude::FluentBuilder as _;
+
 use super::{Dock, PaneHandle, PanelId, in_dock_window};
 use crate::menu::MenuEntry;
 use crate::tabs::{DockMoves, Tab, TabEvent, TabStrip};
@@ -35,13 +37,15 @@ pub(crate) struct TabSkin {
     dock: WeakEntity<Dock>,
     /// A floating window's area: its tabs offer Dock rather than Float.
     floating: bool,
+    /// Drawn in a hole window: no background behind a holed pane (the window's backdrop paints the base surface).
+    holes: bool,
     /// The pane being dragged out of this area, from its first move until the button comes up.
     dragging: Rc<Cell<Option<PanelId>>>,
 }
 
 impl Skin {
-    pub(crate) fn new(id: SharedString, dock: WeakEntity<Dock>, floating: bool) -> Rc<Skin> {
-        Rc::new(Skin { tabs: Rc::new(TabSkin { id, dock, floating, dragging: Rc::new(Cell::new(None)) }) })
+    pub(crate) fn new(id: SharedString, dock: WeakEntity<Dock>, floating: bool, holes: bool) -> Rc<Skin> {
+        Rc::new(Skin { tabs: Rc::new(TabSkin { id, dock, floating, holes, dragging: Rc::new(Cell::new(None)) }) })
     }
 }
 
@@ -54,7 +58,7 @@ impl DockAreaRenderer for Skin {
             .id(skin.id.clone())
             .role(gpui_kit::Role::Group)
             .aria_label("Windows")
-            .bg(p.base.hsla())
+            .when(!skin.holes, |f| f.bg(p.base.hsla()))
             .on_drag_move::<DragPanel>(move |e, _, cx| moved.set(Some(e.drag(cx).panel())))
             .on_mouse_up(MouseButton::Left, move |_, _, _| released.set(None));
         if skin.floating {
@@ -97,7 +101,7 @@ impl TabGroupRenderer for TabSkin {
             .id(SharedString::from(format!("{}-group-{}", self.id, group.node().as_u64())))
             .role(gpui_kit::Role::Group)
             .aria_label(shown)
-            .bg(p.card.hsla())
+            .when(!self.holes, |f| f.bg(p.card.hsla()))
     }
 
     fn content_frame(&self, group: &TabGroupContext, _: &mut Window, _: &mut App) -> Stateful<Div> {
@@ -130,8 +134,19 @@ impl TabGroupRenderer for TabSkin {
             .into_any_element()
     }
 
-    fn render_active_panel(&self, panel: AnyView, _: &TabGroupContext, _: &mut Window, _: &mut App) -> AnyElement {
-        div().flex_1().min_h_0().min_w_0().overflow_hidden().flex().child(panel).into_any_element()
+    fn render_active_panel(&self, panel: AnyView, group: &TabGroupContext, _: &mut Window, cx: &mut App) -> AnyElement {
+        let p = Theme::get(cx).palette;
+        // In a hole window the card is painted under each pane but a holed one, which the backdrop shows through.
+        let holed = group.active_panel().and_then(PaneHandle::of).is_some_and(|h| h.holed(cx));
+        div()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
+            .flex()
+            .when(self.holes && !holed, |d| d.bg(p.card.hsla()))
+            .child(panel)
+            .into_any_element()
     }
 
     fn render_drop_indicator(&self, indicator: DropIndicator, _: &mut Window, cx: &mut App) -> Option<AnyElement> {

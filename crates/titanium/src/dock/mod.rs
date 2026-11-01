@@ -44,17 +44,26 @@ pub trait Pane: Panel {
     /// The pane's tab: its title, and a glyph, changed mark or menu if it has them. The dock adds Float (or Dock)
     /// and Close to the menu, and drops the close mark when the pane isn't closable.
     fn tab(&self, cx: &App) -> Tab;
+    /// The pane shows a native layer through a hole (`titanium::holes`, a 3D viewport): the dock paints no
+    /// background behind it. Only in a dock made with [`DockOptions::holes`].
+    fn holed(&self, _cx: &App) -> bool {
+        false
+    }
 }
 
 /// The presentation half behind a [`PaneHandle`]: what the skin asks of a pane that base's `PanelView` can't say.
 trait PaneView: PanelView {
     fn tab(&self, cx: &App) -> Tab;
+    fn holed(&self, cx: &App) -> bool;
     fn remove_from(&self, area: &Entity<DockArea>, window: &mut Window, cx: &mut App);
 }
 
 impl<P: Pane> PaneView for Entity<P> {
     fn tab(&self, cx: &App) -> Tab {
         self.read(cx).tab(cx)
+    }
+    fn holed(&self, cx: &App) -> bool {
+        self.read(cx).holed(cx)
     }
     fn remove_from(&self, area: &Entity<DockArea>, window: &mut Window, cx: &mut App) {
         let pane = self.clone();
@@ -78,6 +87,9 @@ impl PaneHandle {
     }
     pub fn tab(&self, cx: &App) -> Tab {
         self.0.tab(cx)
+    }
+    pub fn holed(&self, cx: &App) -> bool {
+        self.0.holed(cx)
     }
 }
 
@@ -178,6 +190,30 @@ pub struct FloatSnapshot {
     pub area: DockAreaState,
 }
 
+/// Wraps a floating window's content: the app's key scope, so its shortcuts work from the window.
+pub type FloatWrap = std::rc::Rc<dyn Fn(gpui_kit::AnyElement, &mut Window, &mut App) -> gpui_kit::AnyElement>;
+/// Called with a floating window once it is open: the app makes it owned by its main window, say.
+pub type FloatOpened = std::rc::Rc<dyn Fn(AnyWindowHandle, &mut App)>;
+
+/// How a dock and its floating windows are made. `DockOptions::default()` is a plain dock.
+#[derive(Clone)]
+pub struct DockOptions {
+    /// The dock is drawn in a hole window (`titanium::holes`) and holds holed panes ([`Pane::holed`]): no
+    /// background behind them, and its floating windows are hole windows too.
+    pub holes: bool,
+    /// A floating window's size when its pane has never floated, and its smallest.
+    pub float_size: (f32, f32),
+    pub float_min: (f32, f32),
+    pub float_wrap: Option<FloatWrap>,
+    pub float_opened: Option<FloatOpened>,
+}
+
+impl Default for DockOptions {
+    fn default() -> Self {
+        DockOptions { holes: false, float_size: FLOAT_SIZE, float_min: (200., 140.), float_wrap: None, float_opened: None }
+    }
+}
+
 /// What the dock reports: save the layout ([`Dock::dump`]) on `Changed`, debounced.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DockEvent {
@@ -204,6 +240,7 @@ pub struct Dock {
     window: AnyWindowHandle,
     floats: Vec<Float>,
     homes: HashMap<String, Home>,
+    options: DockOptions,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -211,8 +248,13 @@ impl EventEmitter<DockEvent> for Dock {}
 
 impl Dock {
     pub fn new(id: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::with_options(id, DockOptions::default(), window, cx)
+    }
+
+    /// A dock with holes, or floating windows the app sizes, owns or wraps.
+    pub fn with_options(id: impl Into<SharedString>, options: DockOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let id = id.into();
-        let skin = skin::Skin::new(id.clone(), cx.entity().downgrade(), false);
+        let skin = skin::Skin::new(id.clone(), cx.entity().downgrade(), false, options.holes);
         let area = cx.new(|cx| DockArea::new(id.clone(), None, window, cx).with_renderer(skin));
         let changed = cx.subscribe(&area, |dock, area, event, cx| {
             if matches!(event, gpui_kit::base::dock::DockEvent::LayoutChanged) {
@@ -220,7 +262,7 @@ impl Dock {
                 cx.emit(DockEvent::Changed);
             }
         });
-        Dock { id, area, window: window.window_handle(), floats: Vec::new(), homes: HashMap::new(), _subscriptions: vec![changed] }
+        Dock { id, area, window: window.window_handle(), floats: Vec::new(), homes: HashMap::new(), options, _subscriptions: vec![changed] }
     }
 
     /// The main area: lay it out with `set_center` / `set_dock`, or drive it directly.
@@ -253,7 +295,7 @@ impl Dock {
         let name = pane.panel_name(cx).to_owned();
         let home = self.homes.get(&name).cloned().unwrap_or_default();
         if home.floated {
-            let at = home.floating.unwrap_or(FloatHome { origin: self.default_float_origin(window), size: FLOAT_SIZE });
+            let at = home.floating.unwrap_or(FloatHome { origin: self.default_float_origin(window), size: self.options.float_size });
             self.open_float(vec![pane], at, cx);
             return;
         }
@@ -305,7 +347,7 @@ impl Dock {
     pub fn float(&mut self, panel: PanelId, origin: Option<Point<Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(pane) = self.area.read(cx).panel(panel).cloned() else { return };
         let name = pane.panel_name(cx).to_owned();
-        let size = self.homes.get(&name).and_then(|h| h.floating).map_or(FLOAT_SIZE, |f| f.size);
+        let size = self.homes.get(&name).and_then(|h| h.floating).map_or(self.options.float_size, |f| f.size);
         let origin = origin.map_or_else(|| self.default_float_origin(window), |p| (p.x.into(), p.y.into()));
         remove(&pane, &self.area, window, cx);
         self.open_float(vec![pane], FloatHome { origin, size }, cx);
@@ -395,7 +437,7 @@ impl Dock {
         }
         let dock = cx.entity().downgrade();
         let id = SharedString::from(format!("{}-float-{}", self.id, self.floats.len()));
-        match Float::open(id, dock, panes, at, cx) {
+        match Float::open(id, dock, panes, at, &self.options, cx) {
             Ok(float) => self.floats.push(float),
             Err(error) => report(&format!("titanium::dock: could not open a floating window: {error:#}")),
         }
@@ -451,7 +493,7 @@ impl Dock {
             let at = FloatHome { origin: saved.origin, size: saved.size };
             let dock = cx.entity().downgrade();
             let id = SharedString::from(format!("{}-float-{}", self.id, self.floats.len()));
-            match Float::open_saved(id, dock, saved.area, at, cx) {
+            match Float::open_saved(id, dock, saved.area, at, &self.options, cx) {
                 Ok(float) => self.floats.push(float),
                 Err(error) => report(&format!("titanium::dock: could not restore a floating window: {error:#}")),
             }
