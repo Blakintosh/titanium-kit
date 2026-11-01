@@ -92,11 +92,15 @@ pub(crate) fn window(rows: Vec<AnyElement>, offset: f32, len: usize) -> Div {
 }
 
 /// Floats `card` 2 px below the element it's placed in (which must be `relative`), over everything else, kept on
-/// screen.
+/// screen. Its priority is the suggestion popup's (`suggest_popup`): a field in a dialog lists over the dialog, not
+/// under it.
 pub(crate) fn below(card: impl IntoElement) -> impl IntoElement {
-    div().absolute().top_full().left_0().child(deferred(
-        anchored().snap_to_window_with_margin(px(8.)).child(crate::tokens::motion::enter("popup-enter", div().mt(px(2.)).child(card))),
-    ))
+    div().absolute().top_full().left_0().child(
+        deferred(
+            anchored().snap_to_window_with_margin(px(8.)).child(crate::tokens::motion::enter("popup-enter", div().mt(px(2.)).child(card))),
+        )
+        .with_priority(1_000_000),
+    )
 }
 
 #[cfg(test)]
