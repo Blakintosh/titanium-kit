@@ -835,7 +835,8 @@ impl KeepRoom {
         KeepRoom { top: top.into_any_element(), middle: None, bottom: bottom.into_any_element(), bottom_height, top_min: 0., bottom_min: 0. }
     }
 
-    /// Between the two (a splitter), at its own height.
+    /// Between the two (a splitter): it takes no height of its own but straddles the seam, so the panes meet edge to
+    /// edge (the sharp look's hairline) and its grab strip reaches into both.
     pub fn middle(mut self, middle: impl IntoElement) -> Self {
         self.middle = Some(middle.into_any_element());
         self
@@ -852,6 +853,9 @@ impl KeepRoom {
     }
 }
 
+/// How far above the seam [`KeepRoom::middle`] starts: half a row splitter's strip.
+const MIDDLE_REACH: f32 = 5.;
+
 impl RenderOnce for KeepRoom {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         div()
@@ -860,7 +864,9 @@ impl RenderOnce for KeepRoom {
             .flex_1()
             .min_h_0()
             .child(div().flex().flex_col().flex_1().min_h(px(self.top_min)).child(self.top))
-            .children(self.middle.map(|m| div().flex_none().child(m)))
+            .children(self.middle.map(|m| {
+                div().flex_none().h(px(0.)).relative().child(div().absolute().left_0().right_0().top(px(-MIDDLE_REACH)).child(m))
+            }))
             .child(
                 div()
                     .flex()
