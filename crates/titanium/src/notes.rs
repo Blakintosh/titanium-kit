@@ -23,7 +23,7 @@ use crate::theme::{Kind, Palette, Theme};
 use crate::tokens::{Radius, Text};
 
 /// The text style of the lanes' labels, pills and ruler.
-pub const LANE_TEXT: Text = Text::Micro;
+pub const LANE_TEXT: Text = Text::Caption;
 
 /// How wide `text` draws in the lanes' text style (for the app's layout).
 pub fn lane_text_width(text: &str, window: &Window) -> f32 {
