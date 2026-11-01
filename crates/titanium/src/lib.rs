@@ -31,6 +31,7 @@ pub(crate) mod menu_view;
 pub(crate) mod textbox;
 pub mod message;
 pub mod palette;
+pub mod plot;
 pub mod picklist;
 pub mod primitives;
 pub mod shell;
@@ -120,6 +121,7 @@ pub mod prelude {
     pub use crate::logview::{LogSource, LogTone, LogView};
     pub use crate::menu::{MenuBar, MenuBarState, MenuButton, MenuEntry, MenuKeys, MenuPoint, SplitButton};
     pub use crate::palette::{PaletteItem, PaletteSource};
+    pub use crate::plot::{Plot, PlotDot, PlotLine, PlotTone};
     pub use crate::picklist::{PickItem, PickList, PickListEvent};
     pub use crate::primitives::{Align, Justify, KeyScope, Measured, Stack, measured, cached_grow, cached_view, divider, hstack, key_scope, panel, spacer, text, vstack};
     pub use crate::shell::{Card, SeamHandle, StatusBar, StatusField, TitleBar, Toolbar, VerticalSplit, WindowPlacement, placement, window_options};
