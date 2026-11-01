@@ -1,5 +1,5 @@
 #!/bin/sh
-# The gate for landing a change on the kit's main: the kit compiles with its tests, every lint rule still trips its
+# The gate for landing a change on the kit's main: the kit passes clippy with its tests, every lint rule still trips its
 # fixture, the docs match the code, and each app that builds against this checkout still compiles. A green run is
 # enough to merge; no owner wait.
 #
@@ -55,8 +55,9 @@ step() {
   fi
 }
 
-# The kit is the workspace being built, so it gets no `paths` of its own.
-step kit kit_cargo "$KIT/Cargo.toml" --no-paths check -q --workspace --tests
+# The kit is the workspace being built, so it gets no `paths` of its own. Clippy, not just check: the kit's lint tiers
+# (clippy.toml per crate, unwrap/expect denied) only bite under clippy.
+step kit kit_cargo "$KIT/Cargo.toml" --no-paths clippy -q --workspace --tests
 step lint sh -c "cd '$KIT/crates/titanium-lint' && cargo run -q -- selftest"
 # The guide's scale rows match tokens.rs, and DESIGN.md's generated block is current.
 step docs sh -c "cd '$KIT/crates/titanium-lint' && cargo run -q -- --root '$KIT' doc-check"

@@ -794,14 +794,18 @@ impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<
 
     fn request_layout(&mut self, id: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ContextState) {
         window.with_optional_element_state::<ContextState, _>(id, |state, window| {
-            let state = state.unwrap().unwrap_or_default();
+            let state = state.flatten().unwrap_or_default();
             let (position, open, menu) = {
                 let shared = state.shared.borrow();
                 (shared.position, shared.open, shared.menu.clone())
             };
             let draws = Rc::new(Cell::new(false));
             let layer = menu.filter(|m| open && !m.read(cx).is_empty()).map(|menu| MenuLayer { draws: draws.clone(), menu, position, built: None });
-            let mut element = self.element.take().expect("the element is taken once per frame").children(layer).into_any_element();
+            let mut element = match self.element.take() {
+                Some(element) => element.children(layer).into_any_element(),
+                // GPUI lays an element out once per frame; a second layout has nothing left to draw.
+                None => div().into_any_element(),
+            };
             let layout = element.request_layout(window, cx);
             let next = ContextState { element: Some(element), draws, shared: state.shared.clone() };
             ((layout, next), Some(state))

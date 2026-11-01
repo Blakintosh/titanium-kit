@@ -342,6 +342,16 @@ pub fn capture(window: &Window, png: &std::path::Path) -> Result<(), String> {
     std::fs::write(&path, json).map_err(|e| format!("writing {}: {e}", path.display()))
 }
 
+/// Ends a sweep: `sweep.json` (what `chase review` reads) when it finished, `sweep-error.txt` (what `chase sweep`
+/// reports) when it didn't.
+pub fn finish_sweep(dir: &std::path::Path, outcome: Result<&serde_json::Value, &str>) -> Result<(), String> {
+    let (path, bytes) = match outcome {
+        Ok(manifest) => (dir.join("sweep.json"), serde_json::to_vec_pretty(manifest).map_err(|e| e.to_string())?),
+        Err(error) => (dir.join("sweep-error.txt"), error.as_bytes().to_vec()),
+    };
+    std::fs::write(&path, bytes).map_err(|e| format!("writing {}: {e}", path.display()))
+}
+
 #[cfg(feature = "inspect")]
 /// Keeps the ids people wrote (`story/build`) and drops GPUI's own segments (views, type names, root).
 fn compact_path(path: &[gpui_kit::ElementId]) -> String {

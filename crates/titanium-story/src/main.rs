@@ -120,7 +120,7 @@ mod sweep {
                 Ok(summary) => tracing_fallback(&summary),
                 Err(error) => {
                     tracing_fallback(&format!("sweep failed: {error}"));
-                    std::fs::write(dir.join("sweep-error.txt"), &error).ok();
+                    chase::probe::finish_sweep(&dir, Err(&error)).ok();
                 }
             }
             cx.update(|cx| cx.quit());
@@ -156,8 +156,7 @@ mod sweep {
         }
         let ms = started.elapsed().as_millis();
         let manifest = serde_json::json!({ "themes": themes.iter().map(|t| t.name()).collect::<Vec<_>>(), "shots": shots, "ms": ms });
-        std::fs::write(dir.join("sweep.json"), serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?)
-            .map_err(|e| format!("writing sweep.json: {e}"))?;
+        chase::probe::finish_sweep(dir, Ok(&manifest))?;
         Ok(format!("{} shots in {ms} ms → {}", shots.len(), dir.display()))
     }
 }
