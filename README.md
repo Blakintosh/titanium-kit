@@ -53,10 +53,11 @@ Edits here then show up in the app's next build. When they're done, commit here 
 
 ## Landing a kit change
 
-Main is never left with uncommitted work: every app builds this checkout's working tree through the `paths`
-override, so a build must match a commit.
+Every app builds this checkout's working tree through the `paths` override, so main is never left with uncommitted or
+half-done work for long. Kit work goes through a worktree; the exception is an app's agent fixing a kit defect or adding
+a missing component its app needs, directly in the main checkout, small, gated and committed promptly (AGENTS.md).
 
-1. Work on a branch in a worktree (`git worktree add ../titanium-kit-<name> -b <name>`), never in the main checkout.
+1. Work on a branch in a worktree (`git worktree add ../titanium-kit-<name> -b <name>`).
 2. `sh tools/check.sh` in that worktree is the gate: the kit with its tests, `titanium-lint selftest` and `doc-check`,
    then Apex, Blackbird and Lidar compiled against that worktree (not main), and each app's escape-hatch counts. Each step's log goes to `target/check-logs/`.
 3. Green: merge into main (the owner doesn't need to approve; an agent may merge its own green branch). Red: fix the

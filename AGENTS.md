@@ -14,8 +14,11 @@ This repo is **Titanium**, the design system of the Rust/GPUI apps (Apex, Blackb
 
 ## Working here
 
-- **Never edit the main checkout.** Every app builds its working tree live, so a build must match a commit. Work in a
-  worktree: `git worktree add ../titanium-kit-<name> -b <name>`.
+- **Kit work goes in a worktree:** `git worktree add ../titanium-kit-<name> -b <name>`.
+- **An app's agent may fix a kit defect or add a missing component in the main checkout** when its app needs it, but
+  without rushing: every app builds main's working tree live, so an edit that doesn't compile breaks Apex, Blackbird
+  and Lidar at once. Keep it small and compiling, run `sh tools/check.sh` from the main checkout, and commit it promptly
+  so the apps' pins can follow (`bump-apps.sh`). Larger kit work still goes in a worktree.
 - **`sh tools/check.sh` before every merge.** It runs clippy on the kit and its tests, runs `titanium-lint selftest` and
   `doc-check`, then compiles Apex, Blackbird and Lidar against the kit, and prints each app's escape-hatch counts. On
   green, merge into main. On red, fix the kit, not the apps.
