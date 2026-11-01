@@ -250,33 +250,41 @@ impl Global for LiveTokens {}
 /// Development: with `TITANIUM_THEMES=<path to tokens/themes.json>`, the theme tokens are re-read whenever that
 /// file changes and every window repaints with them, no rebuild needed. A file that doesn't parse keeps the last
 /// good tokens and says why on stderr. Without the variable this does nothing.
+///
+/// The first read happens here, before any window draws, so the first frame (and every shot of a sweep) already
+/// has the file's tokens.
 pub fn watch_tokens(cx: &mut App) {
     let Some(path) = std::env::var_os("TITANIUM_THEMES").map(std::path::PathBuf::from) else { return };
+    let mut seen = load_tokens(&path, None, cx);
     cx.spawn(async move |cx| {
-        let mut seen = None;
         loop {
             cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
-            // allow: a development-only file watch on the token file named by TITANIUM_THEMES.
-            #[allow(clippy::disallowed_methods)]
-            let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-            if modified.is_none() || modified == seen {
-                continue;
-            }
-            seen = modified;
-            #[allow(clippy::disallowed_methods)]
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
-            match serde_json::from_str::<BTreeMap<ThemeId, Palette>>(&text) {
-                Ok(tokens) => cx.update(|cx| {
-                    cx.set_global(LiveTokens(tokens));
-                    let id = Theme::get(cx).id;
-                    Theme::set(id, cx);
-                }),
-                #[allow(clippy::print_stderr)]
-                Err(error) => eprintln!("titanium: {} isn't valid theme tokens, keeping the last good ones: {error}", path.display()),
-            }
+            seen = cx.update(|cx| load_tokens(&path, seen, cx));
         }
     })
     .detach();
+}
+
+/// Applies the token file at `path` if it changed since `seen`; returns the modification time it saw.
+fn load_tokens(path: &std::path::Path, seen: Option<std::time::SystemTime>, cx: &mut App) -> Option<std::time::SystemTime> {
+    // allow: a development-only file watch on the token file named by TITANIUM_THEMES.
+    #[allow(clippy::disallowed_methods)]
+    let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    if modified.is_none() || modified == seen {
+        return seen;
+    }
+    #[allow(clippy::disallowed_methods)]
+    let Ok(text) = std::fs::read_to_string(path) else { return modified };
+    match serde_json::from_str::<BTreeMap<ThemeId, Palette>>(&text) {
+        Ok(tokens) => {
+            cx.set_global(LiveTokens(tokens));
+            let id = Theme::get(cx).id;
+            Theme::set(id, cx);
+        }
+        #[allow(clippy::print_stderr)]
+        Err(error) => eprintln!("titanium: {} isn't valid theme tokens, keeping the last good ones: {error}", path.display()),
+    }
+    modified
 }
 
 /// The active theme, as a GPUI global.
