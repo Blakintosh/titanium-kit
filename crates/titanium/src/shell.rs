@@ -499,12 +499,27 @@ pub struct Card {
     pad: Option<Space>,
     holed: bool,
     flat: bool,
-    borderless: bool,
+    borders: Borders,
+}
+
+/// Which edges of a [`Card`] draw its border.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Borders {
+    /// All four, with the card's corners (the default).
+    #[default]
+    All,
+    /// Top and bottom only: a pane beside another card whose border already draws the line between them (the
+    /// Explorer beside the content card), so it isn't doubled.
+    TopBottom,
+    /// Left and right only.
+    Sides,
+    /// None: the surface alone.
+    None,
 }
 
 impl Card {
     pub fn new() -> Self {
-        Card { children: Vec::new(), grow: false, width: None, height: None, pad: None, holed: false, flat: false, borderless: false }
+        Card { children: Vec::new(), grow: false, width: None, height: None, pad: None, holed: false, flat: false, borders: Borders::All }
     }
     /// A pane inside another card: no surface, border or corners of its own (the card around it has them), only the
     /// card's layout. A flat card that is `holed` leaves painting around the hole to the card around it.
@@ -512,10 +527,9 @@ impl Card {
         self.flat = true;
         self
     }
-    /// The card's surface without its border: for a pane whose edge another card's border already draws (the
-    /// Explorer beside the content card), so the line between them isn't doubled.
-    pub fn borderless(mut self) -> Self {
-        self.borderless = true;
+    /// Which edges draw the border (default all four). A flat card draws none whatever this says.
+    pub fn borders(mut self, borders: Borders) -> Self {
+        self.borders = borders;
         self
     }
     /// A card that holds a 3D viewport: its surface is painted around the viewport's hole, not under it
@@ -567,9 +581,13 @@ impl RenderOnce for Card {
         let p = &Theme::get(cx).palette;
         let mut d = div().relative().flex().flex_col().min_w_0().min_h_0().overflow_hidden();
         if !self.flat {
-            if !self.borderless {
-                d = d.border_1().border_color(p.border.hsla()).rounded(Radius::Xl.px());
+            d = match self.borders {
+                Borders::All => d.border_1().rounded(Radius::Xl.px()),
+                Borders::TopBottom => d.border_t_1().border_b_1(),
+                Borders::Sides => d.border_l_1().border_r_1(),
+                Borders::None => d,
             }
+            .border_color(p.border.hsla());
             d = if self.holed { d.child(crate::holes::surface_around(crate::theme::Surface::Card, Radius::Xl)) } else { d.bg(p.card.hsla()) };
         }
         if self.grow {
