@@ -192,7 +192,7 @@ Dialog::new("rename", "Rename folder")
 
 ## Catalogue
 
-✓ = needed by that app. "Kit" = wraps a GPUI Kit component. "Own" = built in Titanium. Blackbird's pilot builds every
+✓ = needed by that app. "Own" = built in Titanium; "base" = GPUI's unstyled layer (`gpui-base`) with Titanium's look. Nothing wraps GPUI Kit's styled component layer any more (decision T-009). "Not built" rows are planned parts. Blackbird's pilot builds every
 row with a ✓ in its column. Apex adds the rest.
 
 ### L1 primitives
@@ -202,39 +202,39 @@ row with a ✓ in its column. Apex adds the rest.
 | `vstack` / `hstack` | GPUI `div` (internal) | `.gap(Space)`, `.pad(Space)`, `.pad_x/y(Space)`, `.align(Align)`, `.justify(Justify)`, `.grow()`, `.width(Width)`, `.fill()` |
 | `panel(Surface)` | div | Surface background plus optional hairline `Border` side(s) and a `Radius` |
 | `text(Text, content)` | div | Colour via `Fg`. `.mono()` switches to the mono family with tabular figures. `.truncate(Trim::Middle/End)`. |
-| `icon(Icon)` | Kit `Icon` | The `Icon` enum covers both apps' glyphs (Lucide subset plus custom BO3 glyphs). Size follows the surrounding text unless `ControlSize` is set. |
+| `icon(Icon)` | Own (`IconView`: the Lucide SVGs in `gpui-kit`'s assets) | The `Icon` enum covers both apps' glyphs (Lucide subset plus custom BO3 glyphs). Size follows the surrounding text unless `ControlSize` is set. |
 | `divider()` / `spacer()` / `scroll()` | div | `scroll()` uses the themed overlay scrollbar |
-| `Kbd` | Kit `Kbd` | From `Keystroke` or an action binding, so shortcuts shown always match the real binding |
+| `Kbd` | Own | From `Keystroke` or an action binding, so shortcuts shown always match the real binding |
 
 ### L2 controls
 
 | Component | Built on | BB | Apex | Notes |
 |---|---|---|---|---|
-| `Button` | Kit Button | ✓ | ✓ | `Primary`/`Secondary`/`Ghost`/`Danger` × `Compact`/`Default`/`Large`. Optional leading icon and trailing `Kbd`. A ghost button that shows a state takes `.intent(..)`: the status bar's amber problem count is `Ghost` + `Icon::Warning` + `Intent::Caution`, with `.accessible_name("Problems")`. |
-| `IconButton` | Kit Button | ✓ | ✓ | Label required (becomes the tooltip). 24×24 minimum hit area. |
+| `Button` | Own (`button.rs`) | ✓ | ✓ | `Primary`/`Secondary`/`Ghost`/`Danger` × `Compact`/`Default`/`Large`. Optional leading icon and trailing `Kbd`. A ghost button that shows a state takes `.intent(..)`: the status bar's amber problem count is `Ghost` + `Icon::Warning` + `Intent::Caution`, with `.accessible_name("Problems")`. |
+| `IconButton` | Own (`button.rs`) | ✓ | ✓ | Label required (becomes the tooltip). 24×24 minimum hit area. |
 | `SplitButton` | Own (`menu_view`, base `Popup`) | ✓ | | Build/Run: primary half plus a mode menu. While busy, the label swaps to the cancel verb. |
-| `ToggleButton` | Kit Toggle | ✓ | ✓ | Steps (Compile/Light/Link), segmented filters |
-| `Segmented` | Kit TabBar `.segmented()` | ✓ | ✓ | Ents/Full, Low/Medium/High, All/Local/Stock |
+| `ToggleButton` | Not built (planned) | ✓ | ✓ | Steps (Compile/Light/Link), segmented filters |
+| `Segmented` | Own | ✓ | ✓ | Ents/Full, Low/Medium/High, All/Local/Stock |
 | `MenuButton` | Own (`menu_view`, base `Popup`) | ✓ | ✓ | "⋯" menus, launch config |
-| `MenuBar` | Kit Button + own `MenuView` | ✓ | ✓ | The title bar's File/Edit/Tools/Help. One menu open at a time; pointing at another while one is open opens it; Left/Right move along the bar. The app owns `MenuBarState` so its access keys (Alt+F, F10) can open a menu. Items show their shortcut from the real binding (`MenuEntry::keys`). |
+| `MenuBar` | Own (`ChromeButton` names, `MenuView`) | ✓ | ✓ | The title bar's File/Edit/Tools/Help. One menu open at a time; pointing at another while one is open opens it; Left/Right move along the bar. The app owns `MenuBarState` so its access keys (Alt+F, F10) can open a menu. Items show their shortcut from the real binding (`MenuEntry::keys`). |
 | Focus (all controls) | `focus.rs` | ✓ | ✓ | Every Titanium control that acts (Button, IconButton, ToolButton, Checkbox, Segmented, FilterChip, TreeTable) is a tab stop while enabled, shows a 1 px accent ring under keyboard focus (an always-present transparent border, so nothing moves), and answers Enter/Space (a Checkbox Space only). A Segmented is one stop whose arrows choose. |
 | `TextField` | Own `TextBox` on base `InputState` | ✓ | ✓ | `.select_all_on_focus()` for rename-style fields; prefix and suffix slots. `.selectable().style(Text::…).fg(Fg::…)` is read-only text the user can select and copy, in any type style (an asset's name in its header). |
 | `SuggestPopup` | Own | | ✓ | Completions hung under or beside a text box that keeps the keyboard (↑↓ choose, Tab complete, Esc close); a press completes without taking the caret. Place it with `hang(field, popup)`. |
 | `TextArea` | Own `TextBox` on base `TextareaState` | ✓ | ✓ | Notes, Workshop description and changelog (with a byte-limit counter) |
 | `SearchField` | Own `TextBox` on base `InputState` | ✓ | ✓ | Built-in 150 ms debounce, clear button, result-count slot ("3 of 120 lines"), Esc clears. Ctrl+F only ever focuses it. |
 | `ScrubNumber` | Own (on `TextBox`) | | ✓ | Apex `ScrubNumberBox`: drag to scrub (Shift ×10, Alt ×0.1), click or a digit to type, Ctrl+↑↓ to step. Emits steps and commits; the app does the decimal arithmetic. A drag counts as one undo step |
-| `Select` / `ChoiceField` | Kit Select / Own | ✓ | ✓ | Writes only on a user pick (the Apex `ChoiceBox` rule). `ChoiceField` is the asset editor's: ↑↓ pick while closed, type-ahead, the wheel never writes |
-| `Combobox` | Kit Combobox | ✓ | ✓ | Free text plus suggestions. The list never takes focus. Alt+↓/F4 opens it. |
+| `Select` / `ChoiceField` | Not built / Own (`ChoiceField`) | ✓ | ✓ | Writes only on a user pick (the Apex `ChoiceBox` rule). `ChoiceField` is the asset editor's: ↑↓ pick while closed, type-ahead, the wheel never writes |
+| `Combobox` | Not built (planned) | ✓ | ✓ | Free text plus suggestions. The list never takes focus. Alt+↓/F4 opens it. |
 | `RefField` | Own | | ✓ | Asset reference: suggestions from the app's `RefSource` (sync or async, newest wins, "Loading…" after 150 ms), Tab-accept rules, Esc twice to revert, F12 or Ctrl+click to go to the asset |
 | `PathField` | Own | ✓ | ✓ | Text plus Browse…, validated against a predicate with the reason inline |
-| `Checkbox` / `Switch` / `Radio` | Kit | ✓ | ✓ | `Switch` is for settings that apply immediately; `Checkbox` is for choices inside forms |
+| `Checkbox` / `Switch` / `Radio` | Own `Checkbox`; `Switch`, `Radio` not built | ✓ | ✓ | `Switch` is for settings that apply immediately; `Checkbox` is for choices inside forms |
 | `ColorSwatch` (+ picker) | Own | | ✓ | Swatch over a checkerboard; the 232 px picker has the HSV square, hue/alpha strips, was/now, RGBA `ScrubNumber`s, hex. A drag counts as one undo step. |
 | `TagInput` | Own | ✓ | | Workshop tags from a fixed set |
 | `Tooltip` | Own surface on base `Tooltip` | ✓ | ✓ | Text only, never interactive |
 | `Badge` | Own | ✓ | ✓ | `MAP`/`MOD`, `Active`. Neutral or one `Intent`. |
 | `Chip` / `FilterChip` | Own | ✓ | ✓ | "● 2 errors" toggles a filter. Apex facets with "+N" overflow. |
 | `StatusPill` | Own | ✓ | | "● Game running · Close" |
-| `Progress` | Kit Progress | ✓ | ✓ | `Line` (2 px, under the status bar) and `Bar`. Indeterminate until a percentage is known. |
+| `Progress` | Own (`ProgressLine`) | ✓ | ✓ | `Line` (2 px, under the status bar) and `Bar`. Indeterminate until a percentage is known. |
 | `DelayedSpinner` | Own | ✓ | ✓ | Appears after 150 ms. The only spinner. |
 | `Thumbnail` | Own (GPUI `img`) | ✓ | ✓ | Fixed aspect, checkerboard for alpha, decoded off-thread, cached by path and stamp |
 
@@ -245,32 +245,32 @@ row with a ✓ in its column. Apex adds the rest.
 | `AppShell` | Own | ✓ | ✓ | Title bar / command bar / card / status bar slots. Mica with a tint fallback. |
 | `TitleBar` | Own (caption buttons, drag, window options) | ✓ | ✓ | App mark, menu bar, drag region, tool slots, drop target, caption buttons in a reserved 138 px column |
 | `MenuBar` / `Menu` / `ContextMenu` | Own `MenuView` on base `Popup` | ✓ | ✓ | Items come from `CommandSpec`, so labels, shortcuts and enablement match the palette. Checkable and radio items. A right-click menu gets its keyboard trigger (Shift+F10, the Menu key) from `MenuKeys::menu_keys`, which right-clicks the element at a `MenuPoint`; the tree, tabs, note rows and lanes and `ToolButton` have it. |
-| `CommandPalette` | Kit Command | ✓ | ✓ | Scoring: exact, prefix, word start, substring, in order. Recents. Only runnable commands are listed. Footer hints. Optional glyph column (`PaletteItem::glyph`, tinted by `glyph_kind`). |
+| `CommandPalette` | Own (`palette.rs`, on the dialog layer) | ✓ | ✓ | Scoring: exact, prefix, word start, substring, in order. Recents. Only runnable commands are listed. Footer hints. Optional glyph column (`PaletteItem::glyph`, tinted by `glyph_kind`). |
 | `Dialog` / `DialogShell` | Own dialog layer (a base `Root` plugin) on base `Dialog` | ✓ | ✓ | Header (Title, optional subtitle), body, footer (inline status on the left, buttons on the right). Typestate primary. Busy locks inputs, and failure keeps it open. |
 | `MessageDialog` / `Confirm` | Dialog | ✓ | ✓ | The one shared message and confirm. `Confirm` is only for unrecoverable data loss. |
 | `Field` | Own | ✓ | ✓ | Label above, `S2`, control, reserved error line. Validation runs on blur, then live once shown. |
 | `FormSection` | Own | ✓ | ✓ | Heading plus fields at `S4` |
 | `EmptyState` | Own | ✓ | ✓ | 96 px mark, Display title, one-line message, at most one action |
 | `ErrorState` | Own | ✓ | ✓ | Plain sentence, the fix as one action, details collapsed and copyable |
-| `Toast` / `Banner` | Kit Notification | ✓ | ✓ | Optional action plus dismiss. Focus keeps it open. A live region for screen readers. |
+| `Toast` / `Banner` | Own `Banner`; `Toast` not built | ✓ | ✓ | Optional action plus dismiss. Focus keeps it open. A live region for screen readers. |
 | `Popover` | base `Popover`, own surface (`flyout::panel`) | ✓ | ✓ | Pickers (project, run map) |
 | `VirtualList` | GPUI `uniform_list` | ✓ | ✓ | Fixed row height from `ControlSize`. Keyboard selection. Type-ahead. |
 | `GroupedList` | VirtualList | ✓ | ✓ | Collapsible headers (project picker groups). Searching expands every group. |
 | `LogView` | Own on `uniform_list` | ✓ | | Append-only `LogStore`: colour runs, error/warn flags, filter index, find with match ranges, follow-tail only while pinned to the bottom, line numbers |
 | `Checklist` | VirtualList | ✓ | ✓ | Preflight and Setup Doctor rows: status glyph, title, detail, one action |
 | `DropZone` | Own | ✓ | ✓ | Export2Rust queue, pin an exe on the title bar |
-| `StatusBar` | Kit StatusBar | ✓ | ✓ | Left: outcome glyph plus the live status line. Right: last-result summary. A reserved 2 px progress line on top. Trailing `StatusField`s after the right-hand text: each its own element `status-field-<id>` with a name and a value Chase and screen readers read separately. |
+| `StatusBar` | Own | ✓ | ✓ | Left: outcome glyph plus the live status line. Right: last-result summary. A reserved 2 px progress line on top. Trailing `StatusField`s after the right-hand text: each its own element `status-field-<id>` with a name and a value Chase and screen readers read separately. |
 | `DataGrid` | Own, on GPUI `uniform_list` | ✓ | ✓ | A fixed first column, virtual rows and virtual columns, selected rows, cell names and change/problem marks. Cells draw a resting display and swap in an editor on focus (the Apex `CellDisplay` model). Not built yet: sorting and column resizing (Kit's DataTable had them; nothing used them). The `table/assets-125k` story holds it to a full asset index. |
-| `Tree` | Kit Tree | ✓ | ✓ | Blackbird project tree (as `DataTable` tree mode), Apex Explorer, Create local copy. A `TreeNode` can be `italic` (a thing that isn't yours: Apex's stock assets) and carry a `tag` badge after its title ("overrides stock"). |
+| `Tree` | Own (`TreeTable`) | ✓ | ✓ | Blackbird project tree (as `DataTable` tree mode), Apex Explorer, Create local copy. A `TreeNode` can be `italic` (a thing that isn't yours: Apex's stock assets) and carry a `tag` badge after its title ("overrides stock"). |
 | `PropertyGrid` / `PropertyRow` | Own on VirtualList | | ✓ | `PropertyRow`: state bar · label · editor · old value struck through · problem/disabled mark · ↶ undo · ↑ parent. Editors by `FieldKind`. Rows pooled per kind. |
 | `LineListEditor` / `RecordTable` / `KeyMatrix` | Own | | ✓ | Apex's structured editors. `LineListEditor`: lines or titled pairs, an Add field, ✕ on press, grows then scrolls |
-| `DocTabs` | Kit TabBar | | ✓ | Sliding run that always shows the selected tab, "‹ 2 · 3 ›" overflow, MRU Ctrl+Tab. A `Tab` can be `stock` (a shipped, read-only asset: italic title, styled apart from a preview tab). |
-| `SplitLayout` | Kit Resizable | ✓ | ✓ | Hairline gutters, persisted, double-click resets. Blackbird uses one vertical split (top area / log). Apex uses sidebar, main and aside. |
-| `VerticalSplit` seam | Kit Resizable | ✓ | ✓ | `.seam(h)` puts the seam back (a restored layout; acts when the value changes), `.on_change(h)` reports it as it moves, `.track(&SeamHandle)` lets the app read it when saving, `.range(min, max)` bounds the top pane. |
+| `DocTabs` | Own (`TabStrip`) | | ✓ | Sliding run that always shows the selected tab, "‹ 2 · 3 ›" overflow, MRU Ctrl+Tab. A `Tab` can be `stock` (a shipped, read-only asset: italic title, styled apart from a preview tab). |
+| `SplitLayout` | Not built (`VerticalSplit` covers it) | ✓ | ✓ | Hairline gutters, persisted, double-click resets. Blackbird uses one vertical split (top area / log). Apex uses sidebar, main and aside. |
+| `VerticalSplit` seam | base resizable, own handle (`resize_handle.rs`) | ✓ | ✓ | `.seam(h)` puts the seam back (a restored layout; acts when the value changes), `.on_change(h)` reports it as it moves, `.track(&SeamHandle)` lets the app read it when saving, `.range(min, max)` bounds the top pane. |
 | `DockView` / `DockTree` | Own on `TabStrip` | | ✓ | A tree of splits (N children with shares) and tab areas, drawn and rearranged by dragging: a tab dropped on another tab goes before it; in an area's middle it joins the tabs; on a side quarter it splits the area; on the dock's 14 px edge it docks to the window edge; let go outside the dock it floats (`DropTarget::Float { origin }`, for the app to open as a tool window). Splitters between children move share between the two neighbours. `DockTree` is plain data (serde, tests): `apply(&DockEvent)`, `move_pane`, `close_pane`, `shares`/`set_shares`, floating areas with origin and size. `TabStrip::on_drop` makes any strip drag and accept `TabDrag`s. `DockView::locked` stops dragging (Lock Window Positions). |
 | `Viewport` | Own (patched GPUI) | | ✓ | Draws a shared D3D11 texture. Renders on demand. Orbit, pan and zoom inputs are forwarded. |
 | `Timeline` | Own canvas | | ✓ | Notetrack lanes, ruler, clustered ticks |
-| `MarkdownText` | Kit TextView | ✓ | ✓ | Release notes, BBCode preview (through a converter) |
+| `MarkdownText` | Not built (planned) | ✓ | ✓ | Release notes, BBCode preview (through a converter) |
 
 ## Blackbird, composed
 
