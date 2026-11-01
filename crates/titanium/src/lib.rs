@@ -26,6 +26,7 @@ pub mod lists;
 pub mod logview;
 pub mod media;
 pub mod menu;
+pub(crate) mod chrome_button;
 pub(crate) mod dialog_layer;
 pub(crate) mod menu_view;
 pub(crate) mod resize_handle;

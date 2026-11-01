@@ -4,10 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button as KitButton, ButtonVariants as _};
+use crate::chrome_button::{ChromeButton, Size};
 use crate::menu_view::ContextMenuExt as _;
 use crate::menu::MenuKeys as _;
-use gpui_kit::component::{Disableable as _, Sizable as _, Size};
 use gpui_kit::{
     AnyElement, App, ElementId, ExternalPaths, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
     SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, img, px,
@@ -100,10 +99,10 @@ impl UpdateChip {
 impl RenderOnce for UpdateChip {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = Theme::get(cx).palette;
-        let mut trigger = KitButton::new(self.id.clone()).ghost().with_size(Size::Small).label(self.label.clone());
+        let mut trigger = ChromeButton::new(self.id.clone()).ghost().with_size(Size::Small).label(self.label.clone());
         if let Some((icon, intent)) = self.glyph {
             let color = intent.map_or(p.muted, |i| p.intent(i));
-            trigger = trigger.icon(icon.kit().text_color(color.hsla()));
+            trigger = trigger.icon(icon.view().text_color(color.hsla()));
         }
         if let Some(tip) = self.tooltip {
             trigger = trigger.tooltip(tip);
@@ -200,7 +199,7 @@ impl RenderOnce for ToolButton {
         let p = Theme::get(cx).palette;
         let glyph = match &self.image {
             Some(path) => img(path.clone()).size(px(18.)).into_any_element(),
-            None => div().text_color(p.muted.hsla()).child(self.fallback.kit()).into_any_element(),
+            None => div().text_color(p.muted.hsla()).child(self.fallback.view()).into_any_element(),
         };
         let tip = self.disabled.clone().or(self.tooltip.clone()).unwrap_or_else(|| self.label.clone());
         let mut el = div()

@@ -7,8 +7,8 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button as KitButton, ButtonCustomVariant, ButtonVariants as _};
-use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _, Size};
+use crate::chrome_button::{ChromeButton, Colors, Size};
+use gpui_kit::base::Selectable as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
@@ -230,11 +230,11 @@ impl OverlayChip {
     }
 }
 
-fn chip_button(chip: &OverlayChip, cx: &App) -> KitButton {
+fn chip_button(chip: &OverlayChip, cx: &App) -> ChromeButton {
     let p = &Theme::get(cx).palette;
     let fill = if chip.segment { Theme::hsla(p.overlay.with_alpha(0.)) } else { Theme::hsla(p.overlay) };
-    let variant = ButtonCustomVariant::new(cx).color(fill).foreground(Theme::hsla(p.fg(Fg::Default))).hover(Theme::hsla(p.hover)).active(Theme::hsla(p.hover));
-    let mut b = KitButton::new(chip.id.clone()).custom(variant).with_size(Size::Small).rounded(Radius::Sm.px());
+    let variant = Colors { color: fill, foreground: Theme::hsla(p.fg(Fg::Default)), hover: Theme::hsla(p.hover), active: Theme::hsla(p.hover) };
+    let mut b = ChromeButton::new(chip.id.clone()).custom(variant).with_size(Size::Small).rounded(Radius::Sm.px());
     if !chip.segment {
         b = b.border_1().border_color(Theme::hsla(p.border));
     }
@@ -245,7 +245,7 @@ fn chip_button(chip: &OverlayChip, cx: &App) -> KitButton {
         }
     }
     b = match chip.icon {
-        Some(icon) => b.icon(icon.kit()).accessibility_label(chip.label.clone()),
+        Some(icon) => b.icon(icon.view()).accessibility_label(chip.label.clone()),
         None => b.label(chip.label.clone()),
     };
     if chip.caret {

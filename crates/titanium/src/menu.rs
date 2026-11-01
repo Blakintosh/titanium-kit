@@ -3,9 +3,9 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button as KitButton, ButtonVariants as _};
+use crate::chrome_button::{ChromeButton, Size};
 use gpui_kit::base::actions::{SelectLeft, SelectRight};
-use gpui_kit::component::{Selectable as _, Sizable as _, Size};
+use gpui_kit::base::Selectable as _;
 use gpui_kit::{
     Action, AnyElement, Anchor, App, AppContext as _, ClickEvent, Context, DismissEvent, ElementId, Entity, FocusHandle,
     InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled,
@@ -266,10 +266,10 @@ impl RenderOnce for MenuButton {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let entries = self.entries.clone();
         let id = self.id.clone();
-        let mut trigger = KitButton::new(self.id).with_size(kit_size(self.size));
+        let mut trigger = ChromeButton::new(self.id).with_size(kit_size(self.size));
         trigger = if self.ghost { trigger.ghost() } else { trigger.outline() };
         trigger = match self.icon {
-            Some(icon) => trigger.icon(icon.kit()).accessibility_label(self.label.clone()).tooltip(self.label),
+            Some(icon) => trigger.icon(icon.view()).accessibility_label(self.label.clone()).tooltip(self.label),
             None => {
                 let shown = trigger.label(self.label).dropdown_caret(self.caret);
                 match self.aria {
@@ -402,7 +402,7 @@ impl RenderOnce for MenuBar {
                 move |_: &SelectRight, window, cx| state.update(cx, |s, cx| s.step(true, window, cx))
             });
         for (ix, (label, entries)) in self.menus.into_iter().enumerate() {
-            let trigger = KitButton::new(SharedString::from(format!("menu-{}", label.to_lowercase())))
+            let trigger = ChromeButton::new(SharedString::from(format!("menu-{}", label.to_lowercase())))
                 .ghost()
                 .with_size(Size::Small)
                 .label(label)
@@ -547,8 +547,8 @@ impl RenderOnce for SplitButton {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let entries = self.entries.clone();
         let menu_id = self.menu_id.clone();
-        let mut caret = KitButton::new(self.menu_id)
-            .icon(Icon::ChevronDown.kit())
+        let mut caret = ChromeButton::new(self.menu_id)
+            .icon(Icon::ChevronDown.view())
             .accessibility_label(self.menu_label.clone())
             .tooltip(self.menu_label);
         caret = match self.kind {

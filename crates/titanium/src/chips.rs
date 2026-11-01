@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::{Size, Sizable as _};
+use crate::chrome_button::Size;
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, Focusable as _, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, RenderOnce, Role, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,

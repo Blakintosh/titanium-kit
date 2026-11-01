@@ -1,7 +1,6 @@
 //! The icon set both apps use. A closed enum, so screens can't reach for arbitrary glyphs.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::Icon as KitIcon;
 use gpui_kit::{App, Hsla, IntoElement, Pixels, RenderOnce, SharedString, StyleRefinement, Styled, Window, px, svg};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,8 +123,9 @@ impl Icon {
         }
     }
 
-    pub(crate) fn kit(self) -> KitIcon {
-        KitIcon::new(self.name())
+    /// At the surrounding text's size (or the size a control gives it).
+    pub(crate) fn view(self) -> IconView {
+        IconView::new(self.name().path())
     }
 
     /// 12 px.

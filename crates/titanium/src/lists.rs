@@ -422,7 +422,7 @@ impl RenderOnce for Banner {
                     .min_h(px(40.))
                     .pl(Space::S4.px())
                     .pr(Space::S2.px())
-                    .child(div().text_color(color.hsla()).child(self.icon.kit()))
+                    .child(div().text_color(color.hsla()).child(self.icon.view()))
                     .child(
                         div()
                             .flex_1()

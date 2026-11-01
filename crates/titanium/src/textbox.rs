@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use gpui_kit::base::input::{InputEditorStyle, InputState, Textarea as BaseTextarea, Input as BaseInputElement, TextareaState};
 use gpui_kit::base::{InputBase, StyledExt as _, TestSupportExt as _};
-use gpui_kit::component::{Sizable, Size};
+use crate::chrome_button::Size;
 use gpui_kit::{
     AccessibleAction, AnyElement, App, DefiniteLength, Entity, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce,
     Role, SharedString, StyleRefinement, Styled, TextAlign, Window, div, px,
@@ -134,9 +134,9 @@ impl TextBox {
     }
 }
 
-impl Sizable for TextBox {
-    fn with_size(mut self, size: impl Into<Size>) -> Self {
-        self.size = size.into();
+impl TextBox {
+    pub(crate) fn with_size(mut self, size: Size) -> Self {
+        self.size = size;
         self
     }
 }
@@ -153,7 +153,6 @@ fn pad_x(size: Size) -> Pixels {
         Size::Medium => px(10.),
         Size::Small => px(8.),
         Size::XSmall => px(4.),
-        _ => px(8.),
     }
 }
 
@@ -163,7 +162,6 @@ fn pad_y(size: Size) -> Pixels {
         Size::Medium => px(8.),
         Size::Small => px(2.),
         Size::XSmall => px(0.),
-        _ => px(2.),
     }
 }
 
@@ -232,7 +230,7 @@ impl RenderOnce for TextBox {
         let gap = match self.size {
             Size::Small => px(4.),
             Size::Large => px(8.),
-            _ => px(6.),
+            Size::Medium | Size::XSmall => px(6.),
         };
         let show_clear = self.cleanable && editable && !empty && !multi;
         let has_suffix = self.suffix.is_some() || show_clear;
@@ -419,7 +417,6 @@ impl FrameExt for InputBase {
             Size::Medium => self.h_8(),
             Size::Small => self.h_6(),
             Size::XSmall => self.h_5(),
-            _ => self.h_6(),
         }
     }
 

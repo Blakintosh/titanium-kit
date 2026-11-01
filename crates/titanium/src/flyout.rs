@@ -2,8 +2,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button as KitButton, ButtonCustomVariant, ButtonVariants as _};
-use gpui_kit::component::{Sizable as _, Size};
+use crate::chrome_button::{ChromeButton, Colors, Size};
 use gpui_kit::{AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _, Window, div, px};
 
 use crate::icon::Icon;
@@ -68,17 +67,13 @@ impl RenderOnce for FlyoutButton {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = &Theme::get(cx).palette;
         let rest = Theme::hsla(p.base.with_alpha(0.));
-        let variant = ButtonCustomVariant::new(cx)
-            .color(rest)
-            .foreground(Theme::hsla(p.fg(if self.active { Fg::Default } else { Fg::Muted })))
-            .hover(Theme::hsla(p.hover))
-            .active(Theme::hsla(p.hover));
-        let mut button = KitButton::new(self.id.clone()).custom(variant).with_size(Size::Small).rounded(Radius::Sm.px());
+        let variant = Colors { color: rest, foreground: Theme::hsla(p.fg(if self.active { Fg::Default } else { Fg::Muted })), hover: Theme::hsla(p.hover), active: Theme::hsla(p.hover) };
+        let mut button = ChromeButton::new(self.id.clone()).custom(variant).with_size(Size::Small).rounded(Radius::Sm.px());
         if self.active {
             button = button.bg(Theme::hsla(p.accent.with_alpha(0.2)));
         }
         button = match self.icon {
-            Some(icon) => button.icon(icon.kit()).accessibility_label(self.label.clone()),
+            Some(icon) => button.icon(icon.view()).accessibility_label(self.label.clone()),
             None => button.label(self.label.clone()),
         };
         button = button.tooltip(self.tooltip.clone().unwrap_or_else(|| self.label.clone()));
