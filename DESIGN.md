@@ -73,7 +73,7 @@ From `crates/titanium/src/tokens.rs`. Only these values exist; a screen names a 
 - **Text** (size/line height, px): `Micro` 11/14, `Caption` 12/16, `Body` 13/18, `BodyStrong` 13/18, `Subhead` 15/20, `SectionHeading` 14.5/20, `Overline` 10.5/14, `Title` 19/26, `Display` 22/30, `Mono` 12.5/20, `MonoSmall` 12/16
 - **Width** (px): `FieldShort` 160, `FieldMedium` 260, `Picker380` 380, `Picker430` 430, `Dialog430` 430, `Dialog480` 480, `Dialog560` 560, `Wide` 960, `StepsColumn` 300, `IconSlot` 28, `Aside` 320, `Sidebar` 300, `Column72` 72, `Column96` 96, `Column56` 56, `Column128` 128, `Column120` 120, `SectionRail` 212
 
-### Components (102): the closed list
+### Components (103): the closed list
 
 Every public struct that renders. If a screen needs one that isn't here, it is added to the kit (rustdoc with `# Use when`, `# Don't use when` and `# Example`, and a story), never built in the app.
 
@@ -99,6 +99,7 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `preview_parts`: `ActiveSpacer`, `ChannelPills`, `CheckerImage`, `CornerGrip`, `HoldButton`, `HoldScope`, `ImageTile`, `ImageTiles`, `KeepRoom`, `SprayOverlay`
 - `primitives`: `Divider`, `KeyScope`, `Label`, `Measured`, `Spacer`, `Stack`
 - `props::choice`: `ChoiceField`
+- `props::chooser`: `ColorChooser`
 - `props::color`: `ColorSwatch`
 - `props::line_list`: `LineListEditor`
 - `props::line_summary`: `LineSummary`
@@ -122,7 +123,7 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `viewport_ui`: `OverlayChip`, `OverlayGroup`, `OverlayText`, `ViewportFrame`
 - `workspace`: `Column`, `TopRow`, `WorkArea`
 
-### Variants (55 public enums): the closed lists
+### Variants (56 public enums): the closed lists
 
 The complete unions from the code. An unlisted variant, size or option is a bug, not an option.
 
@@ -138,6 +139,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `ChipEvent` | `chips` | `Remove`, `Clear`, `FocusOut` | What the user did in the field besides typing (typing arrives as the [`TextInput`]'s own events). |
 | `Choice` | `message` | `Primary`, `Secondary` | What the user chose. Closing (Esc, Cancel, Close) never calls back. |
 | `ChoiceEvent` | `props::choice` | `Pick` | The user picked an option (by index). Only the user's actions emit it: a key, a click in the list, type-ahead. |
+| `ChooserEvent` | `props::chooser` | `Change`, `SaveCustom` | What a [`ColorChooser`] tells the app. |
 | `ColorEvent` | `props::color` | `Change` | The user moved the colour. `continuous` is true for the square, the strips and their arrow keys (a drag, or a run |
 | `ControlSize` | `tokens` | `Compact`, `Default`, `Large` | Control heights. The hit area is never below 24 × 24. |
 | `DockEvent` | `dock::mod` | `Changed` | What the dock reports: save the layout ([`Dock::dump`]) on `Changed`, debounced. |

@@ -7,6 +7,7 @@
 //! app applies them to the record (undo, validation, formatting) and sets the result back.
 
 mod choice;
+mod chooser;
 mod color;
 mod line_list;
 mod line_summary;
@@ -22,6 +23,7 @@ mod slots;
 mod suggest;
 
 pub use choice::{ChoiceEvent, ChoiceField, ChoiceOption};
+pub use chooser::{ChooserEvent, ColorChooser, Hsl, SwatchRow, channel};
 pub use color::{ColorEvent, ColorSwatch, Hsv};
 pub use line_list::{ItemCheck, ItemChecker, ItemEditor, LineItem, LineListEditor, LineListEvent, LineListOpen};
 pub use line_summary::{LineSummary, LineSummaryEvent};
