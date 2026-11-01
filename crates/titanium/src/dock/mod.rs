@@ -27,9 +27,10 @@ use gpui_kit::{
 use serde::{Deserialize, Serialize};
 
 pub use gpui_kit::base::dock::{
-    DockArea, DockAreaState, DockLayout, DockPlacement, InsertTarget, NodeId, PaneRef, Panel, PanelBuildContext, PanelEvent, PanelId,
-    PanelRegistry, PanelState, PanelView, TabGroup,
+    DockArea, DockAreaState, DockLayout, DockPlacement, InsertTarget, NodeId, PaneNode, PaneRef, Panel, PanelBuildContext, PanelEvent,
+    PanelId, PanelRegistry, PanelState, PanelView, TabGroup,
 };
+pub use gpui_kit::base::Placement;
 pub(crate) use stories::stories;
 
 use crate::tabs::Tab;
@@ -137,6 +138,10 @@ pub struct DockedHome {
     pub group: Option<NodeId>,
     pub index: usize,
     pub neighbours: Vec<String>,
+    /// For a pane alone in its group: a pane in the group beside it, and which side of that group it sat on. Shown
+    /// again with its group gone, it gets a group of its own there.
+    #[serde(default)]
+    pub beside: Option<(String, Placement)>,
 }
 
 /// Where a pane floated: its window's top-left in logical screen px, and its size.
@@ -278,8 +283,14 @@ impl Dock {
         if let Some(node) = home.group.filter(|g| tree.find_node(*g).is_some()) {
             return Some(InsertTarget::Tabs { node, ix: Some(home.index), activate: true });
         }
-        // The group is gone: join a former neighbour, on the side of it the pane was on (`neighbours` is in tab order
-        // without the pane, which sat at `index`).
+        // The group is gone. A pane that had a group of its own gets one again beside the same pane.
+        if let Some((anchor, side)) = &home.beside
+            && let Some(node) = tree.panels().find(|p| area.panel(*p).is_some_and(|v| v.panel_name(cx) == anchor)).and_then(|p| tree.find_panel_node(p))
+        {
+            return Some(InsertTarget::Split { node, placement: *side, size: None });
+        }
+        // Else join a former neighbour, on the side of it the pane was on (`neighbours` is in tab order without the
+        // pane, which sat at `index`).
         let (old, node, ix) = home.neighbours.iter().enumerate().find_map(|(old, name)| {
             let panel = tree.panels().find(|p| area.panel(*p).is_some_and(|v| v.panel_name(cx) == name))?;
             let node = tree.find_panel_node(panel)?;
@@ -298,6 +309,57 @@ impl Dock {
         let origin = origin.map_or_else(|| self.default_float_origin(window), |p| (p.x.into(), p.y.into()));
         remove(&pane, &self.area, window, cx);
         self.open_float(vec![pane], FloatHome { origin, size }, cx);
+    }
+
+    /// Puts `panel` into the tab group holding `with` (a menu's "Dock as a tab of …"). A floating pane comes back first.
+    pub fn dock_with(&mut self, panel: PanelId, with: PanelId, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(panel, window, cx, |area| area.layout_of(with).map(|node| InsertTarget::Tabs { node, ix: None, activate: true }));
+    }
+
+    /// Puts `panel` in a group of its own on `side` of the group holding `beside`.
+    pub fn dock_beside(&mut self, panel: PanelId, beside: PanelId, side: Placement, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(panel, window, cx, |area| area.layout_of(beside).map(|node| InsertTarget::Split { node, placement: side, size: None }));
+    }
+
+    /// Puts `panel` in a group of its own along `side` of the whole centre, a fifth of it wide (or high).
+    pub fn dock_to_edge(&mut self, panel: PanelId, side: Placement, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(panel, window, cx, |area| {
+            let root = area.layout(DockPlacement::Center)?.root().id();
+            let b = area.bounds();
+            let extent = if matches!(side, Placement::Left | Placement::Right) { b.size.width } else { b.size.height };
+            Some(InsertTarget::Split { node: root, placement: side, size: Some(extent * 0.2) })
+        });
+    }
+
+    /// Moves `panel` to where `target` says in the main area's centre, bringing it in from a floating window first.
+    fn move_to(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<Self>, target: impl FnOnce(&DockArea) -> Option<InsertTarget>) {
+        if self.area.read(cx).panel(panel).is_none() {
+            let Some(index) = self.floats.iter().position(|f| f.holds(panel, cx)) else { return };
+            let Some(pane) = self.floats[index].take(panel, cx) else { return };
+            if let Some(home) = self.homes.get_mut(pane.panel_name(cx)) {
+                home.floated = false;
+            }
+            self.area.update(cx, |area, cx| area.add_panel_view(pane, DockPlacement::Center, None, window, cx));
+            self.drop_empty_floats(cx);
+        }
+        let Some(target) = target(self.area.read(cx)) else { return };
+        self.area.update(cx, |area, cx| area.move_panel(panel, target, window, cx));
+    }
+
+    /// Floats a docked pane in a window at `origin` (logical screen px) of `size` (a saved layout's floating rect).
+    pub fn float_rect(&mut self, panel: PanelId, origin: (f32, f32), size: (f32, f32), window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.area.read(cx).panel(panel).cloned() else { return };
+        remove(&pane, &self.area, window, cx);
+        self.open_float(vec![pane], FloatHome { origin, size }, cx);
+    }
+
+    /// Closes a pane wherever it is (a menu's show/hide toggle); [`Dock::show`] puts it back.
+    pub fn close(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(pane) = self.area.read(cx).panel(panel).cloned() {
+            remove(&pane, &self.area, window, cx);
+        } else {
+            self.close_floating(panel, cx);
+        }
     }
 
     /// Puts a floating pane back in the dock, where it was last docked.
@@ -365,16 +427,7 @@ impl Dock {
         let area = area.read(cx);
         for placement in [DockPlacement::Center, DockPlacement::Left, DockPlacement::Right, DockPlacement::Bottom] {
             let Some(tree) = area.layout(placement) else { continue };
-            tree.root().walk(&mut |node| {
-                let PaneRef::Tabs { panels, .. } = node.kind() else { return };
-                let names: Vec<String> = panels.iter().filter_map(|p| area.panel(*p)).map(|p| p.panel_name(cx).to_owned()).collect();
-                for (index, name) in names.iter().enumerate() {
-                    let neighbours = names.iter().filter(|n| *n != name).cloned().collect();
-                    let home = self.homes.entry(name.clone()).or_default();
-                    home.docked = Some(DockedHome { placement, group: Some(node.id()), index, neighbours });
-                    home.floated = false;
-                }
-            });
+            note_node(tree.root(), placement, None, area, &mut self.homes, cx);
         }
     }
 
@@ -412,10 +465,65 @@ impl Dock {
     }
 }
 
+/// Records the homes of the panes under `node`. `beside` is, for a group, a pane of the group next to it in its split
+/// and the side of that group this one is on.
+fn note_node(node: &PaneNode, placement: DockPlacement, beside: Option<(String, Placement)>, area: &DockArea, homes: &mut HashMap<String, Home>, cx: &App) {
+    let name_of = |panel: &PanelId| area.panel(*panel).map(|p| p.panel_name(cx).to_owned());
+    match node.kind() {
+        PaneRef::Tabs { panels, .. } => {
+            let names: Vec<String> = panels.iter().filter_map(name_of).collect();
+            let alone = names.len() == 1;
+            for (index, name) in names.iter().enumerate() {
+                let neighbours = names.iter().filter(|n| *n != name).cloned().collect();
+                let home = homes.entry(name.clone()).or_default();
+                let beside = if alone { beside.clone() } else { None };
+                home.docked = Some(DockedHome { placement, group: Some(node.id()), index, neighbours, beside });
+                home.floated = false;
+            }
+        }
+        PaneRef::Split { axis, children, .. } => {
+            let horizontal = axis == gpui_kit::Axis::Horizontal;
+            for (i, child) in children.iter().enumerate() {
+                // The child before it (it sits after that one), else the child after it.
+                let next = if i > 0 { Some((&children[i - 1], true)) } else { children.get(1).map(|c| (c, false)) };
+                let beside = next.and_then(|(other, after)| {
+                    let side = match (horizontal, after) {
+                        (true, true) => Placement::Right,
+                        (true, false) => Placement::Left,
+                        (false, true) => Placement::Bottom,
+                        (false, false) => Placement::Top,
+                    };
+                    first_panel(other).and_then(|p| name_of(&p)).map(|anchor| (anchor, side))
+                });
+                note_node(child, placement, beside, area, homes, cx);
+            }
+        }
+    }
+}
+
+/// The first pane under `node`, in tree order.
+fn first_panel(node: &PaneNode) -> Option<PanelId> {
+    match node.kind() {
+        PaneRef::Tabs { panels, .. } => panels.first().copied(),
+        PaneRef::Split { children, .. } => children.iter().find_map(first_panel),
+    }
+}
+
 /// Takes `pane` out of `area`, by its concrete type when it is one of ours.
 fn remove(pane: &Arc<dyn PanelView>, area: &Entity<DockArea>, window: &mut Window, cx: &mut App) {
     if let Some(handle) = PaneHandle::of(pane) {
         handle.0.remove_from(area, window, cx);
+    }
+}
+
+/// The tab group a panel is in, in the centre.
+trait LayoutOf {
+    fn layout_of(&self, panel: PanelId) -> Option<NodeId>;
+}
+
+impl LayoutOf for DockArea {
+    fn layout_of(&self, panel: PanelId) -> Option<NodeId> {
+        self.layout(DockPlacement::Center)?.find_panel_node(panel)
     }
 }
 

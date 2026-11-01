@@ -338,3 +338,65 @@ fn a_pane_closed_while_floating_floats_again_when_shown(cx: &mut TestAppContext)
         assert_eq!(names(&host, cx), vec![vec!["Camera"], vec!["XY"], vec!["Entities"]], "not in the main dock");
     });
 }
+
+/// Runs `f` on the dock in its window, then lets the dock's work finish.
+fn on_dock(cx: &mut TestAppContext, window: AnyWindowHandle, host: &Entity<Host>, f: impl FnOnce(&mut Dock, &mut Window, &mut Context<Dock>)) {
+    cx.update_window(window, |_, window, cx| {
+        let dock = host.read(cx).dock.clone();
+        dock.update(cx, |dock, cx| f(dock, window, cx));
+    })
+    .expect("window");
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn a_pane_docks_along_an_edge_of_the_whole_dock(cx: &mut TestAppContext) {
+    let (window, host) = open(cx);
+    let textures = cx.update(|cx| host.read(cx).panes[3].panel_id(cx));
+    on_dock(cx, window, &host, |dock, window, cx| dock.dock_to_edge(textures, titanium::dock::Placement::Left, window, cx));
+    cx.update(|cx| assert_eq!(names(&host, cx), vec![vec!["Textures"], vec!["Camera"], vec!["XY"], vec!["Entities"]]));
+}
+
+#[gpui_kit::test]
+fn a_pane_docks_beside_another_or_as_its_tab(cx: &mut TestAppContext) {
+    let (window, host) = open(cx);
+    let (camera, xy, textures) = cx.update(|cx| (host.read(cx).panes[0].panel_id(cx), host.read(cx).panes[1].panel_id(cx), host.read(cx).panes[3].panel_id(cx)));
+    on_dock(cx, window, &host, |dock, window, cx| dock.dock_beside(textures, camera, titanium::dock::Placement::Bottom, window, cx));
+    cx.update(|cx| assert_eq!(names(&host, cx), vec![vec!["Camera"], vec!["Textures"], vec!["XY"], vec!["Entities"]], "Camera over Textures"));
+    on_dock(cx, window, &host, |dock, window, cx| dock.dock_with(textures, xy, window, cx));
+    cx.update(|cx| assert_eq!(names(&host, cx), vec![vec!["Camera"], vec!["XY", "Textures"], vec!["Entities"]]));
+}
+
+#[gpui_kit::test]
+fn a_pane_that_had_a_group_of_its_own_gets_one_again_beside_the_same_pane(cx: &mut TestAppContext) {
+    let (window, host) = open(cx);
+    let (xy_entity, xy) = cx.update(|cx| (host.read(cx).entities[1].clone(), host.read(cx).panes[1].clone()));
+    on_dock(cx, window, &host, |dock, window, cx| dock.area().update(cx, |area, cx| area.remove_panel(xy_entity, window, cx)));
+    cx.update(|cx| assert_eq!(names(&host, cx), vec![vec!["Camera"], vec!["Entities", "Textures"]], "XY's group went with it"));
+    on_dock(cx, window, &host, |dock, window, cx| dock.show(xy, window, cx));
+    cx.update(|cx| assert_eq!(names(&host, cx), vec![vec!["Camera"], vec!["XY"], vec!["Entities", "Textures"]], "right of Camera again"));
+}
+
+#[gpui_kit::test]
+fn a_pane_closed_by_id_comes_back_with_show(cx: &mut TestAppContext) {
+    let (window, host) = open(cx);
+    let (pane, id) = cx.update(|cx| (host.read(cx).panes[3].clone(), host.read(cx).panes[3].panel_id(cx)));
+    on_dock(cx, window, &host, |dock, window, cx| dock.close(id, window, cx));
+    cx.update(|cx| assert_eq!(names(&host, cx), vec![vec!["Camera"], vec!["XY"], vec!["Entities"]]));
+    on_dock(cx, window, &host, |dock, window, cx| dock.show(pane.clone(), window, cx));
+    cx.update(|cx| assert_eq!(names(&host, cx), vec![vec!["Camera"], vec!["XY"], vec!["Entities", "Textures"]]));
+}
+
+#[gpui_kit::test]
+fn a_pane_floats_at_a_given_rect(cx: &mut TestAppContext) {
+    let (window, host) = open(cx);
+    let id = cx.update(|cx| host.read(cx).panes[3].panel_id(cx));
+    on_dock(cx, window, &host, |dock, window, cx| dock.float_rect(id, (300., 200.), (500., 300.), window, cx));
+    cx.update(|cx| {
+        let dock = host.read(cx).dock.read(cx);
+        assert!(dock.is_shown(id, cx));
+        let home = dock.home("Textures").expect("home");
+        assert!(home.floated);
+        assert_eq!(home.floating.map(|f| f.size), Some((500., 300.)));
+    });
+}
