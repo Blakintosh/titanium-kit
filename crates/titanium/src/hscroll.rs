@@ -101,8 +101,9 @@ impl HScroll {
     }
 
     /// The pane is `viewport` wide and the content `content`: the offset is kept within them. Returns whether either
-    /// changed (the caller redraws, so what is built follows).
-    pub(crate) fn set_extent(&self, viewport: f32, content: f32) -> bool {
+    /// changed (the caller redraws, so what is built follows). For content the app lays out itself (a painted track),
+    /// which no `HScroll` region measures.
+    pub fn set_extent(&self, viewport: f32, content: f32) -> bool {
         let changed = (viewport - self.0.viewport.get()).abs() > 0.5 || (content - self.0.content.get()).abs() > 0.5;
         self.0.viewport.set(viewport);
         self.0.content.set(content);
@@ -208,11 +209,18 @@ pub(crate) fn measure(scroll: HScroll, content: f32) -> impl IntoElement {
 pub struct HScrollBar {
     id: SharedString,
     scroll: HScroll,
+    on_scroll: Option<Rc<dyn Fn(f32, &mut Window, &mut App)>>,
 }
 
 impl HScrollBar {
     pub fn new(id: impl Into<SharedString>, scroll: &HScroll) -> Self {
-        HScrollBar { id: id.into(), scroll: scroll.clone() }
+        HScrollBar { id: id.into(), scroll: scroll.clone(), on_scroll: None }
+    }
+    /// Called with the new offset when the bar moves the content (a drag or a page), for a view that draws from its
+    /// own state or is cached: it notifies itself, where a window refresh alone wouldn't reach it.
+    pub fn on_scroll(mut self, handler: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
+        self.on_scroll = Some(Rc::new(handler));
+        self
     }
 }
 
@@ -239,6 +247,7 @@ impl RenderOnce for HScrollBar {
             "fits".into()
         };
         let (track_colour, thumb_colour) = (p.border.with_alpha(0.35).hsla(), p.border_strong.hsla());
+        let on_scroll = self.on_scroll.clone();
         let bar = canvas(
             |_, _, _| {},
             move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
@@ -253,6 +262,7 @@ impl RenderOnce for HScrollBar {
                 let thumb_bounds = Bounds::new(point(bounds.origin.x + px(left), y), size(px(width), px(4.)));
                 window.paint_quad(fill(thumb_bounds, thumb_colour).corner_radii(px(2.)));
                 let (down, moved, up) = (scroll.clone(), scroll.clone(), scroll.clone());
+                let (paged, dragged) = (on_scroll.clone(), on_scroll.clone());
                 window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                     if phase != DispatchPhase::Bubble || event.button != MouseButton::Left || !bounds.contains(&event.position) {
                         return;
@@ -266,10 +276,13 @@ impl RenderOnce for HScrollBar {
                         let page = viewport.max(1.) * if x < left { -1. } else { 1. };
                         if down.scroll_by(page) {
                             window.refresh();
+                            if let Some(f) = &paged {
+                                f(down.offset(), window, cx);
+                            }
                         }
                     }
                 });
-                window.on_mouse_event(move |event: &MouseMoveEvent, _, window, _| {
+                window.on_mouse_event(move |event: &MouseMoveEvent, _, window, cx| {
                     let Some((press, at)) = moved.0.drag.get() else { return };
                     if !event.dragging() {
                         moved.0.drag.set(None);
@@ -279,6 +292,9 @@ impl RenderOnce for HScrollBar {
                     let room = (track - width).max(1.);
                     if moved.set_offset(at + (x - press) / room * moved.max_offset()) {
                         window.refresh();
+                        if let Some(f) = &dragged {
+                            f(moved.offset(), window, cx);
+                        }
                     }
                 });
                 window.on_mouse_event(move |_: &MouseUpEvent, _, _, _| up.0.drag.set(None));
