@@ -24,11 +24,14 @@
 //! chase clean [--apply]           what build output is using the disk
 //! chase window [--move x,y]       the app window as the user sees it
 //! chase kit-index                 a grep-able index of GPUI Kit's public API
+//! chase sweep [--out dir] [--themes graphite,light] [--only button/]   every story in every theme, one process
+//! chase review <sweep> [<old-sweep>] [--port 8791]   a local page to compare sweeps and note what's wrong
 //! ```
 
 mod diff;
 mod gate;
 mod kit_index;
+mod review;
 mod runner;
 mod scenario;
 
@@ -70,7 +73,7 @@ fn run(args: &[String]) -> anyhow::Result<String> {
                 }
                 if a.starts_with("--") {
                     // Only these take a value; the rest (--watch, --accept, --apply…) are switches.
-                    skip = ["--theme", "--out", "--by", "--steps", "--delta", "--keys", "--shots", "--move"].contains(&a.as_str());
+                    skip = ["--theme", "--out", "--by", "--steps", "--delta", "--keys", "--shots", "--move", "--themes", "--only", "--port"].contains(&a.as_str());
                     return false;
                 }
                 true
@@ -135,14 +138,51 @@ fn run(args: &[String]) -> anyhow::Result<String> {
             [baseline, actual] => diff::run(baseline.as_ref(), actual.as_ref(), flag("--out").as_deref().map(std::path::Path::new)),
             _ => bail!("usage: chase diff <baseline-dir> <actual-dir> [--out dir]"),
         },
+        "sweep" => sweep(flag("--out"), flag("--themes"), flag("--only")),
+        "review" => {
+            let port = flag("--port").map(|p| p.parse()).transpose().context("--port")?.unwrap_or(8791);
+            match positional.as_slice() {
+                [new] => review::run(new.as_ref(), None, port),
+                [new, old] => review::run(new.as_ref(), Some(old.as_ref()), port),
+                _ => bail!("usage: chase review <sweep> [<old-sweep>] [--port 8791]"),
+            }
+        }
         "tooltip" => send(Request::Tooltip),
         // double-click, middle, mouse-back/-forward, hold, key-down/-up, mouse-down/-move/-up and ctrl+click, shift+drag…
         other => match scenario::parse_input(other, &positional.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" ")) {
             Ok(Some(request)) => send(request),
             Err(error) => Err(error),
-            Ok(None) => Ok("usage: chase launch|tree|shot|click|right|hover|drag|key|type|set|wait|scroll|perf|pointer|query|tooltip|run|diff|quit|check|golden|hot|clean|window|capture|kit-index, plus double-click|middle|mouse-back|mouse-forward|hold|key-down|key-up|mouse-down|mouse-move|mouse-up and mods+click|drag (see docs/chase.md)".into()),
+            Ok(None) => Ok("usage: chase launch|tree|shot|click|right|hover|drag|key|type|set|wait|scroll|perf|pointer|query|tooltip|run|diff|sweep|review|quit|check|golden|hot|clean|window|capture|kit-index, plus double-click|middle|mouse-back|mouse-forward|hold|key-down|key-up|mouse-down|mouse-move|mouse-up and mods+click|drag (see docs/chase.md)".into()),
         },
     }
+}
+
+/// Runs the gallery beside chase with `--sweep` and waits: every story in every theme from one process.
+fn sweep(out: Option<String>, themes: Option<String>, only: Option<String>) -> anyhow::Result<String> {
+    let exe_dir = std::env::current_exe()?.parent().map(PathBuf::from).context("locating chase")?;
+    let out = match out {
+        Some(dir) => std::env::current_dir()?.join(dir),
+        None => chase::shots_dir().join("sweep"),
+    };
+    std::fs::create_dir_all(&out).with_context(|| format!("creating {}", out.display()))?;
+    // Files from an earlier sweep stay (notes.json among them); sweep.json says which shots are this run's.
+    let (manifest, error) = (out.join("sweep.json"), out.join("sweep-error.txt"));
+    std::fs::remove_file(&manifest).ok();
+    std::fs::remove_file(&error).ok();
+    let mut command = std::process::Command::new(exe_dir.join(exe("titanium-story")));
+    command.arg("--sweep").arg(&out);
+    if let Some(themes) = themes {
+        command.args(["--themes", &themes]);
+    }
+    if let Some(only) = only {
+        command.args(["--only", &only]);
+    }
+    let status = command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status()?;
+    if let Ok(message) = std::fs::read_to_string(&error) {
+        bail!("{message}");
+    }
+    let written: serde_json::Value = serde_json::from_slice(&std::fs::read(&manifest).with_context(|| format!("the gallery exited ({status}) without writing {}", manifest.display()))?)?;
+    Ok(format!("{} shots in {} ms → {}", written["shots"].as_array().map_or(0, Vec::len), written["ms"], out.display()))
 }
 
 fn default_shot_path(selector: Option<&str>) -> String {

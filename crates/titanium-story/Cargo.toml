@@ -10,6 +10,7 @@ titanium.workspace = true
 gpui-kit.workspace = true
 chase = { workspace = true, features = ["probe"] }
 anyhow.workspace = true
+serde_json.workspace = true
 
 [features]
 default = ["inspect"]

@@ -178,7 +178,7 @@ async fn settle_tooltip(window: AnyWindowHandle, cx: &mut AsyncApp) -> Result<()
 }
 
 /// Waits until the window has drawn a fresh frame.
-async fn next_frame(window: AnyWindowHandle, cx: &mut AsyncApp) -> Result<(), String> {
+pub async fn next_frame(window: AnyWindowHandle, cx: &mut AsyncApp) -> Result<(), String> {
     let (tx, rx) = bounded::<()>(1);
     cx.update_window(window, |_, window, _| {
         window.on_next_frame(move |_, _| {
@@ -329,6 +329,17 @@ fn shot(window: &Window, selector: Option<&str>, out: &str) -> Result<String, St
     }
     image.save(out).map_err(|e| format!("saving {out}: {e}"))?;
     Ok(format!("{out} ({}×{})", image.width(), image.height()))
+}
+
+/// One frame for a sweep (`titanium-story --sweep`): the window as `png`, and beside it the tree as JSON,
+/// `{"scale": …, "nodes": […]}`, so `chase review` can say which element a clicked pixel belongs to.
+#[cfg(feature = "inspect")]
+pub fn capture(window: &Window, png: &std::path::Path) -> Result<(), String> {
+    shot(window, None, &png.to_string_lossy())?;
+    let tree = serde_json::json!({ "scale": window.scale_factor(), "nodes": nodes(window) });
+    let json = serde_json::to_vec(&tree).map_err(|e| e.to_string())?;
+    let path = png.with_extension("json");
+    std::fs::write(&path, json).map_err(|e| format!("writing {}: {e}", path.display()))
 }
 
 #[cfg(feature = "inspect")]

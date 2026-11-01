@@ -89,13 +89,13 @@ pub fn run(baseline: &Path, actual: &Path, out: Option<&Path>) -> anyhow::Result
     if problems > 0 { bail!("{report}") } else { Ok(report) }
 }
 
-enum Compared {
+pub(crate) enum Compared {
     Same(usize),
     Size,
     Changed { pixels: usize, bounds: [u32; 4], mask: Vec<bool> },
 }
 
-fn compare(base: &RgbaImage, now: &RgbaImage) -> Compared {
+pub(crate) fn compare(base: &RgbaImage, now: &RgbaImage) -> Compared {
     if base.dimensions() != now.dimensions() {
         return Compared::Size;
     }
@@ -117,9 +117,8 @@ fn compare(base: &RgbaImage, now: &RgbaImage) -> Compared {
     }
 }
 
-/// Baseline | actual | differences (actual faded, changed pixels red), each at half size.
-fn triptych(base: &RgbaImage, now: &RgbaImage, mask: &[bool]) -> RgbaImage {
-    let (w, h) = now.dimensions();
+/// `now` faded, with the changed pixels red.
+pub(crate) fn marked(now: &RgbaImage, mask: &[bool]) -> RgbaImage {
     let mut marked = now.clone();
     for (i, px) in marked.pixels_mut().enumerate() {
         *px = if mask[i] {
@@ -130,6 +129,13 @@ fn triptych(base: &RgbaImage, now: &RgbaImage, mask: &[bool]) -> RgbaImage {
             Rgba([fade(r), fade(g), fade(b), 255])
         };
     }
+    marked
+}
+
+/// Baseline | actual | differences (actual faded, changed pixels red), each at half size.
+fn triptych(base: &RgbaImage, now: &RgbaImage, mask: &[bool]) -> RgbaImage {
+    let (w, h) = now.dimensions();
+    let marked = marked(now, mask);
     let (hw, hh) = (w / 2, h / 2);
     let mut sheet = RgbaImage::from_pixel(hw * 3 + 16, hh, Rgba([255, 255, 255, 255]));
     for (i, img) in [base, now, &marked].into_iter().enumerate() {

@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chase review</title>
+<style>
+:root {
+  --bg: #f6f6f7; --card: #ffffff; --fg: #1d1f22; --muted: #5f6570; --border: #d9dbe0; --hover: #eef0f3;
+  --accent: #2f6fe4; --changed: #c4243f; --changed-bg: #fbe7ea; --same: #26814a; --same-bg: #e3f4e9;
+  --other: #8a5a00; --other-bg: #fbf0d9; --pick: #2f6fe4; --pin: #c4243f;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17181b; --card: #1f2125; --fg: #e7e8ea; --muted: #9aa0a9; --border: #34373d; --hover: #2a2d32;
+    --accent: #6c9cff; --changed: #ff7a8f; --changed-bg: #3a1c23; --same: #6ad391; --same-bg: #18301f;
+    --other: #f0c060; --other-bg: #352a12; --pick: #6c9cff; --pin: #ff6680;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+header {
+  position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--border);
+}
+header h1 { font-size: 15px; font-weight: 600; margin: 0; }
+.summary { color: var(--muted); }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
+select, input[type=search], button, textarea {
+  font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--border); border-radius: 6px;
+}
+select, input[type=search], button { height: 30px; padding: 0 10px; }
+button { cursor: pointer; }
+button:hover { background: var(--hover); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+main { padding: 16px; display: grid; gap: 16px; }
+.empty { color: var(--muted); padding: 40px 0; text-align: center; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px; min-width: 0; }
+.card h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 14px; font-weight: 600; margin: 0 0 10px; }
+.card h2 .theme { color: var(--muted); font-weight: 400; }
+.badge { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
+.badge.changed { color: var(--changed); background: var(--changed-bg); }
+.badge.same { color: var(--same); background: var(--same-bg); }
+.badge.other { color: var(--other); background: var(--other-bg); }
+.detail { color: var(--muted); font-size: 12px; font-weight: 400; }
+.panes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.panes.single, main.stacked .panes { grid-template-columns: minmax(0, 900px); }
+figure { margin: 0; min-width: 0; }
+figcaption { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.shot { position: relative; line-height: 0; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+.shot img { width: 100%; height: auto; display: block; }
+.shot.live { cursor: crosshair; }
+.pick { position: absolute; pointer-events: none; border: 2px solid var(--pick); background: color-mix(in srgb, var(--pick) 12%, transparent); display: none; }
+.pick-label {
+  position: absolute; pointer-events: none; display: none; z-index: 2; max-width: 90%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: 12px; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: var(--fg); color: var(--card);
+}
+.pin {
+  position: absolute; z-index: 1; transform: translate(-50%, -50%); width: 20px; height: 20px; border-radius: 50%;
+  background: var(--pin); color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center;
+  border: 2px solid var(--card); cursor: pointer;
+}
+.pin.done { opacity: .45; }
+.note-form {
+  position: fixed; z-index: 10; width: 340px; max-width: calc(100vw - 32px); padding: 12px; line-height: 1.45;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.25);
+}
+.note-form .what { font-size: 12px; color: var(--muted); margin-bottom: 8px; word-break: break-all; }
+.note-form textarea { width: 100%; min-height: 72px; padding: 8px; resize: vertical; }
+.note-form .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.hint { color: var(--muted); font-size: 12px; }
+aside {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 8; width: 400px; max-width: 100vw; overflow: auto;
+  background: var(--card); border-left: 1px solid var(--border); padding: 12px 16px; display: none;
+}
+aside.open { display: block; }
+aside h2 { font-size: 15px; margin: 0; }
+aside .top { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+aside .top .grow { flex: 1; }
+.note { border-top: 1px solid var(--border); padding: 10px 0; }
+.note .meta { font-size: 12px; color: var(--muted); word-break: break-all; }
+.note .text { margin: 4px 0 6px; white-space: pre-wrap; }
+.note.done .text { text-decoration: line-through; color: var(--muted); }
+.note .row { display: flex; gap: 8px; align-items: center; }
+.note .row label { display: flex; gap: 4px; align-items: center; font-size: 12px; }
+a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Chase review</h1>
+  <span class="summary" id="summary">Loading…</span>
+  <div class="controls">
+    <select id="status" aria-label="Which shots">
+      <option value="changed">Changed</option>
+      <option value="all">All shots</option>
+      <option value="noted">With notes</option>
+    </select>
+    <select id="layout" aria-label="Layout">
+      <option value="side">Side by side</option>
+      <option value="stacked">Stacked, larger</option>
+    </select>
+    <select id="theme" aria-label="Theme"><option value="">Every theme</option></select>
+    <input type="search" id="search" placeholder="Filter stories" aria-label="Filter stories">
+    <button id="notes-button">Notes (0)</button>
+  </div>
+</header>
+<main id="cards"></main>
+<aside id="drawer" aria-label="Notes">
+  <div class="top">
+    <h2 class="grow">Notes</h2>
+    <button id="copy">Copy as Markdown</button>
+    <button id="close-drawer" aria-label="Close notes">Close</button>
+  </div>
+  <p class="hint">Click an element in a new shot to note it. Hold O over a shot to see the old one. Notes save to <span id="notes-path"></span>.</p>
+  <div id="note-list"></div>
+</aside>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let data = { shots: [], old: null, new: "" };
+let notes = [];
+const trees = new Map();
+
+const treeFor = (png) => {
+  if (!trees.has(png)) trees.set(png, fetch("/new/" + png.replace(/\.png$/, ".json")).then((r) => (r.ok ? r.json() : { scale: 1, nodes: [] })).catch(() => ({ scale: 1, nodes: [] })));
+  return trees.get(png);
+};
+
+// The element a note names: its chase selector when it has an id, else its role and label.
+function selectorFor(node) {
+  if (!node) return null;
+  if (node.path) return "#" + node.path;
+  if (node.role && node.label) return `role:${node.role.toLowerCase()} "${node.label}"`;
+  return null;
+}
+function describe(node) {
+  if (!node) return "no element here (the note keeps the point)";
+  const bits = [node.role || "element"];
+  if (node.label) bits.push(`"${node.label}"`);
+  const sel = selectorFor(node);
+  if (sel && node.path) bits.push(sel);
+  if (node.states && node.states.length) bits.push("[" + node.states.join(", ") + "]");
+  return bits.join(" ");
+}
+function nodeAt(tree, x, y) {
+  let best = null;
+  for (const n of tree.nodes) {
+    const [bx, by, bw, bh] = n.bounds;
+    if (!n.visible || bw <= 0 || bh <= 0) continue;
+    if (x >= bx && x < bx + bw && y >= by && y < by + bh && (!best || bw * bh < best.bounds[2] * best.bounds[3])) best = n;
+  }
+  return best;
+}
+
+function badge(shot) {
+  const s = shot.status;
+  if (s === "changed") return `<span class="badge changed">Changed</span><span class="detail">${shot.pixels} px</span>`;
+  if (s === "same") return `<span class="badge same">Same</span>`;
+  const words = { new: "New shot", gone: "Gone from new sweep", size: "Size changed", only: "" };
+  return words[s] ? `<span class="badge other">${words[s]}</span>` : "";
+}
+
+function visibleShots() {
+  const status = $("status").value, theme = $("theme").value, q = $("search").value.trim().toLowerCase();
+  return data.shots.filter((s) => {
+    if (theme && s.theme !== theme) return false;
+    if (q && !s.story.toLowerCase().includes(q)) return false;
+    if (status === "changed" && data.old) return s.status !== "same";
+    if (status === "noted") return notes.some((n) => n.png === s.png);
+    return true;
+  });
+}
+
+function render() {
+  const changed = data.shots.filter((s) => s.status !== "same").length;
+  const folder = (p) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+  $("summary").textContent = data.old
+    ? `${data.shots.length} shots · ${changed} to look at · ${folder(data.new)} against ${folder(data.old)}`
+    : `${data.shots.length} shots · ${folder(data.new)}`;
+  $("summary").title = data.old ? `${data.new}
+against ${data.old}` : data.new;
+  const shots = visibleShots();
+  const cards = $("cards");
+  if (!shots.length) {
+    cards.innerHTML = `<p class="empty">${data.old && $("status").value === "changed" ? "Nothing changed. Choose All shots to look anyway." : "No shots match."}</p>`;
+    return;
+  }
+  cards.innerHTML = shots.map((s, i) => {
+    const panes = [];
+    if (data.old && s.status !== "new") panes.push(`<figure><div class="shot"><img loading="lazy" src="/old/${esc(s.png)}" alt="Old ${esc(s.story)}"></div><figcaption>Old</figcaption></figure>`);
+    if (s.status !== "gone") panes.push(`<figure><div class="shot live" data-i="${i}"><img loading="lazy" src="/new/${esc(s.png)}" alt="New ${esc(s.story)}"><div class="pick"></div><div class="pick-label"></div></div><figcaption>${data.old ? "New: click an element to note it" : "Click an element to note it"}</figcaption></figure>`);
+    if (s.status === "changed") panes.push(`<figure><div class="shot"><img loading="lazy" src="/diff/${esc(s.png)}" alt="Changed pixels"></div><figcaption>Changed pixels in red</figcaption></figure>`);
+    return `<section class="card" id="shot-${esc(s.png)}"><h2>${esc(s.story)} <span class="theme">${esc(s.theme)}</span> ${badge(s)}</h2><div class="panes ${panes.length === 1 ? "single" : ""}">${panes.join("")}</div></section>`;
+  }).join("");
+  cards.querySelectorAll(".shot.live").forEach((el) => wire(el, shots[Number(el.dataset.i)]));
+}
+
+function wire(el, shot) {
+  const img = el.querySelector("img"), pick = el.querySelector(".pick"), label = el.querySelector(".pick-label");
+  let current = null, inside = false;
+  const toLogical = (e, tree) => {
+    const r = img.getBoundingClientRect();
+    const k = img.naturalWidth / r.width / (tree.scale || 1);
+    return [(e.clientX - r.left) * k, (e.clientY - r.top) * k];
+  };
+  const place = (node, tree) => {
+    if (!node) { pick.style.display = label.style.display = "none"; return; }
+    const f = 100 * (tree.scale || 1);
+    const [x, y, w, h] = node.bounds;
+    Object.assign(pick.style, { display: "block", left: (x * f / img.naturalWidth) + "%", top: (y * f / img.naturalHeight) + "%", width: (w * f / img.naturalWidth) + "%", height: (h * f / img.naturalHeight) + "%" });
+    label.textContent = describe(node);
+    const below = (y + h) * f / img.naturalHeight;
+    Object.assign(label.style, { display: "block", left: (x * f / img.naturalWidth) + "%", top: (below < 88 ? below : Math.max(0, y * f / img.naturalHeight - 7)) + "%" });
+  };
+  el.addEventListener("mousemove", async (e) => {
+    inside = true;
+    const tree = await treeFor(shot.png);
+    if (!inside || !img.naturalWidth) return;
+    const [x, y] = toLogical(e, tree);
+    current = nodeAt(tree, x, y);
+    place(current, tree);
+  });
+  el.addEventListener("mouseleave", () => { inside = false; current = null; place(null); showOld(false); });
+  el.addEventListener("click", async (e) => {
+    if (e.target.classList.contains("pin")) return;
+    const tree = await treeFor(shot.png);
+    const [x, y] = toLogical(e, tree);
+    const node = nodeAt(tree, x, y);
+    openForm(e.clientX, e.clientY, shot, node, [Math.round(x), Math.round(y)]);
+  });
+  // Hold O over a new shot to see the old one in its place.
+  const showOld = (on) => {
+    if (!data.old || shot.status === "new") return;
+    const want = (on ? "/old/" : "/new/") + shot.png;
+    if (!img.src.endsWith(want)) img.src = want;
+  };
+  el.addEventListener("mouseenter", () => { activeFlip = showOld; });
+  el.addEventListener("mouseleave", () => { if (activeFlip === showOld) activeFlip = null; });
+  img.addEventListener("load", () => drawPins(el, shot, img), { once: true });
+  if (img.complete && img.naturalWidth) drawPins(el, shot, img);
+}
+
+let activeFlip = null;
+document.addEventListener("keydown", (e) => { if ((e.key === "o" || e.key === "O") && activeFlip && !e.repeat && !isTyping()) activeFlip(true); });
+document.addEventListener("keyup", (e) => { if ((e.key === "o" || e.key === "O") && activeFlip) activeFlip(false); });
+const isTyping = () => ["TEXTAREA", "INPUT"].includes(document.activeElement?.tagName);
+
+async function drawPins(el, shot, img) {
+  el.querySelectorAll(".pin").forEach((p) => p.remove());
+  const tree = await treeFor(shot.png);
+  const f = 100 * (tree.scale || 1);
+  notes.forEach((n, i) => {
+    if (n.png !== shot.png) return;
+    const pin = document.createElement("button");
+    pin.className = "pin" + (n.done ? " done" : "");
+    pin.textContent = String(i + 1);
+    pin.title = n.text;
+    pin.setAttribute("aria-label", `Note ${i + 1}: ${n.text}`);
+    pin.style.left = (n.at[0] * f / img.naturalWidth) + "%";
+    pin.style.top = (n.at[1] * f / img.naturalHeight) + "%";
+    pin.addEventListener("click", (e) => { e.stopPropagation(); openDrawer(i); });
+    el.appendChild(pin);
+  });
+}
+
+function openForm(cx, cy, shot, node, at) {
+  closeForm();
+  const form = document.createElement("div");
+  form.className = "note-form";
+  form.innerHTML = `<div class="what">${esc(shot.story)} · ${esc(shot.theme)}<br>${esc(describe(node))}</div>
+    <textarea aria-label="Note" placeholder="What's wrong here?"></textarea>
+    <div class="row"><span class="hint" style="margin-right:auto">Ctrl+Enter saves</span><button type="button" data-act="cancel">Cancel</button><button type="button" class="primary" data-act="save">Save note</button></div>`;
+  document.body.appendChild(form);
+  const w = form.offsetWidth, h = form.offsetHeight;
+  form.style.left = Math.max(16, Math.min(cx + 8, innerWidth - w - 16)) + "px";
+  form.style.top = Math.max(16, Math.min(cy + 8, innerHeight - h - 16)) + "px";
+  const text = form.querySelector("textarea");
+  text.focus();
+  const save = async () => {
+    const t = text.value.trim();
+    if (!t) { text.focus(); return; }
+    notes.push({
+      id: Date.now().toString(36), story: shot.story, theme: shot.theme, png: shot.png,
+      selector: selectorFor(node), role: node?.role ?? null, label: node?.label ?? null, path: node?.path ?? null,
+      bounds: node?.bounds ?? null, at, text: t, done: false, created: new Date().toISOString(),
+    });
+    closeForm();
+    await saveNotes();
+  };
+  form.addEventListener("click", (e) => { const a = e.target.dataset.act; if (a === "save") save(); if (a === "cancel") closeForm(); });
+  text.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
+    if (e.key === "Escape") closeForm();
+  });
+}
+const closeForm = () => document.querySelectorAll(".note-form").forEach((f) => f.remove());
+document.addEventListener("mousedown", (e) => { if (!e.target.closest(".note-form") && !e.target.closest(".shot.live")) closeForm(); });
+
+async function saveNotes() {
+  const r = await fetch("/api/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(notes) });
+  if (!r.ok) alert("The notes didn't save: " + (await r.text()));
+  refreshNotes();
+}
+
+function refreshNotes() {
+  $("notes-button").textContent = `Notes (${notes.filter((n) => !n.done).length})`;
+  $("note-list").innerHTML = notes.length ? notes.map((n, i) => `<div class="note ${n.done ? "done" : ""}" id="note-${i}">
+      <div class="meta">${i + 1}. <a href="#" data-jump="${esc(n.png)}">${esc(n.story)} · ${esc(n.theme)}</a> · ${esc(n.selector || n.role || "a point")} at ${n.at.join(",")}</div>
+      <div class="text">${esc(n.text)}</div>
+      <div class="row"><label><input type="checkbox" data-done="${i}" ${n.done ? "checked" : ""}> Done</label><button data-del="${i}">Delete</button></div>
+    </div>`).join("") : `<p class="hint">No notes yet.</p>`;
+  document.querySelectorAll(".shot.live").forEach((el) => {
+    const s = visibleShots()[Number(el.dataset.i)];
+    if (s) drawPins(el, s, el.querySelector("img"));
+  });
+}
+
+$("note-list").addEventListener("click", async (e) => {
+  const t = e.target;
+  if (t.dataset.jump) {
+    e.preventDefault();
+    if (!visibleShots().some((s) => s.png === t.dataset.jump)) { $("status").value = "all"; $("theme").value = ""; $("search").value = ""; render(); }
+    document.getElementById("shot-" + t.dataset.jump)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  if (t.dataset.del !== undefined) { notes.splice(Number(t.dataset.del), 1); await saveNotes(); }
+});
+$("note-list").addEventListener("change", async (e) => {
+  if (e.target.dataset.done !== undefined) { notes[Number(e.target.dataset.done)].done = e.target.checked; await saveNotes(); }
+});
+
+const openDrawer = (i) => { $("drawer").classList.add("open"); if (i !== undefined) document.getElementById("note-" + i)?.scrollIntoView({ block: "center" }); };
+$("notes-button").addEventListener("click", () => $("drawer").classList.toggle("open"));
+$("close-drawer").addEventListener("click", () => $("drawer").classList.remove("open"));
+$("copy").addEventListener("click", async () => {
+  const md = notes.filter((n) => !n.done).map((n, i) => `${i + 1}. **${n.story}** (${n.theme})${n.selector ? `, \`${n.selector}\`` : ""} at ${n.at.join(",")}: ${n.text}`).join("\n");
+  try { await navigator.clipboard.writeText(md || "No open notes."); $("copy").textContent = "Copied"; } catch { $("copy").textContent = "Copy failed"; }
+  setTimeout(() => ($("copy").textContent = "Copy as Markdown"), 1500);
+});
+$("layout").addEventListener("change", () => {
+  $("cards").classList.toggle("stacked", $("layout").value === "stacked");
+  try { localStorage.setItem("chase-review-layout", $("layout").value); } catch {}
+});
+try { const l = localStorage.getItem("chase-review-layout"); if (l) { $("layout").value = l; $("cards").classList.toggle("stacked", l === "stacked"); } } catch {}
+["status", "theme"].forEach((id) => $(id).addEventListener("change", render));
+$("search").addEventListener("input", render);
+
+(async () => {
+  [data, notes] = await Promise.all([fetch("/api/shots").then((r) => r.json()), fetch("/api/notes").then((r) => r.json())]);
+  $("notes-path").textContent = data.new.replace(/[\\/]$/, "") + "/notes.json";
+  [...new Set(data.shots.map((s) => s.theme))].forEach((t) => $("theme").insertAdjacentHTML("beforeend", `<option value="${esc(t)}">${esc(t)}</option>`));
+  if (!data.old) { $("status").value = "all"; $("status").querySelector('[value="changed"]').remove(); }
+  render();
+  refreshNotes();
+})();
+</script>
+</body>
+</html>
