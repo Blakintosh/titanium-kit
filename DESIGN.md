@@ -2,7 +2,7 @@
 
 Titanium is the design system of the Rust/GPUI apps (Apex, Blackbird, Lidar): a kit of components over GPUI, four
 OKLCH themes (graphite, slate, midnight, light), and the lints that hold an app to them. Its look is a dense Windows
-tool: a Mica window, a content card, hairline edges, one teal accent, Barlow for text and Lilex for
+tool: a Mica window, square panes that meet at hairlines, one teal accent, Barlow for text and Lilex for
 data.
 
 This file is the index and the rules that apply to every line of UI. The long form is [docs/titanium.md](docs/titanium.md)
@@ -68,7 +68,7 @@ rustdoc sections and a story.
 From `crates/titanium/src/tokens.rs`. Only these values exist; a screen names a token, never a number.
 
 - **ControlSize** (px): `Compact` 24, `Default` 28, `Large` 32
-- **Radius** (px): `Xs` 3, `Sm` 4, `Md` 6, `Lg` 8, `Xl` 10, `Full` 9999
+- **Radius** (px): `Xs` 2, `Sm` 2, `Md` 0, `Lg` 0, `Xl` 0, `Full` 9999
 - **Space** (px): `S0` 0, `S0_5` 2, `S1` 4, `S1_5` 6, `S2` 8, `S2_5` 10, `S3` 12, `S4` 16, `S5` 20, `S6` 24, `S8` 32, `S10` 40
 - **Text** (size/line height, px): `Micro` 12/16, `Caption` 13/18, `Body` 14/20, `BodyStrong` 14/20, `Subhead` 15/20, `SectionHeading` 14.5/20, `Overline` 10.5/14, `Title` 19/26, `Display` 22/30, `Mono` 12.5/20, `MonoSmall` 12/16
 - **Width** (px): `FieldShort` 160, `FieldMedium` 260, `Picker380` 380, `Picker430` 430, `Dialog430` 430, `Dialog480` 480, `Dialog560` 560, `Wide` 960, `StepsColumn` 300, `IconSlot` 28, `Aside` 320, `Sidebar` 300, `Column72` 72, `Column96` 96, `Column56` 56, `Column128` 128, `Column120` 120, `SectionRail` 212
@@ -166,7 +166,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `PathEvent` | `props::path` | `Commit`, `Browse` | What a [`PathField`] asks the app to do. |
 | `PickListEvent` | `picklist` | `Query`, `Picked` | What a [`PickList`] tells the app. |
 | `PlotTone` | `plot` | `Accent`, `Strong`, `Muted` | Which palette colour a line takes. |
-| `Radius` | `tokens` | `Xs`, `Sm`, `Md`, `Lg`, `Xl`, `Full` | Corner radii by role. |
+| `Radius` | `tokens` | `Xs`, `Sm`, `Md`, `Lg`, `Xl`, `Full` | Corner radii by role: square panes, cards, menus and dialogs; 2 px on the controls a hand presses. |
 | `RecordAction` | `props::record_table` | `Up`, `Down`, `Remove`, `Add` | A press on the table's own buttons. |
 | `RecordKey` | `props::record_table` | `Up`, `Down`, `MarkUp`, `MarkDown`, `MoveUp`, `MoveDown`, `Remove`, `InsertBelow`, `Copy`, `Paste`, `Escape` | A key the table gives the app, with the row and column the keyboard was in. |
 | `RefEvent` | `props::reference` | `Commit`, `Follow` | What a [`RefField`] asks the app to do. |

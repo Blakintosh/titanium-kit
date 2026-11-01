@@ -40,7 +40,7 @@ literal. It sees `Space::S3`, `Fg::Muted` and `Intent::Danger`.
 | Token | Values |
 |---|---|
 | `Space` | `S0`=0, `S0_5`=2, `S1`=4, `S1_5`=6, `S2`=8, `S2_5`=10, `S3`=12, `S4`=16, `S5`=20, `S6`=24, `S8`=32, `S10`=40 px |
-| `Radius` | `Xs`=2 (chips, kbd), `Sm`=2 (inputs, buttons), `Md`=0 (menus, popovers), `Lg`=0 (dialogs), `Xl`=0 (content card), `Full` (switch and slider tracks and knobs, a resize grip, a colour picker's handle) |
+| `Radius` | `Xs`=2 (chips, kbd), `Sm`=2 (inputs, buttons), `Md`=0 (menus, popovers), `Lg`=0 (dialogs), `Xl`=0 (content card), `Full`=9999 (switch and slider tracks and knobs, a resize grip, a colour picker's handle) |
 | `ControlSize` | `Compact`=24, `Default`=28, `Large`=32 px height. The hit area is never below 24×24. |
 | `Text` | size/line height in px: `Micro` 12/16, `Caption` 13/18, `Body` 14/20 (default), `BodyStrong` 14/20 (600), `Subhead` 15/20 (500), `SectionHeading` 14.5/20 (600, a form's category), `Overline` 10.5/14 (600 mono, small group labels), `Title` 19/26 (600, dialogs), `Display` 22/30 (600, empty states), `Mono` 12.5/20, `MonoSmall` 12/16 |
 | `Weight` | 400, 500, 600 only |

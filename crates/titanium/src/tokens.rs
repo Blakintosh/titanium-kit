@@ -38,8 +38,10 @@ impl Space {
     }
 }
 
-/// Corner radii by role. Titanium is sharp: panes, cards, menus and dialogs are square and meet at hairlines; only
-/// the things a hand presses keep a 2 px softening so they still read as controls.
+/// Corner radii by role: square panes, cards, menus and dialogs; 2 px on the controls a hand presses.
+///
+/// Titanium is sharp: panes meet at hairlines rather than floating as rounded cards, and only controls keep a
+/// softening, so they still read as things to press.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Radius {
     /// 2 px: chips, kbd.
