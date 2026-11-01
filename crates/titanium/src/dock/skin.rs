@@ -134,7 +134,7 @@ impl TabGroupRenderer for TabSkin {
                         close(panel, window, cx);
                     }
                 }
-                TabEvent::Menu(_) => {}
+                TabEvent::Menu(_) | TabEvent::Keep(_) => {}
             })
             .dock(DockMoves { group: group.clone(), drags })
             .into_any_element()

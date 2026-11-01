@@ -120,6 +120,8 @@ pub enum TabEvent {
     Select(usize),
     /// ✕ or a middle-click. The app decides what happens next (Apex: the right neighbour, else the left).
     Close(usize),
+    /// A double-click: keep the tab open, as VS Code does with its preview tab (it was selected by the first click).
+    Keep(usize),
     /// The context menu opened on this tab (right-click, Menu key or Shift+F10), so the app can aim "Close other
     /// tabs" and the like at it.
     Menu(usize),
@@ -735,7 +737,9 @@ fn draw_tab(d: DrawTab<'_>, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &m
     };
     let el = el.on_click({
         let emit = emit.clone();
-        move |_, window, cx| emit(TabEvent::Select(i), window, cx)
+        move |event: &gpui_kit::ClickEvent, window, cx| {
+            emit(if event.click_count() >= 2 { TabEvent::Keep(i) } else { TabEvent::Select(i) }, window, cx)
+        }
     });
     let el = with_drag(el, drop, tab, strip, i, p);
     let el = el

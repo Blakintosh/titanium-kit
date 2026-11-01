@@ -157,7 +157,7 @@ impl TabsDemo {
         match event {
             TabEvent::Select(i) => self.selected = i.min(self.tabs.len().saturating_sub(1)),
             TabEvent::Close(i) => self.close(i),
-            TabEvent::Menu(_) => {}
+            TabEvent::Menu(_) | TabEvent::Keep(_) => {}
         }
     }
 
