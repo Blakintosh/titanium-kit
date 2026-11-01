@@ -11,11 +11,19 @@ gpui-kit.workspace = true
 chase = { workspace = true, features = ["probe"] }
 anyhow.workspace = true
 serde_json.workspace = true
+# `hot-reload`: GPUI's Subsecond hot patching (debug builds only), for `sh tools/hot.sh`. The same gpui-pre gpui-kit pins.
+gpui-pre = { version = "=0.3.10", optional = true, default-features = false, features = ["hot-reload"] }
+# Only so `dx` builds it: a patch rebuilds every workspace crate that depends on the one changed, and `viewport` depends on
+# titanium.
+viewport = { workspace = true, optional = true }
 
 [features]
 default = ["inspect"]
 # Tree, shots and selector clicks. Build with --no-default-features to measure without the registry.
 inspect = ["chase/inspect", "titanium/test-support"]
+# GPUI's hot patching under `dx serve --hot-patch` (`sh tools/hot.sh <story>`). On Windows today only the binary crate patches;
+# a change in titanium crashes the gallery (see docs/chase.md, "Hot patching").
+hot-reload = ["dep:gpui-pre", "dep:viewport"]
 
 [lints]
 workspace = true

@@ -162,6 +162,24 @@ Titanium exposes what scenarios need, as real accessibility:
 - the status bar is a `Status` valued at its message;
 - dialogs are named by their title.
 
+### Hot patching: `tools/hot.sh`
+
+`sh tools/hot.sh <story>` runs the gallery under `dx serve --hot-patch` (dioxus-cli 0.7.10, the Subsecond GPUI 0.3.10
+ships): one full build, then each saved source file is recompiled and patched into the running process, and GPUI
+redraws. Measured: an edit to `titanium-story/src/main.rs` was on screen 3 s after saving (1 s for hot.sh's copy,
+1.5 s to patch).
+
+- **What patches.** Code in the binary crate. An app gets the same for its own crate's UI code (it needs
+  `gpui-pre = { version = "=0.3.10", features = ["hot-reload"] }` behind a feature, a debug build, and dx).
+- **What doesn't, yet.** A change in a library crate (`titanium`) compiles, then the patched gallery overflows its
+  stack and exits, with the stack at 32 MB as much as at 1 MB, so it is a recursion in the patch path (gpui-pre
+  0.3.10 with subsecond 0.7.10 on Windows), not depth. Press `r` in dx to rebuild instead. Recorded as a kit issue.
+- **Why a mirror.** `K:\Github\.cargo\config.toml` points `paths` at the main checkout, which clashes with a
+  worktree's own crates; dx has no `--manifest-path` and resolves junctions. hot.sh copies the checkout outside
+  `K:\Github` and copies each file saved here into the copy every second.
+- **The gallery's `hot-reload` feature** turns on GPUI's and also builds `viewport`: a patch rebuilds every workspace
+  crate that depends on the changed one, and dx only has the build arguments of crates it built.
+
 ### The fast loop: `chase hot`
 
 `chase hot scenarios/to/file-menu.chase` rebuilds, restarts the app on fresh fake data, replays the scenario
