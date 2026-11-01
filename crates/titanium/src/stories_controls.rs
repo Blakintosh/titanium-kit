@@ -57,6 +57,34 @@ pub fn stories() -> Stories {
             },
         },
         Story {
+            name: "controls/text-entry",
+            render: |window, cx| {
+                use crate::field::{SearchField, TextField, TextInput};
+                use crate::media::{AreaHeight, TextArea, text_area};
+                use crate::tokens::Width;
+                let name = window.use_keyed_state("entry-name", cx, |window, cx| TextInput::new(window, cx).default_value("ar_standard_mp"));
+                let locked = window.use_keyed_state("entry-locked", cx, |window, cx| TextInput::new(window, cx).default_value("Dragon is linking"));
+                let mono = window.use_keyed_state("entry-mono", cx, |window, cx| TextInput::new(window, cx).default_value("zm_castle_redux"));
+                let empty = window.use_keyed_state("entry-search-empty", cx, |window, cx| TextInput::new(window, cx).placeholder("Search assets"));
+                let found = window.use_keyed_state("entry-search-text", cx, |window, cx| TextInput::new(window, cx).default_value("castle"));
+                let notes = window.use_keyed_state("entry-notes", cx, |window, cx| {
+                    text_area("Release notes", window, cx).default_value("Fixed the banner model.
+Added the courtyard.")
+                });
+                let blank = window.use_keyed_state("entry-notes-blank", cx, |window, cx| text_area("Release notes", window, cx));
+                vstack()
+                    .gap(Space::S3)
+                    .child(TextField::new(&name).accessible_name("Asset name"))
+                    .child(TextField::new(&locked).locked(true).accessible_name("Status"))
+                    .child(TextField::new(&mono).mono().accessible_name("Map"))
+                    .child(SearchField::new(&empty).shortcut("Ctrl F").width(Width::FieldMedium))
+                    .child(SearchField::new(&found).width(Width::FieldMedium))
+                    .child(TextArea::new(&notes, AreaHeight::Short))
+                    .child(TextArea::new(&blank, AreaHeight::Short).locked(true))
+                    .into_any_element()
+            },
+        },
+        Story {
             name: "controls/selection",
             render: |_, _| {
                 vstack()

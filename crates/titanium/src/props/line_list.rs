@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::input::{Delete, Enter, Escape, Input, MoveDown, MoveUp};
+use gpui_kit::component::input::{Delete, Enter, Escape, MoveDown, MoveUp};
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EntityId, EventEmitter, FocusHandle, Focusable, InteractiveElement as _,
@@ -12,6 +12,7 @@ use gpui_kit::{
 
 use super::reference::{RefEvent, RefField, RefSource};
 use super::suggest::{SuggestEvent, SuggestField, SuggestSource};
+use crate::textbox::TextBox;
 use crate::field::{TextInput, TextInputEvent};
 use crate::icon::Icon;
 use crate::theme::{Kind, Theme};
@@ -567,8 +568,8 @@ impl LineListEditor {
     fn render_field(&self, field: &Field, name: SharedString, bare: bool, cx: &mut Context<Self>) -> AnyElement {
         let id = field.id();
         let inner = match field {
-            Field::Text(f) if bare => super::mono_input(Input::new(f).aria_label(name).appearance(false), px(ROW - 2.)).into_any_element(),
-            Field::Text(f) => super::mono_input(Input::new(f).aria_label(name), px(ROW - 2.)).into_any_element(),
+            Field::Text(f) if bare => super::mono_input(TextBox::new(f).aria_label(name).appearance(false), px(ROW - 2.)).into_any_element(),
+            Field::Text(f) => super::mono_input(TextBox::new(f).aria_label(name), px(ROW - 2.)).into_any_element(),
             Field::Ref(f) => {
                 f.update(cx, |f, cx| f.set_label(name, cx));
                 f.clone().into_any_element()

@@ -2,7 +2,7 @@
 
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::base::actions::{SelectDown, SelectUp};
-use gpui_kit::component::input::{Enter, Escape, Input, MoveDown, MoveUp};
+use gpui_kit::component::input::{Enter, Escape, MoveDown, MoveUp};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, CursorStyle, DispatchPhase, EventEmitter, FocusHandle, Focusable, InteractiveElement as _,
@@ -11,6 +11,7 @@ use gpui_kit::{
     canvas, div, px,
 };
 
+use crate::textbox::TextBox;
 use crate::field::{TextInput, TextInputEvent};
 use crate::icon::Icon;
 use crate::theme::Theme;
@@ -477,7 +478,7 @@ impl ScrubNumber {
 
     fn render_typing(&mut self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let p = Theme::get(cx).palette;
-        let mut input = super::mono_input(Input::new(&self.input).aria_label(self.label.clone()), super::field_height());
+        let mut input = super::mono_input(TextBox::new(&self.input).aria_label(self.label.clone()), super::field_height());
         if self.invalid {
             input = input.focus_bordered(false).border_color(p.danger.hsla());
         }

@@ -47,7 +47,7 @@ pub(crate) fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut Ap
 pub(crate) const BUTTONS_MIN_WIDTH: f32 = 120.;
 
 /// A Kit input dressed as a data field: mono at the data size, `height` tall.
-pub(crate) fn mono_input(input: gpui_kit::component::input::Input, height: gpui_kit::Pixels) -> gpui_kit::component::input::Input {
+pub(crate) fn mono_input(input: crate::textbox::TextBox, height: gpui_kit::Pixels) -> crate::textbox::TextBox {
     use gpui_kit::Styled as _;
     let (size, line, _, face) = crate::tokens::Text::Mono.metrics();
     // `Input::h` is its own (multi-line) method; the style's height is `Styled::h`.

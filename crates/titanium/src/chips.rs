@@ -4,13 +4,13 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::input::Input;
 use gpui_kit::component::{Size, Sizable as _};
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, Focusable as _, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, RenderOnce, Role, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
+use crate::textbox::TextBox;
 use crate::field::TextInput;
 use crate::icon::Icon;
 use crate::theme::{Palette, Theme};
@@ -177,7 +177,7 @@ impl RenderOnce for ChipSearchField {
             .children(chips)
             .child(
                 div().flex_1().min_w(px(96.)).child(
-                    Input::new(&self.state).with_size(Size::Small).appearance(false).aria_label(self.label.clone()).px(px(2.)),
+                    TextBox::new(&self.state).with_size(Size::Small).appearance(false).aria_label(self.label.clone()).px(px(2.)),
                 ),
             );
 

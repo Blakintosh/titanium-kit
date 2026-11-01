@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::base::ElementExt as _;
-use gpui_kit::component::input::{Enter, Escape, Input, MoveDown, MoveUp};
+use gpui_kit::component::input::{Enter, Escape, MoveDown, MoveUp};
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, Role, SharedString,
@@ -12,6 +12,7 @@ use gpui_kit::{
 };
 
 use super::popup::{self, LINE, ListScroll};
+use crate::textbox::TextBox;
 use crate::field::{TextInput, TextInputEvent};
 use crate::icon::Icon;
 use crate::theme::Theme;
@@ -518,7 +519,7 @@ impl Render for SuggestField {
         let entity = cx.entity();
         let hover = cx.entity();
         let wide = f32::from(self.bounds.size.width) >= BUTTON_MIN_WIDTH || self.bounds.size.width == px(0.);
-        let mut input = Input::new(&self.input).aria_label(self.label.clone()).disabled(self.disabled.is_some());
+        let mut input = TextBox::new(&self.input).aria_label(self.label.clone()).disabled(self.disabled.is_some());
         if wide && self.offers() {
             let all = div()
                 .id("all")

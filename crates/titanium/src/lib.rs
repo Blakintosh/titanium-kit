@@ -27,6 +27,7 @@ pub mod logview;
 pub mod media;
 pub mod menu;
 pub(crate) mod menu_view;
+pub(crate) mod textbox;
 pub mod message;
 pub mod palette;
 pub mod picklist;

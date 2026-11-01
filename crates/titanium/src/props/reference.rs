@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::base::ElementExt as _;
-use gpui_kit::component::input::{Enter, Escape, IndentInline, Input, MoveDown, MovePageDown, MovePageUp, MoveUp};
+use gpui_kit::component::input::{Enter, Escape, IndentInline, MoveDown, MovePageDown, MovePageUp, MoveUp};
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, EventEmitter, FocusHandle, Focusable, FontWeight, HighlightStyle,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, Role,
@@ -13,6 +13,7 @@ use gpui_kit::{
 };
 
 use super::popup::{self, LINE, LINES, ListScroll};
+use crate::textbox::TextBox;
 use crate::field::{TextInput, TextInputEvent};
 use crate::icon::Icon;
 use crate::theme::{Kind, Theme};
@@ -752,7 +753,7 @@ impl Render for RefField {
         };
         // A type with no family (AP-THEME-03) draws a grey dot.
         let dot = div().size(px(6.)).rounded_full().bg(self.kind.map_or(p.subtle, |k| p.kind(k)).hsla());
-        let mut input = Input::new(&self.input).aria_label(self.label.clone()).disabled(!enabled).prefix(dot);
+        let mut input = TextBox::new(&self.input).aria_label(self.label.clone()).disabled(!enabled).prefix(dot);
         if let Some(buttons) = buttons {
             input = input.suffix(buttons);
         }

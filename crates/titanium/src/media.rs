@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gpui_kit::component::input::Textarea;
+use crate::textbox::TextBox;
 pub use gpui_kit::component::input::TextareaState as TextAreaState;
 use gpui_kit::{
     App, ElementId, Entity, ExternalPaths, InteractiveElement, IntoElement, ObjectFit, ParentElement, RenderOnce, Role,
@@ -69,7 +69,7 @@ impl RenderOnce for TextArea {
             AreaHeight::Short => px(76.),
             AreaHeight::Tall => px(220.),
         };
-        let mut area = div().flex_none().h(height).child(Textarea::new(&self.state).h(height).disabled(self.disabled));
+        let mut area = div().flex_none().h(height).child(TextBox::area(&self.state).h(height).disabled(self.disabled));
         if self.mono {
             area = area.font_family(Text::Mono.family()).text_size(Text::MonoSmall.metrics().0);
         }

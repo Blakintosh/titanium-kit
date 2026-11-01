@@ -1,13 +1,13 @@
 //! `PathField`: a file path in a GDT, shown as it reads and edited as it is stored.
 
 use gpui_kit::base::ElementExt as _;
-use gpui_kit::component::input::Input;
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
     MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     Subscription, TestSupportExt as _, Window, div, px,
 };
 
+use crate::textbox::TextBox;
 use crate::field::{TextInput, TextInputEvent};
 use crate::icon::Icon;
 use crate::theme::Theme;
@@ -231,7 +231,7 @@ impl Render for PathField {
         let p = Theme::get(cx).palette;
         let entity = cx.entity();
         let wide = f32::from(self.bounds.size.width) >= BROWSE_MIN_WIDTH || self.bounds.size.width == px(0.);
-        let mut input = Input::new(&self.input).aria_label(self.label.clone()).disabled(self.locked);
+        let mut input = TextBox::new(&self.input).aria_label(self.label.clone()).disabled(self.locked);
         if wide && !self.locked {
             let (label, enabled) = match &self.browse {
                 Browse::Ready(tip) => (tip.clone(), true),

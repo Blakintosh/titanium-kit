@@ -1,13 +1,13 @@
 //! Text entry: `TextField` and `SearchField` over GPUI Kit's input (IME, selection, undo come with it).
 //! Apps hold the state as `Entity<TextInput>` and subscribe to `TextInputEvent`.
 
-use gpui_kit::component::input::Input;
 pub use gpui_kit::component::input::{InputEvent as TextInputEvent, InputState as TextInput};
 use gpui_kit::{
     App, Entity, Focusable as _, InteractiveElement as _, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Styled,
     Window, div, px,
 };
 
+use crate::textbox::TextBox;
 use crate::controls::Kbd;
 use crate::icon::Icon;
 use crate::theme::Theme;
@@ -89,7 +89,7 @@ impl TextField {
 
 impl RenderOnce for TextField {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let mut input = Input::new(&self.state).disabled(self.locked);
+        let mut input = TextBox::new(&self.state).disabled(self.locked);
         if let Some(name) = self.name {
             input = input.aria_label(name);
         }
@@ -156,7 +156,7 @@ impl RenderOnce for SearchField {
             self.state.update(cx, |s, _| s.set_clean_on_escape(!empty));
         }
         let p = &Theme::get(cx).palette;
-        let mut input = Input::new(&self.state)
+        let mut input = TextBox::new(&self.state)
             .prefix(div().text_color(p.subtle.hsla()).child(Icon::Search.small()))
             .cleanable(true);
         if empty && let Some(keys) = self.shortcut {

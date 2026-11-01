@@ -3,13 +3,14 @@
 use std::rc::Rc;
 
 use gpui_kit::base::ElementExt as _;
-use gpui_kit::component::input::{Enter, Escape, IndentInline, Input, MoveDown, MoveUp};
+use gpui_kit::component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp};
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyDownEvent,
     MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     Subscription, Window, div, px,
 };
 
+use crate::textbox::TextBox;
 use crate::field::{TextInput, TextInputEvent};
 use crate::icon::Icon;
 use crate::props::popup::{self, LINE};
@@ -446,7 +447,7 @@ impl Render for NotePicker {
                     }
                 }),
             );
-        let mut input = Input::new(&self.input).aria_label(self.label.clone()).disabled(!enabled);
+        let mut input = TextBox::new(&self.input).aria_label(self.label.clone()).disabled(!enabled);
         if enabled {
             input = input.suffix(arrow);
         }

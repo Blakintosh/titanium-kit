@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::base::ElementExt as _;
-use gpui_kit::component::input::{Enter, Escape, Input};
+use gpui_kit::component::input::{Enter, Escape};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
@@ -12,6 +12,7 @@ use gpui_kit::{
 };
 
 use super::scrub::{ScrubEvent, ScrubNumber};
+use crate::textbox::TextBox;
 use crate::field::{TextInput, TextInputEvent};
 use crate::theme::{Palette, Theme};
 use crate::tokens::{Radius, Text};
@@ -620,7 +621,7 @@ impl ColorSwatch {
         let names = ["R", "G", "B", "A"];
         let fields: Vec<AnyElement> =
             self.fields.iter().enumerate().map(|(i, f)| row(names[i], f.clone().into_any_element()).into_any_element()).collect();
-        let mut hex_input = super::mono_input(Input::new(&self.hex).aria_label("Hex colour"), super::field_height());
+        let mut hex_input = super::mono_input(TextBox::new(&self.hex).aria_label("Hex colour"), super::field_height());
         if self.hex_invalid {
             hex_input = hex_input.focus_bordered(false).border_color(p.danger.hsla());
         }
