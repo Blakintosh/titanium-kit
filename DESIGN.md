@@ -181,7 +181,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `SuggestAnchor` | `suggest_popup` | `Below`, `Beside` | Where the popup sits against the box it hangs from. |
 | `SuggestEvent` | `props::suggest` | `Commit` | What a [`SuggestField`] asks the app to do. |
 | `Surface` | `theme` | `Base`, `Card`, `Sunken`, `Raised`, `Overlay`, `Hover` | Surfaces, back to front. |
-| `TabEvent` | `tabs` | `Select`, `Close`, `Menu` | What the user did on the strip. The index is into the tabs the app passed. |
+| `TabEvent` | `tabs` | `Select`, `Close`, `Keep`, `Menu` | What the user did on the strip. The index is into the tabs the app passed. |
 | `Text` | `tokens` | `Micro`, `Caption`, `Body`, `BodyStrong`, `Subhead`, `SectionHeading`, `Overline`, `Title`, `Display`, `Mono`, `MonoSmall` | Text styles: size / line height / weight, and the face they use. |
 | `ThemeId` | `theme` | `Graphite`, `Slate`, `Midnight`, `Light` | The fixed themes. There is no theme editor and no fifth theme. |
 | `ThumbSize` | `media` | `Large`, `Small` | How big a `Thumbnail` is. |
