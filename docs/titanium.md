@@ -42,7 +42,7 @@ literal. It sees `Space::S3`, `Fg::Muted` and `Intent::Danger`.
 | `Space` | `S0`=0, `S0_5`=2, `S1`=4, `S1_5`=6, `S2`=8, `S2_5`=10, `S3`=12, `S4`=16, `S5`=20, `S6`=24, `S8`=32, `S10`=40 px |
 | `Radius` | `Xs`=3 (chips, kbd), `Sm`=4 (inputs, buttons), `Md`=6 (menus, popovers), `Lg`=8 (dialogs), `Xl`=10 (content card), `Full`=9999 (a pill) |
 | `ControlSize` | `Compact`=24, `Default`=28, `Large`=32 px height. The hit area is never below 24×24. |
-| `Text` | size/line height in px: `Micro` 11/14, `Caption` 12/16, `Body` 14/20 (default), `BodyStrong` 14/20 (600), `Subhead` 15/20 (500), `SectionHeading` 14.5/20 (600, a form's category), `Overline` 10.5/14 (500 mono, small group labels), `Title` 19/26 (600, dialogs), `Display` 22/30 (600, empty states), `Mono` 12.5/20, `MonoSmall` 12/16 |
+| `Text` | size/line height in px: `Micro` 12/16, `Caption` 13/18, `Body` 14/20 (default), `BodyStrong` 14/20 (600), `Subhead` 15/20 (500), `SectionHeading` 14.5/20 (600, a form's category), `Overline` 10.5/14 (600 mono, small group labels), `Title` 19/26 (600, dialogs), `Display` 22/30 (600, empty states), `Mono` 12.5/20, `MonoSmall` 12/16 |
 | `Weight` | 400, 500, 600 only |
 | `Width` | px: `FieldShort`=160, `FieldMedium`=260, `Picker380`=380, `Picker430`=430, `Dialog430`=430, `Dialog480`=480, `Dialog560`=560, `Wide`=960 (the only wide dialog), `StepsColumn`=300, `IconSlot`=28, `Aside`=320, `Sidebar`=300 (a default; resizable panes persist their own), `Column56`=56, `Column72`=72, `Column96`=96, `Column120`=120, `Column128`=128, `SectionRail`=212 |
 | `Motion` | `Enter` 120 ms ease-out, `Exit` 80 ms ease-in, `None`. Windows "Animation effects" off forces `None`. |

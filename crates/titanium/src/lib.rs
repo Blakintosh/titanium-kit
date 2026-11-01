@@ -77,6 +77,7 @@ pub fn init(theme: theme::ThemeId, cx: &mut App) {
         std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-Bold.ttf").as_slice()),
         std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Lilex-Regular.ttf").as_slice()),
         std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Lilex-Medium.ttf").as_slice()),
+        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Lilex-SemiBold.ttf").as_slice()),
     ];
     cx.text_system().add_fonts(fonts).ok();
     theme::Theme::set(theme, cx);

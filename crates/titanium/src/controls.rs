@@ -237,7 +237,7 @@ impl RenderOnce for Segmented {
                         .ml(px(6.))
                         .font_family(Text::MonoSmall.family())
                         .font_weight(gpui_kit::FontWeight::NORMAL)
-                        .text_size(px(11.5))
+                        .text_size(px(12.5))
                         .text_color(p.subtle.hsla())
                         .child(n.to_string())
                 }));
