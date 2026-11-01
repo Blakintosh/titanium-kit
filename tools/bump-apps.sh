@@ -30,7 +30,8 @@ for app in $APPS; do
   esac
   [ -f "$dir/Cargo.toml" ] || { echo "skip  $app: $dir/Cargo.toml not found"; continue; }
   # Lidar also takes Apex crates (ap-*) by commit, and those bring Apex's own kit pin: both must name the same kit, or
-  # the lock holds two titaniums. So Lidar moves its ap-* pin to Apex's HEAD, which must already carry this bump.
+  # the lock holds two titaniums. So Lidar moves its ap-* pin to Apex's HEAD, which must already carry this bump (unless
+  # the pin is on a side branch HEAD doesn't contain; see below).
   if grep -q 'git = "file:///K:/Github/apex-public"' "$dir/Cargo.toml"; then
     apex="$ROOT/apex-public"
     if ! git -C "$apex" show HEAD:rust/Cargo.lock 2>/dev/null | grep -q "titanium-kit?rev=$REV"; then
@@ -38,6 +39,17 @@ for app in $APPS; do
       failed=$((failed + 1)); continue
     fi
     head=$(git -C "$apex" rev-parse --short HEAD)
+    # Lidar may pin its ap-* crates to an Apex side branch (its loop works on `lidar/<task>` branches with API Apex's
+    # HEAD doesn't have yet). Moving that pin to HEAD would drop the API and break Lidar's build, so only a pin HEAD
+    # already contains is moved; a side-branch pin is left for a merge of HEAD into that branch.
+    pinned=$(grep -oE 'apex-public", rev = "[0-9a-f]+"' "$dir/Cargo.toml" | head -1 | grep -oE '[0-9a-f]{7,}')
+    if [ -n "$pinned" ] && ! git -C "$apex" merge-base --is-ancestor "$pinned" HEAD 2>/dev/null; then
+      branch=$(git -C "$apex" branch --contains "$pinned" --format='%(refname:short)' 2>/dev/null | head -1)
+      echo "skip  $app: its ap-* crates are pinned to Apex $pinned (${branch:-a side branch}), which Apex's HEAD doesn't contain."
+      echo "        Merge Apex HEAD ($head) into that branch on a new branch (git -C $apex worktree add -b <name> ../apex-merge $pinned;"
+      echo "        git merge $head), point the ap-* revs in $dir/Cargo.toml at the merge, then: APPS=$app sh tools/bump-apps.sh $REV"
+      failed=$((failed + 1)); continue
+    fi
     sed -i -E "s#(apex-public\", rev = \")[0-9a-f]+\"#\1$head\"#" "$dir/Cargo.toml"
   fi
   sed -i -E "s#(github\.com/Blakintosh/titanium-kit\", rev = \")[0-9a-f]+\"#\1$REV\"#" "$dir/Cargo.toml"
