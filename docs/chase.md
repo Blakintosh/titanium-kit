@@ -169,11 +169,17 @@ ships): one full build, then each saved source file is recompiled and patched in
 redraws. Measured: an edit to `titanium-story/src/main.rs` was on screen 3 s after saving (1 s for hot.sh's copy,
 1.5 s to patch).
 
-- **What patches.** Code in the binary crate. An app gets the same for its own crate's UI code (it needs
-  `gpui-pre = { version = "=0.3.10", features = ["hot-reload"] }` behind a feature, a debug build, and dx).
-- **What doesn't, yet.** A change in a library crate (`titanium`) compiles, then the patched gallery overflows its
-  stack and exits, with the stack at 32 MB as much as at 1 MB, so it is a recursion in the patch path (gpui-pre
-  0.3.10 with subsecond 0.7.10 on Windows), not depth. Press `r` in dx to rebuild instead. Recorded as a kit issue.
+- **What patches, measured on Windows (gpui-pre 0.3.10, subsecond 0.7.10).** Only small changes survive. A changed
+  caption in the gallery's `main.rs` applied. Every other patch tried compiled in 1.5 to 4 s, then the process
+  exited with `0xc000041d` (a fatal exception in a window callback) or "has overflowed its stack", the same at a
+  32 MB stack as at 1 MB, so it is a recursion in the patch path, not depth:
+  - any change in `titanium`, even a constant no shown story uses;
+  - a constant in Apex's own binary crate (`commands.rs`, the palette box's label), with and without the probe.
+- **So it is not ready for app work.** Apex has no `hot-reload` feature for this reason; press `r` in dx (or rebuild)
+  instead. Recorded as a kit issue for upstream: GPUI's `render_view` boundary or Subsecond's Windows loader.
+- **Building an app under dx.** dx embeds window resources of its own, so an app that embeds an icon in its build
+  script fails to link ("duplicate resource") unless the script skips it under the feature; and a dx build stopped
+  midway leaves a `libdeps-*.a` that fails the next ("unknown file type"): delete it.
 - **Why a mirror.** `K:\Github\.cargo\config.toml` points `paths` at the main checkout, which clashes with a
   worktree's own crates; dx has no `--manifest-path` and resolves junctions. hot.sh copies the checkout outside
   `K:\Github` and copies each file saved here into the copy every second.

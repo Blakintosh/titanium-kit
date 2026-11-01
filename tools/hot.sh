@@ -5,9 +5,9 @@
 #   sh tools/hot.sh button/kinds [--theme slate]
 #
 # Needs dioxus-cli 0.7.10, the version of the Subsecond GPUI ships (cargo install dioxus-cli --version 0.7.10 --locked).
-# What patches on Windows today: code in the binary crate (titanium-story) applies in about 2 s. A change in a library
-# crate (titanium) compiles but the patched process overflows its stack and exits (gpui-pre 0.3.10 + subsecond 0.7.10);
-# see docs/chase.md, "Hot patching". Apps get the same: their own crate's UI code patches, the kit's doesn't.
+# On Windows today (gpui-pre 0.3.10 + subsecond 0.7.10) only trivial patches survive (a caption in titanium-story's
+# main.rs applied in about 2 s); a change to titanium, and to an app's own crate, crashes the process. See docs/chase.md,
+# "Hot patching".
 set -u
 KIT="$(cd "$(dirname "$0")/.." && pwd)"
 STORY="${1:-button/kinds}"; shift 2>/dev/null || true

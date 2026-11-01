@@ -1,50 +1,40 @@
-# Proposal: Apex's panes on `titanium::dock` (step 5, part 1)
+# Apex's preview on `titanium::dock` (step 5, part 1)
 
-Status: **waiting on the owner**. The kit side is done (kit `5dcb4be`); the Apex change isn't started. Two things stop
-it from landing without you:
+Status: **built and checked, held** on Apex branch `feat/dock-panes` (`e49f17d`, on kit `dfed543` with `Pane::tab_bar`). The owner asked for it to land once their `editor/render.rs` work is committed; the branch never touches that file, so it merges cleanly then (`git merge --ff-only feat/dock-panes` while `feat/rust-phase0` is still at `68711ba`, else a plain merge).
 
-1. **Your uncommitted work.** The right column (the docked preview over the Inspector) is drawn in
-   `rust/crates/apex/src/editor/render.rs`, which has your uncommitted edits on `feat/rust-phase0`. Changing it means
-   staging your work with mine, or a branch that can't merge until yours is committed.
-2. **Verified behaviour changes.** The column's widths and the preview's height follow verified rows (AP-SHELL-24 to
-   -28, AP-SET-10, AP-PREV-55 to -58). Moving them onto a dock changes some of them, which is a product call.
+## What changed
 
-## What Apex has now
+The preview (`preview::Hub`'s `DockView`) is a `titanium::dock` pane, `PreviewPane` (`preview/dock_pane.rs`):
 
-- `chrome/layout.rs`: the pure arithmetic of 0.4.4's `MainWindow.ApplyLayout`. Explorer | editor | right column, the
-  editor kept at 420 px, the right column shrinking first, the Preview layout capping the editor at 760.
-- The preview is one view (`preview::Hub::dock`) shown either in the active editor's right column, above that
-  editor's Inspector with a hairline splitter (`docked`), or in its own window (`preview/window.rs`, AP-PREV-55:
-  980 × 660, at least 360 × 260, owned by the main window, the main window's shortcuts routed to it, its placement
-  saved, closing it docks the preview again). An xanim's editor holds its preview compactly (AP-PREV-58).
+- **The right column's dock.** The hub owns a hole dock (`DockOptions { holes: true, .. }`) holding the pane. The
+  column draws the dock's area where it drew `DockView` (`preview::docked`), in a slot as high as the preview draws
+  itself (`dock::docked_height`; the dock fills whatever room it is given). The pane is holed (the viewport shows
+  through) and has no tab strip (`Pane::tab_bar`: `DockView` is its own header).
+- **The pop-out is the dock's floating window** (AP-PREV-55): `float_size` is the saved size, else 980×660;
+  `float_min` 360×260; the window opens where it was (`hole_tool_window_options`, the (x + 60, y + 12) rule).
+  `float_opened` makes it owned by the main window and titles it; `float_wrap` puts the main window's shortcuts
+  (`Workbench` scope, `run_in_main`), the Ctrl+Tab walk's end and the saving of its place around it. Ctrl+Shift+O and
+  ⧉ call `Dock::float_rect` / `Dock::dock`. Closing the window closes the pane; its `on_removed` docks it again
+  unless Apex is closing.
+- **Not changed.** `chrome/layout.rs` (the column widths, AP-SHELL-24 to -28, AP-SET-10), the preview/Inspector
+  splitter and corner grip (AP-PREV-57), the compact xanim preview (AP-PREV-58), and `editor/render.rs` (untouched,
+  so the owner's uncommitted edits there were never in the way).
 
-## Recommendation
+## How it was checked
 
-Keep `layout.rs` for the window's columns (Explorer, editor, right column widths); put the right column's contents on
-the dock.
+- Apex's tests: 502 of 502. Clippy clean.
+- Chase, on the change and on `feat/rust-phase0` without it: every smoke scenario and the preview scenarios
+  (`ap-prev-dock`, `ap-anim-popout`, `ap-prev-chrome`, `ap-prev-state.sh`, `ap-prev-recoil.sh`) pass.
+  `ap-tbl-table-flows`, `ap-anim-xanim-editor` (an anim frame count) and `ap-prev-env.sh` (the Frame chip's
+  framing) fail identically without the change.
+- Screens: the docked preview of a model and of a material are pixel-identical to before (the only differing pixels
+  are the dev build's folder name). The pop-out is identical but for its title text, which is the dock's tool-window
+  caption size rather than the old body size.
+- Found and fixed on the way: the pane must stretch across the column (`vstack`, not `hstack`); the dock focuses
+  the pane it shows, so the pane draws a key scope inside the workbench's; and the hub must not read the workbench
+  while a shortcut is running in it (Ctrl+Shift+O crashed until the main window was looked up after the update).
 
-- **The column is a `Dock` in a hole window** (`Dock::with_options(DockOptions { holes: true, .. })`; Apex's main
-  window is already a hole window). Its panes: **Preview** (`Pane::holed` → true; it draws the viewport) and
-  **Inspector**, split top over bottom. The split's size replaces `preview::drag_height` (AP-PREV-57); the dock's
-  `DockEvent::Changed` saves it.
-- **The pop-out is the dock's floating window.** `float_size` (980, 660), `float_min` (360, 260); `float_opened`
-  makes it owned by the main window (`winx::app_window::set_owner`, as `window.rs` does); `float_wrap` puts the
-  `Workbench` key scope and `run_in_main` around it (AP-SHELL-31). Closing it docks the preview again: Apex calls
-  `Dock::dock` from the window's close (the kit closes floating panes on close by default; Apex wants AP-PREV-55's
-  behaviour, so the hub keeps listening to `popout_closed`).
-- **Inspector-only and preview-only cases** (AP-SHELL-26 `right_contents`) become `Dock::close` / `Dock::show` of
-  the Preview pane, so the Inspector takes the column when the preview floats or is off.
-- **Per editor.** The Inspector is per editor tab and the preview is shared. The dock lives in the workbench (one per
-  window), and switching tabs swaps the Inspector pane's view (the pane holds the active editor's inspector), so
-  the dock's layout is the window's, as the column's width already is.
-- **What you'd gain:** the preview and Inspector rearranged, tabbed together or floated like any other pane, and
-  Lidar and Apex on one dock.
-- **What changes in verified rows:** AP-PREV-57 (the height becomes the dock split's), AP-PREV-55 (the window's title
-  bar and frame become the dock's floating window), AP-SHELL-27 (the hairline becomes Titanium's resize handle).
-  AP-SHELL-24/-25/-28 and AP-SET-10 stay with `layout.rs`.
+## What the dock gives Apex next
 
-## To go ahead
-
-Commit or shelve the work in `editor/render.rs`, then say go. The change is made on a branch from
-`feat/rust-phase0` and lands with `check.sh` green, the affected rows re-verified with chase, and before/after sweeps
-of the preview states compared with `chase review`.
+The Inspector, the Explorer and the editor tabs can join the same dock as panes when wanted (tabbed together,
+split, floated), with homes remembered; nothing in Apex does that yet.
