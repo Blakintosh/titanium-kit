@@ -45,6 +45,7 @@ pub mod locale;
 pub mod accessibility;
 pub mod message_box;
 pub mod pipes;
+pub mod popup_menu;
 pub mod processes;
 pub mod recycle_bin;
 pub mod single_instance;

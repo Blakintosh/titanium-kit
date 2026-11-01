@@ -62,9 +62,11 @@ pub mod stories_grid;
 
 use gpui_kit::App;
 
-/// Initialise GPUI Kit and Titanium. Call once, before opening a window.
+/// Initialise GPUI's base layer and Titanium. Call once, before opening a window.
 pub fn init(theme: theme::ThemeId, cx: &mut App) {
     gpui_kit::init(cx);
+    // Titanium's own window root: its text face and colours on every window, then the dialog layer above them.
+    theme::register_root(cx);
     dialog_layer::init(cx);
     // IBM Plex Mono (OFL) is bundled so data text is identical on every machine. Segoe UI Variable is the system
     // UI face. Sora is pending a TTF build of the font (only woff2 is available locally).

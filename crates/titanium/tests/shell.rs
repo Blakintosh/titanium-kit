@@ -216,25 +216,16 @@ fn menu_keys_right_click_the_element_where_asked(cx: &mut TestAppContext) {
     assert_eq!((f32::from(pressed[0].x), f32::from(pressed[0].y)), (380., 16.), "20 px in from the right, mid-height");
 }
 
-/// Kit's own components (menus, inputs, tables, selection) draw from Kit's theme; every Titanium theme points it at
-/// its palette (Apex's AP-THEME-06: stock controls re-tinted to the tokens).
+/// The base layer's own theme (scrollbars, plots) follows each Titanium theme's appearance.
 #[gpui_kit::test]
-fn kit_theme_follows_every_titanium_theme(cx: &mut TestAppContext) {
+fn base_theme_follows_every_titanium_theme(cx: &mut TestAppContext) {
     cx.update(|cx| {
         titanium::init(ThemeId::Graphite, cx);
         for id in ThemeId::ALL {
             Theme::set(id, cx);
-            let p = Theme::get(cx).palette;
-            let kit = &gpui_kit::component::Theme::global(cx).colors;
-            assert_eq!(kit.foreground, p.fg.hsla(), "{id:?}: text");
-            assert_eq!(kit.popover, p.overlay.hsla(), "{id:?}: menus and popups");
-            assert_eq!(kit.popover_foreground, p.fg.hsla(), "{id:?}: menu text");
-            assert_eq!(kit.primary, p.accent.hsla(), "{id:?}: the accent is teal");
-            assert_eq!(kit.ring, p.accent.hsla(), "{id:?}: focus");
-            assert_eq!(kit.selection, p.accent.with_alpha(0.30).hsla(), "{id:?}: selection");
-            assert_eq!(kit.muted_foreground, p.muted.hsla(), "{id:?}: placeholders");
-            assert_eq!(kit.list_active, p.accent.with_alpha(0.15).hsla(), "{id:?}: the current row");
-            assert_eq!(gpui_kit::component::Theme::global(cx).mode.is_dark(), id.is_dark(), "{id:?}: mode");
+            let base = gpui_kit::base::Theme::global(cx);
+            assert_eq!(base.appearance == gpui_kit::base::ThemeAppearance::Dark, id.is_dark(), "{id:?}: appearance");
+            assert_eq!(base.scrollbar.mode(), gpui_kit::base::ScrollbarMode::Hover, "{id:?}: the thumb shows on hover");
         }
     });
 }

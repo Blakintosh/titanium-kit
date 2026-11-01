@@ -305,7 +305,7 @@ impl Theme {
         let Some(palette) = contrast.or(live).or_else(|| palettes().get(&id).copied()) else { return };
         let backdrop = cx.try_global::<Theme>().is_some_and(|t| t.backdrop);
         cx.set_global(Theme { id, palette, backdrop });
-        sync_kit(id, &palette, cx);
+        sync_base(id, cx);
         cx.refresh_windows();
     }
 
@@ -313,7 +313,7 @@ impl Theme {
     pub fn set_backdrop(backdrop: bool, cx: &mut App) {
         if let Some(theme) = cx.try_global::<Theme>().copied_theme() {
             cx.set_global(Theme { backdrop, ..theme });
-            sync_kit(theme.id, &theme.palette, cx);
+            sync_base(theme.id, cx);
             cx.refresh_windows();
         }
     }
@@ -340,66 +340,111 @@ pub fn window_is_dark(window: &gpui_kit::Window) -> bool {
     matches!(window.appearance(), gpui_kit::WindowAppearance::Dark | gpui_kit::WindowAppearance::VibrantDark)
 }
 
-/// GPUI Kit components (DataTable, menus, inputs) draw from their own theme. Point it at Titanium's palette so
-/// wrapped Kit components follow the active theme.
-fn sync_kit(id: ThemeId, p: &Palette, cx: &mut App) {
-    use gpui_kit::component::{Theme as KitTheme, ThemeMode};
-    KitTheme::change(if id.is_dark() { ThemeMode::Dark } else { ThemeMode::Light }, None, cx);
-    let h = |c: Oklch| c.hsla();
-    let theme = KitTheme::global_mut(cx);
-    theme.font_family = crate::tokens::Text::Body.family().into();
-    theme.mono_font_family = crate::tokens::Text::Mono.family().into();
-    let c = &mut theme.colors;
-    c.background = h(p.card);
-    c.foreground = h(p.fg);
-    c.border = h(p.border);
-    c.muted_foreground = h(p.muted);
-    c.primary = h(p.accent);
-    c.primary_hover = h(p.accent.with_alpha(0.88));
-    c.primary_active = h(p.accent.with_alpha(0.80));
-    c.primary_foreground = h(p.on_accent);
-    c.button_primary = h(p.accent);
-    c.button_primary_hover = h(p.accent.with_alpha(0.88));
-    c.button_primary_active = h(p.accent.with_alpha(0.80));
-    c.button_primary_foreground = h(p.on_accent);
-    c.button = h(p.raised);
-    c.button_hover = h(p.hover);
-    c.button_active = h(p.hover);
-    c.button_foreground = h(p.fg);
-    c.secondary = h(p.raised);
-    c.secondary_hover = h(p.hover);
-    c.secondary_active = h(p.hover);
-    c.secondary_foreground = h(p.fg);
-    c.accent = h(p.hover);
-    c.accent_foreground = h(p.fg);
-    c.muted = h(p.sunken);
-    c.input = h(p.border_strong);
-    c.popover = h(p.overlay);
-    c.popover_foreground = h(p.fg);
-    c.ring = h(p.accent);
-    c.selection = h(p.accent.with_alpha(0.30));
-    c.list = h(p.card);
-    c.list_hover = h(p.hover);
-    c.list_active = h(p.accent.with_alpha(0.15));
-    c.table = h(p.card);
-    c.table_even = h(p.card);
-    c.table_head = h(p.sunken);
-    c.table_head_foreground = h(p.muted);
-    c.table_hover = h(p.hover);
-    c.table_active = h(p.accent.with_alpha(0.15));
-    c.table_active_border = h(p.accent);
-    c.table_row_border = h(p.border);
-    c.scrollbar_thumb = h(p.border_strong);
-    // Kit draws buttons from a token layer derived from the colours; rebuild it so both agree.
-    theme.tokens = gpui_kit::component::ThemeTokens::from(&theme.colors);
-    // Kit's dialogs read their entrance from the theme's motion tokens (see `tokens::motion`).
-    let (x1, y1, x2, y2) = crate::tokens::motion::OPEN_CURVE;
-    if let Ok(easing) = gpui_kit::base::Easing::cubic_bezier(x1, y1, x2, y2) {
-        theme.motion.easing_enter = easing;
+/// The base layer paints scrollbars (and draws plots' motion) from its own theme global. These are the values it has
+/// always had in Titanium's windows, the neutral ones GPUI Kit's default themes projected (Titanium's palette never
+/// reached them): a grey thumb that shows on hover, Kit's neutral border and ring.
+fn sync_base(id: ThemeId, cx: &mut App) {
+    use gpui_kit::base::{
+        PlotMotion, PlotTheme, ResizableTheme, ScrollbarEntrance, ScrollbarMode, ScrollbarMotion, ScrollbarStyles, ScrollbarTheme, Spring,
+        Theme as BaseTheme, ThemeAppearance, Transition,
+    };
+    use gpui_kit::base::Easing;
+    use gpui_kit::{hsla, px};
+    use std::time::Duration;
+    let dark = id.is_dark();
+    let grey = |l: f32, a: f32| hsla(0., 0., l, a);
+    // #525252 / #a3a3a3 at 90% for the thumb, solid under the pointer; the track is clear.
+    let (thumb, thumb_hover, track) = if dark {
+        (grey(0.321_568_64, 0.9), grey(0.321_568_64, 1.), grey(0.090_196_08, 0.))
+    } else {
+        (grey(0.639_215_7, 0.9), grey(0.639_215_7, 1.), grey(0.980_392_16, 0.))
+    };
+    let (fg, bg, border, ring) = if dark { (grey(0.98, 1.), grey(0.039, 1.), grey(0.149, 1.), grey(0.451, 1.)) } else { (grey(0.039, 1.), grey(1., 1.), grey(0.898, 1.), grey(0.639, 1.)) };
+    let selection = if dark { hsla(0.622_994_66, 0.763_265_3, 0.480_392_16, 0.3) } else { hsla(0.591_816_37, 0.965_317_9, 0.660_784_3, 0.3) };
+    let drag = if dark { grey(0.98, 0.65) } else { grey(0.09, 0.65) };
+    let radius = px(6.);
+
+    let mut tokens = gpui_kit::base::SemanticThemeTokens::default();
+    tokens.colors.foreground = fg;
+    tokens.colors.background = bg;
+    tokens.colors.border = border;
+    tokens.colors.ring = ring;
+    tokens.colors.selection = selection;
+    tokens.radius.md = radius;
+    let fast = Duration::from_millis(120);
+    let curve = |x1, y1, x2, y2| Easing::cubic_bezier(x1, y1, x2, y2).ok();
+    let mut enter = Transition::new(fast);
+    if let Some(e) = curve(0.16, 1.0, 0.3, 1.0) {
+        enter = enter.easing(e);
     }
-    theme.motion.duration_normal = crate::tokens::motion::OPEN;
-    theme.motion.distance_short = gpui_kit::rems(crate::tokens::motion::RISE_PX / 16.);
+    let mut exit = Transition::new(fast);
+    if let Some(e) = curve(0.4, 0.0, 1.0, 1.0) {
+        exit = exit.easing(e);
+    }
+    let plot = PlotMotion::default()
+        .with_pointer(Spring::new(fast).with_epsilon(0.1))
+        .with_enter(enter)
+        .with_exit(exit)
+        .with_appear(Transition::new(Duration::from_millis(1000)).ease(|t: f32| 1. - (1. - t).powi(4)));
+    let theme = BaseTheme {
+        appearance: if dark { ThemeAppearance::Dark } else { ThemeAppearance::Light },
+        tokens,
+        scrollbar: ScrollbarTheme::new()
+            .with_mode(ScrollbarMode::Hover)
+            .with_motion(
+                ScrollbarMotion::default()
+                    .with_idle(Duration::from_secs(2))
+                    .with_enter(Duration::from_millis(300))
+                    .with_exit(Duration::from_millis(500))
+                    .with_expand(Duration::from_millis(300))
+                    .with_entrance(ScrollbarEntrance::Fade)
+                    .with_thumb_hover_entrance(ScrollbarEntrance::SlideAndFade),
+            )
+            .with_styles(
+                ScrollbarStyles::default()
+                    .track(|s| s.bg(track))
+                    .track_hover(|s| s.bg(track))
+                    .track_active(|s| s.bg(track).border_color(border))
+                    .thumb(|s| s.bg(thumb).radius(radius))
+                    .thumb_hover(|s| s.bg(thumb_hover).radius(radius))
+                    .thumb_active(|s| s.bg(thumb_hover).radius(radius)),
+            ),
+        resizable: ResizableTheme { handle: Some(border), active_handle: Some(drag) },
+        plot: PlotTheme::new().with_motion(plot),
+    };
+    cx.set_global(theme);
     crate::tokens::motion::sync(cx);
+}
+
+/// What every window's root draws under the app: Titanium's text face and colour on the card. A base `Root` plugin,
+/// so each window gets it.
+pub(crate) struct RootSurface;
+
+impl gpui_kit::Render for RootSurface {
+    fn render(&mut self, _: &mut gpui_kit::Window, _: &mut gpui_kit::Context<Self>) -> impl gpui_kit::IntoElement {
+        gpui_kit::div()
+    }
+}
+
+impl gpui_kit::base::RootPlugin for RootSurface {
+    fn prepare(&mut self, window: &mut gpui_kit::Window, _: &mut gpui_kit::Context<Self>) {
+        window.set_rem_size(gpui_kit::px(16.));
+    }
+
+    fn style(&self, surface: &mut gpui_kit::Stateful<gpui_kit::Div>, _: &mut gpui_kit::Window, cx: &mut App) {
+        use gpui_kit::{Refineable as _, Styled as _};
+        let p = Theme::get(cx).palette;
+        surface.style().refine(
+            &gpui_kit::StyleRefinement::default()
+                .font_family(crate::tokens::Text::Body.family())
+                .bg(p.card.hsla())
+                .text_color(p.fg.hsla()),
+        );
+    }
+}
+
+pub(crate) fn register_root(cx: &mut App) {
+    gpui_kit::base::Root::register_plugin::<RootSurface>(cx, |_, _| RootSurface);
 }
 
 trait CopiedTheme {

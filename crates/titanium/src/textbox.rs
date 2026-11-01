@@ -350,20 +350,39 @@ impl RenderOnce for TextBox {
     }
 }
 
-/// Cut, Copy, Paste and Select All, from the engine's own capabilities. The menu is Windows' native popup for now (it
-/// can reach outside the window); Titanium's own comes when Kit's `component` feature goes.
+/// Cut, Copy, Paste and Select All, from the engine's own capabilities, in Windows' own popup menu (it can reach
+/// outside the window, and looks like every other text box's). The chosen line's action goes to the text box.
 fn install_context_menu(source: &Source, cx: &mut App) {
     use gpui_kit::base::input::{Copy, Cut, Paste, SelectAll};
-    use gpui_kit::component::native_menu::NativeMenu;
-    let handler = Rc::new(move |_: gpui_kit::base::input::NativeMenu, caps: gpui_kit::base::input::InputContextMenuCapabilities, position, window: &mut Window, cx: &mut App| {
+    use winx::popup_menu::{PopupItem, popup};
+    let handler = Rc::new(move |_: gpui_kit::base::input::NativeMenu, caps: gpui_kit::base::input::InputContextMenuCapabilities, position: gpui_kit::Point<Pixels>, window: &mut Window, cx: &mut App| {
         let editable = !caps.is_disabled() && !caps.is_readonly();
-        NativeMenu::new()
-            .menu_with_disabled("Cut", !(editable && caps.is_copyable()), Box::new(Cut))
-            .menu_with_disabled("Copy", !caps.is_copyable(), Box::new(Copy))
-            .menu_with_disabled("Paste", !editable, Box::new(Paste))
-            .separator()
-            .menu("Select All", Box::new(SelectAll))
-            .show(position, window, cx);
+        let (copyable, dark) = (caps.is_copyable(), Theme::get(cx).id.is_dark());
+        let scale = window.scale_factor();
+        #[allow(clippy::cast_possible_truncation)]
+        let (x, y) = ((f32::from(position.x) * scale).round() as i32, (f32::from(position.y) * scale).round() as i32);
+        let handle = window.window_handle();
+        // The menu's tracking loop blocks, so it runs once this event has been handled, not inside it.
+        cx.spawn(async move |cx| {
+            let items = [
+                PopupItem::Item { label: "Cut", disabled: !(editable && copyable) },
+                PopupItem::Item { label: "Copy", disabled: !copyable },
+                PopupItem::Item { label: "Paste", disabled: !editable },
+                PopupItem::Separator,
+                PopupItem::Item { label: "Select All", disabled: false },
+            ];
+            let Some(chosen) = popup(&items, x, y, dark) else { return };
+            let action: Box<dyn gpui_kit::Action> = match chosen {
+                0 => Box::new(Cut),
+                1 => Box::new(Copy),
+                2 => Box::new(Paste),
+                _ => Box::new(SelectAll),
+            };
+            cx.update(move |cx| {
+                let _ = handle.update(cx, move |_, window, cx| window.dispatch_action(action, cx));
+            });
+        })
+        .detach();
     });
     each!(source, |s| s.update(cx, |state, _| state.on_context_menu(handler.clone())));
 }
