@@ -41,9 +41,12 @@ for app in $APPS; do
     head=$(git -C "$apex" rev-parse --short HEAD)
     # Lidar may pin its ap-* crates to an Apex side branch (its loop works on `lidar/<task>` branches with API Apex's
     # HEAD doesn't have yet). Moving that pin to HEAD would drop the API and break Lidar's build, so only a pin HEAD
-    # already contains is moved; a side-branch pin is left for a merge of HEAD into that branch.
+    # already contains is moved. A side-branch pin that already contains HEAD (HEAD merged into it) stays where it is;
+    # any other side-branch pin is left for that merge.
     pinned=$(grep -oE 'apex-public", rev = "[0-9a-f]+"' "$dir/Cargo.toml" | head -1 | grep -oE '[0-9a-f]{7,}')
-    if [ -n "$pinned" ] && ! git -C "$apex" merge-base --is-ancestor "$pinned" HEAD 2>/dev/null; then
+    if [ -n "$pinned" ] && ! git -C "$apex" merge-base --is-ancestor "$pinned" HEAD 2>/dev/null       && git -C "$apex" merge-base --is-ancestor HEAD "$pinned" 2>/dev/null; then
+      head="$pinned"
+    elif [ -n "$pinned" ] && ! git -C "$apex" merge-base --is-ancestor "$pinned" HEAD 2>/dev/null; then
       branch=$(git -C "$apex" branch --contains "$pinned" --format='%(refname:short)' 2>/dev/null | head -1)
       echo "skip  $app: its ap-* crates are pinned to Apex $pinned (${branch:-a side branch}), which Apex's HEAD doesn't contain."
       echo "        Merge Apex HEAD ($head) into that branch on a new branch (git -C $apex worktree add -b <name> ../apex-merge $pinned;"
