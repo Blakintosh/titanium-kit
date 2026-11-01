@@ -10,6 +10,8 @@ use gpui_kit::{
 
 use crate::button::Button;
 use crate::icon::Icon;
+use crate::menu::MenuEntry;
+use crate::menu_view::ContextMenuExt as _;
 use crate::theme::{Fg, Intent, Kind, Theme};
 use crate::tokens::{Radius, Space, Text};
 
@@ -123,6 +125,7 @@ pub struct ListRow {
     compact: bool,
     tooltip: Option<SharedString>,
     on_click: Option<RowClick>,
+    menu: Vec<MenuEntry>,
 }
 
 impl ListRow {
@@ -141,7 +144,13 @@ impl ListRow {
             compact: false,
             tooltip: None,
             on_click: None,
+            menu: Vec::new(),
         }
+    }
+    /// The row's right-click menu (a browser item's Toggle Favorite). No entries, no menu.
+    pub fn menu(mut self, entries: Vec<MenuEntry>) -> Self {
+        self.menu = entries;
+        self
     }
     /// A tooltip for the whole row (a recent asset's name and full path).
     pub fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
@@ -251,7 +260,7 @@ impl RenderOnce for ListRow {
         if let Some(tip) = self.tooltip {
             row = row.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
         }
-        row
+        if self.menu.is_empty() { row.into_any_element() } else { row.context_menu(Rc::new(self.menu)).into_any_element() }
     }
 }
 
