@@ -73,7 +73,7 @@ From `crates/titanium/src/tokens.rs`. Only these values exist; a screen names a 
 - **Text** (size/line height, px): `Micro` 11/14, `Caption` 12/16, `Body` 13/18, `BodyStrong` 13/18, `Subhead` 15/20, `SectionHeading` 14.5/20, `Overline` 10.5/14, `Title` 19/26, `Display` 22/30, `Mono` 12.5/20, `MonoSmall` 12/16
 - **Width** (px): `FieldShort` 160, `FieldMedium` 260, `Picker380` 380, `Picker430` 430, `Dialog430` 430, `Dialog480` 480, `Dialog560` 560, `Wide` 960, `StepsColumn` 300, `IconSlot` 28, `Aside` 320, `Sidebar` 300, `Column72` 72, `Column96` 96, `Column56` 56, `Column128` 128, `Column120` 120, `SectionRail` 212
 
-### Components (103): the closed list
+### Components (104): the closed list
 
 Every public struct that renders. If a screen needs one that isn't here, it is added to the kit (rustdoc with `# Use when`, `# Don't use when` and `# Example`, and a story), never built in the app.
 
@@ -117,13 +117,14 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `splitter`: `CollapsedPane`, `SizedPane`, `Splitter`
 - `suggest_popup`: `SuggestPopup`
 - `tabs`: `TabStrip`
+- `thumb_tile`: `ThumbTile`
 - `titlebar_parts`: `DropOverlay`, `ToolButton`, `UpdateChip`
 - `tool_window`: `ToolShell`
 - `tree`: `TreeTable`
 - `viewport_ui`: `OverlayChip`, `OverlayGroup`, `OverlayText`, `ViewportFrame`
 - `workspace`: `Column`, `TopRow`, `WorkArea`
 
-### Variants (56 public enums): the closed lists
+### Variants (57 public enums): the closed lists
 
 The complete unions from the code. An unlisted variant, size or option is a bug, not an option.
 
@@ -182,6 +183,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `Text` | `tokens` | `Micro`, `Caption`, `Body`, `BodyStrong`, `Subhead`, `SectionHeading`, `Overline`, `Title`, `Display`, `Mono`, `MonoSmall` | Text styles: size / line height / weight, and the face they use. |
 | `ThemeId` | `theme` | `Graphite`, `Slate`, `Midnight`, `Light` | The fixed themes. There is no theme editor and no fifth theme. |
 | `ThumbSize` | `media` | `Large`, `Small` | How big a `Thumbnail` is. |
+| `TileTone` | `thumb_tile` | `Normal`, `Danger`, `Dim` | The look of one line under the picture. |
 | `TreeEvent` | `tree` | `Select`, `Activate`, `ToggleGroup`, `Check`, `Context` |  |
 | `TreeRow` | `tree` | `Header`, `Item`, `Check`, `Node`, `Group` |  |
 | `Width` | `tokens` | `FieldShort`, `FieldMedium`, `Picker380`, `Picker430`, `Dialog430`, `Dialog480`, `Dialog560`, `Wide`, `StepsColumn`, `IconSlot`, `Aside`, `Sidebar`, `Column72`, `Column96`, `Column56`, `Column128`, `Column120`, `SectionRail` | Fixed widths for fields, pickers, dialogs and the steps column. |
