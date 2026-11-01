@@ -9,7 +9,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
+use crate::menu_view::ContextMenuExt as _;
 use gpui_kit::{
     Anchor, AnyElement, App, AppContext as _, Bounds, Context, DispatchPhase, DragMoveEvent, ElementId, Entity, FocusHandle, Hsla,
     InteractiveElement as _, IntoElement, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Render, RenderOnce, Role,
@@ -17,7 +17,7 @@ use gpui_kit::{
     deferred, div, fill, point, px, quad, size,
 };
 
-use crate::menu::{MenuEntry, MenuKeys as _, MenuPoint, fill_menu};
+use crate::menu::{MenuEntry, MenuKeys as _, MenuPoint};
 use crate::color::Oklch;
 use crate::theme::{Kind, Palette, Theme};
 use crate::tokens::{Radius, Text};
@@ -534,11 +534,10 @@ impl RenderOnce for NoteLanes {
                     crate::menu::right_click_at(at, window, cx);
                 });
                 let origin = origin.clone();
-                el.context_menu(move |m: PopupMenu, window, cx: &mut Context<PopupMenu>| {
+                el.context_menu_with(Rc::new(move |window, cx| {
                     let at = window.mouse_position() - origin.read(cx).get();
-                    let entries = source(f32::from(at.x), f32::from(at.y), window, cx);
-                    fill_menu(m, &entries, window, cx)
-                })
+                    Rc::new(source(f32::from(at.x), f32::from(at.y), window, cx))
+                }))
                 .into_any_element()
             }
             None => el.into_any_element(),
@@ -826,7 +825,7 @@ impl RenderOnce for NoteRowFrame {
             // blank end (the problem column) would.
             let menu = Rc::new(self.menu);
             el.menu_keys(MenuPoint::FromRight(20.))
-                .context_menu(move |m: PopupMenu, window, cx| fill_menu(m, &menu, window, cx))
+                .context_menu(menu.clone())
                 .into_any_element()
         }
     }

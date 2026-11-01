@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button as KitButton, ButtonVariants as _};
-use gpui_kit::component::menu::ContextMenuExt as _;
+use crate::menu_view::ContextMenuExt as _;
 use crate::menu::MenuKeys as _;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Disableable as _, Sizable as _, Size};
@@ -16,7 +16,7 @@ use gpui_kit::{
 
 use crate::focus::FocusRing as _;
 use crate::icon::Icon;
-use crate::menu::{MenuEntry, fill_menu};
+use crate::menu::MenuEntry;
 use crate::theme::{Intent, Theme};
 use crate::tokens::Radius;
 
@@ -242,7 +242,7 @@ impl RenderOnce for ToolButton {
         }
         let entries = Rc::new(self.menu);
         el.menu_keys(crate::menu::MenuPoint::FromLeft(14.))
-            .context_menu(move |menu, window, cx| fill_menu(menu, &entries, window, cx))
+            .context_menu(entries)
             .into_any_element()
     }
 }

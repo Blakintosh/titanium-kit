@@ -8,16 +8,16 @@ use std::rc::Rc;
 
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
+use crate::menu_view::{ContextMenuExt as _, MenuView};
 use gpui_kit::{
-    Anchor, AnyElement, App, AppContext as _, Bounds, DismissEvent, ElementId, Entity, Focusable as _, Font, Global, KeyDownEvent, FontStyle, FontWeight,
+    Anchor, AnyElement, App, AppContext as _, Bounds, DismissEvent, ElementId, Entity, Font, Global, KeyDownEvent, FontStyle, FontWeight,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Render, RenderOnce, Role, SharedString,
     StatefulInteractiveElement, Styled, Subscription, TestSupportExt, TextRun, Window, anchored, deferred, div, point, px,
 };
 
 use crate::focus::FocusRing as _;
 use crate::icon::Icon;
-use crate::menu::{MenuButton, MenuEntry, fill_menu};
+use crate::menu::{MenuButton, MenuEntry};
 use crate::theme::{Kind, Palette, Theme};
 use crate::tokens::{ControlSize, Text};
 
@@ -255,7 +255,7 @@ struct StripState {
     /// The strip's inner width in px, as last painted (0 until the first paint).
     width: f32,
     /// The list of every tab, open from `show_all` (Ctrl+Shift+A) with no button to click.
-    popup: Option<Entity<PopupMenu>>,
+    popup: Option<Entity<MenuView>>,
     _dismissed: Option<Subscription>,
 }
 
@@ -359,8 +359,7 @@ impl RenderOnce for TabStrip {
         let entries = list_entries(&self.tabs, selected, run, &emit);
         if cx.default_global::<ShowAllRequests>().0.remove(&*self.id) && count > 0 {
             let shown = entries.clone();
-            let popup = PopupMenu::build(window, cx, move |menu, window, cx| fill_menu(menu, &shown, window, cx));
-            popup.focus_handle(cx).focus(window, cx);
+            let popup = MenuView::open(Rc::new(shown), None, None, window, cx);
             let dismissed = window.subscribe(&popup, cx, {
                 let state = state.downgrade();
                 move |_, _: &DismissEvent, window, cx| {
@@ -676,8 +675,7 @@ fn draw_tab(d: DrawTab<'_>, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &m
     if tab.menu.is_empty() {
         el.into_any_element()
     } else {
-        let menu = Rc::new(tab.menu.clone());
-        el.context_menu(move |m: PopupMenu, window, cx| fill_menu(m, &menu, window, cx)).into_any_element()
+        el.context_menu(Rc::new(tab.menu.clone())).into_any_element()
     }
 }
 

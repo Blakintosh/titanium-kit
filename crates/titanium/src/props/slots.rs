@@ -8,7 +8,7 @@ use std::sync::Arc;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::component::input::Escape;
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
+use crate::menu_view::ContextMenuExt as _;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, ImageSource, InteractiveElement as _,
@@ -20,7 +20,7 @@ use super::path::trim_front;
 use super::reference::{RefEvent, RefField, RefSource};
 use crate::controls::Badge;
 use crate::icon::Icon;
-use crate::menu::{MenuEntry, fill_menu};
+use crate::menu::MenuEntry;
 use crate::theme::{Intent, Kind, Theme};
 use crate::tokens::{Radius, Text};
 
@@ -447,7 +447,7 @@ impl SlotList {
                         crate::menu::right_click_at(event.position, window, cx);
                     }),
                 )
-                .context_menu(move |m: PopupMenu, window, cx| fill_menu(m, &entries, window, cx))
+                .context_menu(entries.clone())
         });
 
         div()

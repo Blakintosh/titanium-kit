@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui_kit::base::ElementExt as _;
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
+use crate::menu_view::ContextMenuExt as _;
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, ElementId, Entity, MouseButton, MouseDownEvent, Pixels,
     point, HighlightStyle, InteractiveElement, IntoElement, Modifiers, ParentElement, RenderOnce, Role,
@@ -721,7 +721,7 @@ fn with_menu(
         el.into_any_element()
     } else {
         let menu = Rc::new(menu);
-        el.context_menu(move |m: PopupMenu, window, cx| crate::menu::fill_menu(m, &menu, window, cx)).into_any_element()
+        el.context_menu(menu.clone()).into_any_element()
     }
 }
 

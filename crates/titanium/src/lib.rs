@@ -26,6 +26,7 @@ pub mod lists;
 pub mod logview;
 pub mod media;
 pub mod menu;
+pub(crate) mod menu_view;
 pub mod message;
 pub mod palette;
 pub mod picklist;
@@ -69,6 +70,7 @@ pub fn init(theme: theme::ThemeId, cx: &mut App) {
     theme::Theme::set(theme, cx);
     theme::watch_tokens(cx);
     logview::bind_keys(cx);
+    menu_view::bind_keys(cx);
 }
 
 /// Actions and key bindings, for the app's command catalogue.

@@ -8,7 +8,6 @@
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button as KitButton, ButtonCustomVariant, ButtonVariants as _};
-use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _, Size};
 use gpui_kit::{
@@ -17,7 +16,8 @@ use gpui_kit::{
 };
 
 use crate::icon::Icon;
-use crate::menu::{MenuEntry, fill_menu};
+use crate::menu::MenuEntry;
+use crate::menu_view::Dropdown;
 use crate::theme::{Fg, Theme};
 use crate::tokens::{Radius, Text};
 
@@ -266,18 +266,26 @@ impl RenderOnce for OverlayChip {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let mut button = chip_button(&self, cx);
         if self.disabled.is_none()
+            && let Some(entries) = self.menu.clone()
+        {
+            // The click handler opens the menu, which also lets UI Automation Invoke the button (see MenuButton).
+            let handler = self.on_click.clone();
+            let had_handler = handler.is_some();
+            return Dropdown::new(self.id.clone(), entries, move |toggle| {
+                let button = button.on_click(move |e, w, cx| {
+                    if let Some(handler) = &handler {
+                        handler(e, w, cx);
+                    }
+                    toggle(w, cx);
+                });
+                if had_handler { button } else { button.tab_stop(false) }.into_any_element()
+            })
+            .into_any_element();
+        }
+        if self.disabled.is_none()
             && let Some(handler) = self.on_click.clone()
         {
             button = button.on_click(move |e, w, cx| handler(e, w, cx));
-        }
-        if self.disabled.is_none()
-            && let Some(entries) = self.menu.clone()
-        {
-            if self.on_click.is_none() {
-                // Opens on a mouse press; the empty click handler lets UI Automation Invoke it (see MenuButton).
-                button = button.on_click(|_, _, _| {}).tab_stop(false);
-            }
-            return button.dropdown_menu(move |menu, window, cx| fill_menu(menu, &entries, window, cx)).into_any_element();
         }
         if self.disabled.is_none()
             && let Some((content, width)) = self.flyout.clone()

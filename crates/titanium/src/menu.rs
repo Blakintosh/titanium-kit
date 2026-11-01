@@ -4,17 +4,17 @@
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button as KitButton, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::base::actions::{SelectLeft, SelectRight};
 use gpui_kit::component::{Selectable as _, Sizable as _, Size};
 use gpui_kit::{
-    Action, AnyElement, Anchor, App, AppContext as _, ClickEvent, Context, DismissEvent, ElementId, Entity, FocusHandle, Focusable as _,
+    Action, AnyElement, Anchor, App, AppContext as _, ClickEvent, Context, DismissEvent, ElementId, Entity, FocusHandle,
     InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled,
-    Subscription, Window, anchored, deferred, div, px,
+    Subscription, Window, anchored, deferred, div,
 };
 
 use crate::button::{Button, ButtonKind};
 use crate::icon::Icon;
+use crate::menu_view::{Dropdown, MenuView};
 use crate::tokens::ControlSize;
 
 pub type MenuHandler = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -132,84 +132,6 @@ impl MenuEntry {
     pub fn submenu(label: impl Into<SharedString>, entries: Vec<MenuEntry>) -> Self {
         MenuEntry::Submenu { label: label.into(), entries }
     }
-}
-
-/// Builds a Kit popup menu from entries (recursively for submenus).
-pub(crate) fn fill_menu(
-    mut menu: PopupMenu,
-    entries: &[MenuEntry],
-    window: &mut Window,
-    cx: &mut gpui_kit::Context<PopupMenu>,
-) -> PopupMenu {
-    for entry in entries {
-        menu = match entry {
-            MenuEntry::Item { label, checked, radio, disabled, keys, hint, detail, handler } => {
-                let handler = handler.clone();
-                let label = match hint {
-                    Some(hint) => SharedString::from(format!("{label} ({hint})")),
-                    None => label.clone(),
-                };
-                let label = match disabled {
-                    Some(reason) => SharedString::from(format!("{label} — {reason}")),
-                    None => label.clone(),
-                };
-                crate::chase_hints::menu_item(&label, *checked, disabled.is_some());
-                let mut item = match detail {
-                    Some(detail) => {
-                        let (label, detail) = (label.clone(), detail.clone());
-                        PopupMenuItem::element(move |_, cx| {
-                            let p = crate::theme::Theme::get(cx).palette;
-                            let mono = crate::tokens::Text::MonoSmall.metrics().3;
-                            div()
-                                .flex()
-                                .items_baseline()
-                                .gap(px(8.))
-                                .child(label.clone())
-                                .child(div().font_family(mono.family()).text_color(p.muted.hsla()).child(detail.clone()))
-                        })
-                    }
-                    None => PopupMenuItem::new(label),
-                };
-                if let Some(action) = keys {
-                    // Kit draws the action's binding; the handler below still runs on click instead of the action.
-                    item = item.action(action.boxed_clone());
-                }
-                // A radio item's mark is a dot in the icon column: Kit draws an icon in place of its tick.
-                if *radio && *checked {
-                    item = item.icon(crate::icon::Icon::Dot.kit());
-                }
-                menu.item(
-                    item.checked(*checked)
-                        .disabled(disabled.is_some())
-                        .on_click(move |_: &ClickEvent, window, cx| handler(window, cx)),
-                )
-            }
-            MenuEntry::Separator => menu.separator(),
-            MenuEntry::Header(label) => menu.label(label.clone()),
-            MenuEntry::Submenu { label, entries } => {
-                let entries = entries.clone();
-                menu.submenu(label.clone(), window, cx, move |m, window, cx| fill_menu(m, &entries, window, cx))
-            }
-            MenuEntry::Element { render, keep_open, confirm } => {
-                let (render, keep_open) = (render.clone(), *keep_open);
-                let confirm = confirm.clone();
-                let item = PopupMenuItem::element(move |window, cx| {
-                    let line = render(window, cx);
-                    if keep_open {
-                        // The row's own click would close the menu after the line's handler ran: stop it here.
-                        div().w_full().child(line).on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation()).into_any_element()
-                    } else {
-                        line
-                    }
-                });
-                menu.item(match confirm {
-                    Some(confirm) => item.on_click(move |_: &ClickEvent, window, cx| confirm(window, cx)),
-                    None => item,
-                })
-            }
-        };
-    }
-    menu
 }
 
 /// Shift+F10 or the Menu key: the keyboard's right-click on Windows.
@@ -343,6 +265,7 @@ impl MenuButton {
 impl RenderOnce for MenuButton {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let entries = self.entries.clone();
+        let id = self.id.clone();
         let mut trigger = KitButton::new(self.id).with_size(kit_size(self.size));
         trigger = if self.ghost { trigger.ghost() } else { trigger.outline() };
         trigger = match self.icon {
@@ -355,11 +278,13 @@ impl RenderOnce for MenuButton {
                 }
             }
         };
-        // The press that opens the menu is a mouse press on the popover around the button. This empty click handler makes
-        // the button advertise Click, so UI Automation gets Invoke (GPUI answers it with a press at the button's centre).
-        // A click handler would also make it a Tab stop, which the window's reading order (AP-WIN-04) doesn't have.
-        // Kit draws ghost and outline buttons with the arrow; every Titanium button shows the hand.
-        trigger.cursor_pointer().on_click(|_, _, _| {}).tab_stop(false).dropdown_menu(move |menu, window, cx| fill_menu(menu, &entries, window, cx))
+        // The button's click handler toggles the menu, so it advertises Click and UI Automation gets Invoke (GPUI answers
+        // it with a press at the button's centre). A click handler would also make it a Tab stop, which the window's
+        // reading order (AP-WIN-04) doesn't have. Kit draws ghost and outline buttons with the arrow; every Titanium
+        // button shows the hand.
+        Dropdown::new(id, entries, move |toggle| {
+            trigger.cursor_pointer().on_click(move |_, window, cx| toggle(window, cx)).tab_stop(false).into_any_element()
+        })
     }
 }
 
@@ -400,7 +325,7 @@ pub struct MenuBarState {
     open: Option<usize>,
     /// How many menus the bar drew last, for Left/Right to wrap around.
     count: usize,
-    popup: Option<Entity<PopupMenu>>,
+    popup: Option<Entity<MenuView>>,
     /// What had focus before the first menu opened; it gets focus back when the bar closes.
     return_focus: Option<FocusHandle>,
     _dismissed: Option<Subscription>,
@@ -544,21 +469,13 @@ fn popup_for(
     entries: &Rc<Vec<MenuEntry>>,
     window: &mut Window,
     cx: &mut App,
-) -> Entity<PopupMenu> {
+) -> Entity<MenuView> {
     if let Some(popup) = state.read(cx).popup.clone() {
         return popup;
     }
-    let entries = entries.clone();
     // Shortcuts resolve against what had focus before the bar opened, also when this menu opened from another.
     let context = state.read(cx).return_focus.clone();
-    let popup = PopupMenu::build(window, cx, move |menu, window, cx| {
-        let menu = match context.clone() {
-            Some(focus) => menu.action_context(focus),
-            None => menu,
-        };
-        fill_menu(menu, &entries, window, cx)
-    });
-    popup.focus_handle(cx).focus(window, cx);
+    let popup = MenuView::open(entries.clone(), context, None, window, cx);
     // Escape, a click outside or a chosen item dismisses the popup. The bar settles after the event: a press on a
     // menu name dismisses the popup too, and that press has already switched or closed the bar itself.
     let dismissed = window.subscribe(&popup, cx, {
@@ -629,6 +546,7 @@ impl SplitButton {
 impl RenderOnce for SplitButton {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let entries = self.entries.clone();
+        let menu_id = self.menu_id.clone();
         let mut caret = KitButton::new(self.menu_id)
             .icon(Icon::ChevronDown.kit())
             .accessibility_label(self.menu_label.clone())
@@ -641,7 +559,9 @@ impl RenderOnce for SplitButton {
         };
         let row = div().flex().flex_1().items_center().gap(gpui_kit::px(1.)).child(self.main);
         if self.show_menu {
-            row.child(caret.cursor_pointer().on_click(|_, _, _| {}).tab_stop(false).dropdown_menu(move |menu, window, cx| fill_menu(menu, &entries, window, cx)))
+            row.child(Dropdown::new(menu_id, entries, move |toggle| {
+                caret.cursor_pointer().on_click(move |_, window, cx| toggle(window, cx)).tab_stop(false).into_any_element()
+            }))
         } else {
             row
         }
