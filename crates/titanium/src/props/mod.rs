@@ -31,7 +31,7 @@ pub use record_table::{RecordAction, RecordColumn, RecordKey, RecordRow, RecordT
 pub use reference::{RefEvent, RefField, RefQuery, RefSource, RefSuggestion};
 pub use row::{LabelColumn, PropertyRow};
 pub use section::{CollapsibleHeader, FormSubheading, RAIL_ITEM_WIDTH, RailItem, SectionHeading};
-pub use scrub::{Scrub, ScrubEvent, ScrubNumber, ScrubSpeed};
+pub use scrub::{Ladder, Scrub, ScrubEvent, ScrubNumber, ScrubSpeed, ladder_value};
 pub use slots::{Slot, SlotEvent, SlotList};
 pub use suggest::{SuggestEvent, SuggestField, SuggestSource, Suggested};
 

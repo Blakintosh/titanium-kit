@@ -8,7 +8,7 @@ use gpui_kit::{
     App, AppContext as _, Context, CursorStyle, DispatchPhase, EventEmitter, FocusHandle, Focusable, InteractiveElement as _,
     IntoElement, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
     Pixels, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
-    canvas, div, px,
+    anchored, canvas, deferred, div, point, px,
 };
 
 use crate::textbox::TextBox;
@@ -110,6 +110,92 @@ impl Scrub {
     }
 }
 
+/// A ladder of fixed steps beside a number (Radiant's `SpinBoxLadder`, `0x1409BE310`): a column of rows, one per step (Radiant's are 1000, 100, 10, 1, .1,
+/// .01, 40 px each). The row under the pointer picks the step; while the pointer is over the ladder nothing changes and the horizontal anchor follows it; off
+/// the ladder every [`Ladder::PX_PER_STEP`] px of horizontal travel from the anchor adds one step (truncated toward zero), and the anchor moves on by the
+/// steps taken, so the remainder carries.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ladder {
+    steps: Vec<f64>,
+    anchor_x: f32,
+    row: usize,
+}
+
+impl Ladder {
+    /// Radiant's ladder.
+    pub const RADIANT: [f64; 6] = [1000., 100., 10., 1., 0.1, 0.01];
+    /// A row's height (Radiant's labels are at least 40 px, the form 94 x 240).
+    pub const ROW: f32 = 40.;
+    pub const WIDTH: f32 = 94.;
+    /// Horizontal travel per step (`* 0.1` in Radiant's move handler).
+    pub const PX_PER_STEP: f32 = 10.;
+
+    /// A ladder opened with the pointer at `x`, on the row of step 1 (or the middle row).
+    pub fn new(steps: Vec<f64>, x: f32) -> Self {
+        let row = steps.iter().position(|s| *s == 1.).unwrap_or(steps.len() / 2);
+        Ladder { steps, anchor_x: x, row }
+    }
+
+    pub fn steps(&self) -> &[f64] {
+        &self.steps
+    }
+
+    /// The highlighted row.
+    pub fn row(&self) -> usize {
+        self.row
+    }
+
+    pub fn step(&self) -> f64 {
+        self.steps.get(self.row).copied().unwrap_or(1.)
+    }
+
+    /// The ladder's height.
+    pub fn height(&self) -> f32 {
+        Self::ROW * self.steps.len() as f32
+    }
+
+    /// The pointer moved to `x` (window), `y` from the ladder's top; `inside` when it is over the ladder. Returns the amount to add, if any: the row under `y`
+    /// (the first whose bottom is below it, else the last) picks the step.
+    pub fn move_to(&mut self, x: f32, y: f32, inside: bool) -> Option<f64> {
+        let n = self.steps.len();
+        if n == 0 {
+            return None;
+        }
+        self.row = (0..n).find(|i| y < Self::ROW * (*i as f32 + 1.)).unwrap_or(n - 1);
+        if inside {
+            self.anchor_x = x;
+            return None;
+        }
+        let whole = ((x - self.anchor_x) / Self::PX_PER_STEP).trunc();
+        if whole == 0. {
+            return None;
+        }
+        self.anchor_x += whole * Self::PX_PER_STEP;
+        Some(f64::from(whole) * self.step())
+    }
+}
+
+/// `value` (as the field shows it) plus `delta`, as the ladder writes it: an integer field truncates the sum toward zero (Radiant's `(int)` of the float sum),
+/// the result stays within the limits, and a float is written without float noise. `None` when `value` is not a number.
+pub fn ladder_value(value: &str, delta: f64, integer: bool, min: Option<f64>, max: Option<f64>) -> Option<String> {
+    let v: f64 = value.replace(',', "").trim().parse().ok()?;
+    let mut next = v + delta;
+    if integer {
+        next = next.trunc();
+    }
+    if let Some(hi) = max {
+        next = next.min(hi);
+    }
+    if let Some(lo) = min {
+        next = next.max(lo);
+    }
+    if integer {
+        return Some(format!("{}", next as i64));
+    }
+    let rounded = (next * 1e9).round() / 1e9;
+    Some(if rounded == 0. { "0".to_owned() } else { format!("{rounded}") })
+}
+
 /// What a [`ScrubNumber`] asks the app to do. It never changes its own value: the app applies these (stepping in
 /// decimal, formatting, undo) and calls [`ScrubNumber::set_value`].
 #[derive(Clone, Debug, PartialEq)]
@@ -159,6 +245,11 @@ pub struct ScrubNumber {
     /// The field's limits: the − or + that would pass one is dimmed and inert.
     min: Option<f64>,
     max: Option<f64>,
+    /// The ladder's steps, when the field has one (`set_ladder`); the middle button opens it.
+    ladder_steps: Option<Vec<f64>>,
+    /// The open ladder: its state, its top-left in the window, and the value it has written so far.
+    ladder: Option<(Ladder, gpui_kit::Point<Pixels>, SharedString)>,
+    integer: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -219,6 +310,9 @@ impl ScrubNumber {
             list_paste: false,
             min: None,
             max: None,
+            ladder_steps: None,
+            ladder: None,
+            integer: false,
             _subscriptions: vec![subscription],
         }
     }
@@ -291,6 +385,100 @@ impl ScrubNumber {
     /// Integers scrub in whole steps even with Alt.
     pub fn set_integer(&mut self, integer: bool) {
         self.scrub = Scrub::new(integer);
+        self.integer = integer;
+    }
+
+    /// Gives the field a [`Ladder`] of these steps (`Ladder::RADIANT` for Radiant's): hold the middle button on the field and drag sideways off the ladder;
+    /// each change is a [`ScrubEvent::Commit`] of the new value. `None` takes it away.
+    pub fn set_ladder(&mut self, steps: Option<Vec<f64>>) {
+        self.ladder_steps = steps;
+    }
+
+    /// Whether the ladder is open.
+    pub fn is_laddering(&self) -> bool {
+        self.ladder.is_some()
+    }
+
+    fn ladder_press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(steps) = self.ladder_steps.clone() else { return };
+        if self.disabled.is_some() || self.typing {
+            return;
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+        self.focus.focus(window, cx);
+        let ladder = Ladder::new(steps, f32::from(event.position.x));
+        // The pointer starts in the middle of the highlighted row.
+        let top = event.position.y - px(Ladder::ROW * (ladder.row() as f32 + 0.5));
+        let left = event.position.x - px(Ladder::WIDTH / 2.);
+        self.ladder = Some((ladder, point(left, top), self.value.clone()));
+        cx.notify();
+    }
+
+    fn ladder_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let (integer, min, max) = (self.integer, self.min, self.max);
+        let Some((ladder, origin, value)) = self.ladder.as_mut() else { return };
+        let x = f32::from(event.position.x - origin.x);
+        let y = f32::from(event.position.y - origin.y);
+        let inside = (0. ..Ladder::WIDTH).contains(&x) && (0. ..ladder.height()).contains(&y);
+        let row = ladder.row();
+        let delta = ladder.move_to(f32::from(event.position.x), y, inside);
+        let changed_row = row != ladder.row();
+        if let Some(next) = delta.and_then(|d| ladder_value(value, d, integer, min, max)) {
+            if next != value.as_ref() {
+                *value = next.clone().into();
+                cx.emit(ScrubEvent::Commit(next.into()));
+            }
+            cx.notify();
+        } else if changed_row {
+            cx.notify();
+        }
+    }
+
+    fn ladder_release(&mut self, cx: &mut Context<Self>) {
+        if self.ladder.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    fn render_ladder(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let (ladder, origin, _) = self.ladder.as_ref()?;
+        let p = Theme::get(cx).palette;
+        let rows: Vec<_> = ladder
+            .steps()
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let on = i == ladder.row();
+                let label = if *s >= 1. { format!("{s}") } else { format!("{s}").trim_start_matches('0').to_owned() };
+                div()
+                    .h(px(Ladder::ROW))
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .border_b_1()
+                    .border_color(p.border.hsla())
+                    .when(on, |d| d.bg(p.accent.hsla()).text_color(p.raised.hsla()))
+                    .child(label)
+            })
+            .collect();
+        Some(
+            deferred(
+                anchored().position(*origin).child(
+                    div()
+                        .w(px(Ladder::WIDTH))
+                        .bg(p.raised.hsla())
+                        .border_1()
+                        .border_color(p.border_strong.hsla())
+                        .rounded(Radius::Sm.px())
+                        .text_color(p.fg.hsla())
+                        .children(rows),
+                ),
+            )
+            .with_priority(1)
+            .into_any_element(),
+        )
     }
 
     /// The range, for the tooltip's second line ("Range 0 – 100"), already formatted by the app.
@@ -626,6 +814,7 @@ impl Render for ScrubNumber {
                 // A quick click can go down and up within one frame, before the window-wide release listener below
                 // exists; the field's own release catches it.
                 .on_mouse_up(MouseButton::Left, cx.listener(Self::scrub_release))
+                .on_mouse_down(MouseButton::Middle, cx.listener(Self::ladder_press))
                 .on_key_down(cx.listener(Self::key_down));
         } else {
             field = field.opacity(0.45);
@@ -655,14 +844,58 @@ impl Render for ScrubNumber {
                 .size_full(),
             );
         }
+        if self.ladder.is_some() {
+            // The ladder follows the pointer anywhere in the window until the middle button comes up.
+            let (moved, released) = (cx.entity(), cx.entity());
+            field = field.child(
+                canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| {
+                        let moved = moved.clone();
+                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Capture {
+                                moved.update(cx, |this, cx| this.ladder_move(event, cx));
+                            }
+                        });
+                        let released = released.clone();
+                        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Capture && event.button == MouseButton::Middle {
+                                released.update(cx, |this, cx| this.ladder_release(cx));
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .size_full(),
+            );
+        }
         let _ = window;
-        field.into_any_element()
+        let ladder = self.render_ladder(cx);
+        div().w_full().child(field).children(ladder).into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ladder_steps_by_the_row_under_the_pointer_every_ten_px_off_the_ladder() {
+        // Radiant's SpinBoxLadder move handler (0x1409BE310): row by y, anchor follows the pointer over the ladder, (dx * 0.1) truncated steps off it.
+        let mut l = Ladder::new(Ladder::RADIANT.to_vec(), 100.);
+        assert_eq!(l.step(), 1.);
+        assert_eq!(l.move_to(140., 130., true), None, "over the ladder: no change, the anchor follows");
+        assert_eq!(l.move_to(149., 130., false), None);
+        assert_eq!(l.move_to(165., 130., false), Some(2.));
+        assert_eq!(l.move_to(169., 130., false), None, "the remainder carries: 9 px past the new anchor");
+        assert_eq!(l.move_to(171., 10., false), Some(1000.), "row 0 is 1000");
+        assert_eq!(l.move_to(150., 999., false), Some(-0.02), "below the last row: the last step");
+        assert_eq!(ladder_value("5", 2.7, true, None, Some(6.)).as_deref(), Some("6"));
+        assert_eq!(ladder_value("5", -0.5, true, None, None).as_deref(), Some("4"));
+        assert_eq!(ladder_value("0.1", 0.2, false, None, None).as_deref(), Some("0.3"));
+        assert_eq!(ladder_value("1,000", 1.0, false, Some(0.), None).as_deref(), Some("1001"));
+        assert_eq!(ladder_value("x", 1.0, false, None, None), None);
+    }
 
     #[test]
     fn a_click_inside_the_dead_zone_stays_a_click() {
