@@ -290,6 +290,9 @@ impl MenuView {
             .as_ref()
             .and_then(find)
             .or_else(|| find(&self.focus))
+            // On the menu's first frame its own handle isn't in the drawn tree yet; what had focus when it opened is,
+            // so the keys show from the first frame instead of popping in on the second.
+            .or_else(|| self.previous_focus.as_ref().and_then(find))
             .or_else(|| window.highest_precedence_binding_for_action_in_context(action, gpui_kit::KeyContext::default()))?;
         Some(key_label(binding.keystrokes().first()?.as_keystroke()).into())
     }
