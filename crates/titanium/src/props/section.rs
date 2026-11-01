@@ -259,9 +259,9 @@ impl RenderOnce for RailItem {
     }
 }
 
-/// The header of a section that folds: one 38 px row with the chevron, the title, a dim count after it ("4 fields")
-/// and a status at the right ("all default"), all on one centre line. When open, its bottom corners square off to
-/// meet the section's body.
+/// The header of a section that folds: one 38 px row with the title, its caret right after it, a dim count
+/// ("4 fields") and a status at the right ("all default"), all on one centre line. It draws no box of its own: the
+/// section's rows sit straight under it, and the app separates sections with a hairline.
 ///
 /// # Use when
 /// A category the form folds away until something in it is set.
@@ -305,7 +305,6 @@ impl RenderOnce for CollapsibleHeader {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = Theme::get(cx).palette;
         let focus = crate::focus::handle(&self.id, self.on_toggle.is_some(), window, cx);
-        let radius = Radius::Md.px();
         let hover = p.hover.hsla();
         let chevron = if self.open { Icon::ChevronDown.xsmall() } else { Icon::ChevronRight.xsmall() };
         let mut row = div()
@@ -322,26 +321,20 @@ impl RenderOnce for CollapsibleHeader {
             .gap(Space::S2_5.px())
             .px(Space::S3.px())
             .focus_ring(cx)
-            .border_color(p.border.hsla())
-            .bg(p.card.hsla())
-            .rounded_t(radius)
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
-            .child(div().flex_none().text_color(p.muted.hsla()).child(chevron))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .items_center()
-                    .gap(Space::S2.px())
+                    .gap(Space::S1_5.px())
                     .child(div().min_w_0().child(text(Text::BodyStrong, self.title).truncate()))
-                    .children(self.count.map(|c| div().flex_none().child(text(Text::MonoSmall, c).fg(Fg::Subtle)))),
+                    .child(div().flex_none().text_color(p.muted.hsla()).child(chevron))
+                    .children(self.count.map(|c| div().flex_none().ml(Space::S1.px()).child(text(Text::MonoSmall, c).fg(Fg::Subtle)))),
             )
             .children(self.status.map(|s| div().flex_none().child(text(Text::MonoSmall, s).fg(Fg::Subtle))));
-        if !self.open {
-            row = row.rounded_b(radius);
-        }
         if let Some(handler) = self.on_toggle {
             let key = handler.clone();
             row = row.on_click(move |_, window, cx| handler(window, cx)).on_key_down(move |event, window, cx| {
