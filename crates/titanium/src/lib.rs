@@ -68,9 +68,13 @@ pub fn init(theme: theme::ThemeId, cx: &mut App) {
     // Titanium's own window root: its text face and colours on every window, then the dialog layer above them.
     theme::register_root(cx);
     dialog_layer::init(cx);
-    // Lilex (OFL) is bundled so data text is identical on every machine. Segoe UI Variable is the system
-    // UI face. Sora is pending a TTF build of the font (only woff2 is available locally).
+    // Barlow (UI text, the four weights the kit sets) and Lilex (data) are bundled (OFL), so text is identical on
+    // every machine. Display text is the system's Segoe UI Variable Display until Sora's TTF is bundled.
     let fonts = vec![
+        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-Regular.ttf").as_slice()),
+        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-Medium.ttf").as_slice()),
+        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-SemiBold.ttf").as_slice()),
+        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-Bold.ttf").as_slice()),
         std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Lilex-Regular.ttf").as_slice()),
         std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Lilex-Medium.ttf").as_slice()),
     ];

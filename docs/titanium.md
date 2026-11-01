@@ -19,7 +19,7 @@ under the hand.
 |---|---|
 | Matte and soft | Surfaces separate by gentle tone steps and 1 px hairlines. Dark themes sit at 22–31% lightness, never near-black, and intents are desaturated so nothing glares on a long session. Shadows only on things that float above the window (menus, dialogs, toasts). No gradients and no glass, except the Mica window backdrop. |
 | One colour, one meaning | Teal = primary action, focus and selection. Amber = changed or warning. Rose = problem or destructive. Green = succeeded. Neutral = everything else. A hue never decorates. |
-| Data is mono | Paths, asset names, log output, numbers in tables and dvars use Lilex with tabular figures. Prose and labels use Segoe UI Variable. Titles use Sora. |
+| Data is mono | Paths, asset names, log output, numbers in tables and dvars use Lilex with tabular figures. Prose and labels use Barlow. Titles use Sora. |
 | Quiet chrome, loud state | Toolbars and headers recede (muted text, ghost buttons). State that matters (building, errors, the game running) gets the only colour on screen. |
 | Dense, then generous | Tool surfaces use the default 28 px control height and 4 px rhythm. Dialogs and empty states breathe (24 px padding, 20 px titles). |
 | Instant | No motion on content. Overlays fade and slide 4 px in 120 ms ease-out and leave in 80 ms. Everything else changes on the next frame. |
@@ -83,11 +83,11 @@ The test lives in `crates/titanium/tests/tokens.rs`, and changing a token withou
 
 | Role | Face | Why |
 |---|---|---|
-| UI text (`Body`, `Caption`, `Subhead`, labels) | **Segoe UI Variable** (system; falls back to Segoe UI on Windows 10) | GPUI renders through DirectWrite, so this gets the same hinting and metrics as Explorer and Visual Studio. That is most of what "feels native" comes down to, and it ships nothing. |
+| UI text (`Body`, `Caption`, `Subhead`, labels) | **Barlow** (bundled, OFL; 400 · 500 · 600 · 700) | Narrow, so dense rows and tables hold more, and the same text face as Datum, so the products read as one family. Bundled, so it is identical on every machine. |
 | Display (`Title`, `Display`, the wordmark) | **Segoe UI Variable Display** today; **Sora** (OFL) once its TTF is bundled | The BO3 mod tools brand face. It's distinctive at 19–24 px but too wide for dense 13 px UI, so it's used for display sizes only. `tokens.rs` (`Face::Display`) is the truth for which one is live. |
 | Data (`Mono`, `MonoSmall`) | **Lilex** (bundled, OFL; ligatures off) | Built on IBM Plex Mono: tabular figures, clear `0/O` and `1/l`. The mono face across the products (Datum, Zed). |
 
-Lilex loads through Titanium's `AssetSource` (Sora will, when its TTF is added). Segoe can't be redistributed, so snapshot baselines are
+Barlow and Lilex load through Titanium's `AssetSource` (Sora will, when its TTF is added). Display text is still Segoe, which can't be redistributed, so snapshot baselines are
 generated on one reference machine (Windows 11), and T3 runs there.
 
 ## Component model

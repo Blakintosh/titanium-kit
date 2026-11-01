@@ -113,7 +113,7 @@ pub struct Settings {
 }
 
 /// Proper nouns every app shares.
-const KIT_PROPER_NOUNS: &[&str] = &["Titanium", "Windows", "GPUI", "Mica", "Segoe UI", "Lilex", "Sora"];
+const KIT_PROPER_NOUNS: &[&str] = &["Titanium", "Windows", "GPUI", "Mica", "Segoe UI", "Barlow", "Lilex", "Sora"];
 
 /// Types whose associated functions take user-facing text.
 const KIT_LABEL_TYPES: &[&str] = &[
