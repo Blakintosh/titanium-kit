@@ -207,8 +207,13 @@ sh tools/check.sh                        # kit and tests, lint selftest, doc-che
 titanium-lint lint                       # in an app: the syn rules
 titanium-lint gen-clippy --check         # in an app: the clippy.toml files are not stale
 cargo test -p titanium                   # tokens, contrast, field keys, shell
-chase golden <story>                     # no unintended visual diffs
+chase sweep --out before                 # on main: every story in every theme, one process, seconds
+chase sweep --out after                  # on your branch
+chase review after before                # the changed shots side by side; click what's wrong to note it
 ```
+
+Show the owner `chase review` rather than single screenshots. Their notes land in `after/notes.json`, each with the story,
+the theme and the element's chase selector: fix each one, re-sweep, and tick it done on the page.
 
 A rule is never silenced to get a build through unless the line is a deliberate exception and says why.
 

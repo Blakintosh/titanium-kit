@@ -205,6 +205,29 @@ SAME    graphite-run-target-menu.png is identical to graphite-batch.png: the s
   name every run. The pointer rests on the status bar before shots, so no hover or tooltip timing leaks in. States
   that move on their own (a build in progress) are checked by scenarios, not frames.
 
+### Reviewing the gallery: `chase sweep` and `chase review`
+
+`chase sweep --out <dir> [--themes graphite,light] [--only button/]` runs `titanium-story --sweep` beside chase: one
+process selects every story in every theme, waits two frames, and saves `<theme>/<story>.png` with the semantic tree
+beside it as `.json` (`{"scale", "nodes"}`), plus `sweep.json` listing the shots. 216 shots take about 2 s; launching
+the gallery once per shot took 71 s for 108. The frames are the same: a sweep and `chase launch` + `chase shot` matched
+pixel for pixel on all 108 shots of Graphite and Light. `TITANIUM_THEMES` is read before the first frame, so a sweep
+can try a token change without a rebuild.
+
+`chase review <sweep> [<old-sweep>] [--port 8791]` serves a page on 127.0.0.1 for a person to look at the result:
+
+- **Compare.** With an old sweep, each shot shows old | new | changed pixels (`chase diff`'s threshold), changed and
+  new shots first. Holding O over a new shot shows the old one in its place.
+- **Point.** Hovering a new shot outlines the element under the pointer with its role, label and id, from the tree
+  saved beside the shot. Clicking takes a note on it.
+- **Notes.** They save to `<sweep>/notes.json`: story, theme, chase selector (`#story/busy`, or role and label when
+  there's no id), bounds, the clicked point and the text. Whoever fixes them reads that file, re-sweeps into a new
+  folder and reviews it against the last; notes stay with the sweep they were written on. "Copy as Markdown" puts
+  the open ones on the clipboard for a chat.
+
+The sweep shows stories at rest. States reached by input (an open menu, a hovered tooltip) still need a scenario and
+`chase shot`.
+
 Rules learned building it:
 - **Probes find each other beside the exe.** The probe and the CLI meet in `chase-sessions` next to their exe
   (`target/debug`, `target/release`). Share intermediate artifacts between workspaces with cargo's `build.build-dir`,
