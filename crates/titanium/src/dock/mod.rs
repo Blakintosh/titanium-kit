@@ -1,0 +1,438 @@
+//! `titanium::dock`: windows the user arranges, on gpui-base's `DockArea`. Base owns the layout (a tree of splits and
+//! tab groups per region, with stable ids), dragging tabs between groups and beside them, resizing, zoom and saving
+//! the layout. Titanium adds:
+//!
+//! - **The look.** Tab groups get a [`TabStrip`](crate::tabs::TabStrip), dividers Titanium's resize handle, drops the
+//!   accent placeholder (`skin`).
+//! - **Floating windows.** A tab let go outside the dock, or "Float" on its menu, moves the pane into a tool window of
+//!   its own holding a small `DockArea`. "Dock" (or closing the window's last tab and showing it again) puts it back.
+//! - **Homes.** A pane closed and shown again ([`Dock::show`]) goes back where it was: its tab group if that still
+//!   exists, else beside a pane it used to share a group with, else its region; a pane closed while floating floats
+//!   again where it was.
+//!
+//! A pane is an entity implementing base's `Panel` (behaviour, saved state) and [`Pane`] (its tab), handed to the dock
+//! as [`pane`]`(entity)`. Homes are kept by `panel_name`, so they suit tool panes, of which there is one each.
+
+mod float;
+mod skin;
+mod stories;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use gpui_kit::{
+    AnyView, AnyWindowHandle, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Point, Pixels, SharedString, Subscription,
+    WeakEntity, Window,
+};
+use serde::{Deserialize, Serialize};
+
+pub use gpui_kit::base::dock::{
+    DockArea, DockAreaState, DockLayout, DockPlacement, InsertTarget, NodeId, PaneRef, Panel, PanelBuildContext, PanelEvent, PanelId,
+    PanelRegistry, PanelState, PanelView, TabGroup,
+};
+pub(crate) use stories::stories;
+
+use crate::tabs::Tab;
+use float::Float;
+
+/// The size a pane gets when it floats out of the dock.
+pub const FLOAT_SIZE: (f32, f32) = (360., 280.);
+
+/// A pane the dock can hold: base's [`Panel`] (behaviour and saved state) and the tab it shows.
+pub trait Pane: Panel {
+    /// The pane's tab: its title, and a glyph, changed mark or menu if it has them. The dock adds Float (or Dock)
+    /// and Close to the menu, and drops the close mark when the pane isn't closable.
+    fn tab(&self, cx: &App) -> Tab;
+}
+
+/// The presentation half behind a [`PaneHandle`]: what the skin asks of a pane that base's `PanelView` can't say.
+trait PaneView: PanelView {
+    fn tab(&self, cx: &App) -> Tab;
+    fn remove_from(&self, area: &Entity<DockArea>, window: &mut Window, cx: &mut App);
+}
+
+impl<P: Pane> PaneView for Entity<P> {
+    fn tab(&self, cx: &App) -> Tab {
+        self.read(cx).tab(cx)
+    }
+    fn remove_from(&self, area: &Entity<DockArea>, window: &mut Window, cx: &mut App) {
+        let pane = self.clone();
+        area.update(cx, |area, cx| area.remove_panel(pane, window, cx));
+    }
+}
+
+/// A pane as the dock holds it: base's `PanelView` by delegation, and the tab the skin draws (recovered from base's
+/// handle with [`PaneHandle::of`], since base's trait object can't be turned back into ours).
+#[derive(Clone)]
+pub struct PaneHandle(Arc<dyn PaneView>);
+
+impl PaneHandle {
+    pub fn new<P: Pane>(pane: Entity<P>) -> Self {
+        PaneHandle(Arc::new(pane))
+    }
+    /// The handle behind one of base's, or `None` for a panel handed to base unwrapped (the skin then shows its
+    /// `panel_name`).
+    pub fn of(panel: &Arc<dyn PanelView>) -> Option<&PaneHandle> {
+        panel.as_any().downcast_ref::<PaneHandle>()
+    }
+    pub fn tab(&self, cx: &App) -> Tab {
+        self.0.tab(cx)
+    }
+}
+
+/// `entity` as the dock holds it: pass this to `DockLayout::panel_view`, `DockArea::add_panel_view` or
+/// [`Dock::show`].
+pub fn pane<P: Pane>(entity: Entity<P>) -> Arc<dyn PanelView> {
+    Arc::new(PaneHandle::new(entity))
+}
+
+impl PanelView for PaneHandle {
+    fn panel_name(&self, cx: &App) -> &'static str {
+        self.0.panel_name(cx)
+    }
+    fn panel_id(&self, cx: &App) -> PanelId {
+        self.0.panel_id(cx)
+    }
+    fn closable(&self, cx: &App) -> bool {
+        self.0.closable(cx)
+    }
+    fn zoomable(&self, cx: &App) -> bool {
+        self.0.zoomable(cx)
+    }
+    fn visible(&self, cx: &App) -> bool {
+        self.0.visible(cx)
+    }
+    fn set_active(&self, active: bool, window: &mut Window, cx: &mut App) {
+        self.0.set_active(active, window, cx);
+    }
+    fn set_zoomed(&self, zoomed: bool, window: &mut Window, cx: &mut App) {
+        self.0.set_zoomed(zoomed, window, cx);
+    }
+    fn on_added_to(&self, group: WeakEntity<TabGroup>, window: &mut Window, cx: &mut App) {
+        self.0.on_added_to(group, window, cx);
+    }
+    fn on_removed(&self, window: &mut Window, cx: &mut App) {
+        self.0.on_removed(window, cx);
+    }
+    fn view(&self) -> AnyView {
+        self.0.view()
+    }
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.0.focus_handle(cx)
+    }
+    fn dump(&self, cx: &App) -> PanelState {
+        self.0.dump(cx)
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+/// Where a pane was docked: its region, its tab group while the app runs, its place in the group and the panes it
+/// shared the group with (the way back when the group is gone, or after a restart).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DockedHome {
+    pub placement: DockPlacement,
+    #[serde(skip)]
+    pub group: Option<NodeId>,
+    pub index: usize,
+    pub neighbours: Vec<String>,
+}
+
+/// Where a pane floated: its window's top-left in logical screen px, and its size.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FloatHome {
+    pub origin: (f32, f32),
+    pub size: (f32, f32),
+}
+
+/// Where a pane goes when it is shown again.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Home {
+    /// The last place it was docked. "Dock" on a floating pane goes here.
+    pub docked: Option<DockedHome>,
+    /// The last window it floated in.
+    pub floating: Option<FloatHome>,
+    /// Whether it was floating when it was last seen; [`Dock::show`] floats it again.
+    pub floated: bool,
+}
+
+/// A dock as saved: the main area, each floating window and every pane's home.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DockSnapshot {
+    pub area: DockAreaState,
+    pub floats: Vec<FloatSnapshot>,
+    pub homes: HashMap<String, Home>,
+}
+
+/// One floating window as saved.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FloatSnapshot {
+    pub origin: (f32, f32),
+    pub size: (f32, f32),
+    pub area: DockAreaState,
+}
+
+/// What the dock reports: save the layout ([`Dock::dump`]) on `Changed`, debounced.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DockEvent {
+    Changed,
+}
+
+/// Windows the user arranges: base's `DockArea` in Titanium's look, with floating windows and homes.
+///
+/// # Use when
+/// Tool windows the user tabs together, splits and floats out (Lidar's Entities, Camera, Output; Apex's panes).
+/// # Don't use when
+/// A fixed pair of panes: use `SizedPane` and `Splitter`, or `VerticalSplit`.
+/// # Example
+/// ```ignore
+/// let dock = cx.new(|cx| Dock::new("dock", window, cx));
+/// dock.update(cx, |dock, cx| dock.area().update(cx, |area, cx| {
+///     area.set_center(DockLayout::h_split().child(DockLayout::tabs().panel_view(pane(entities), cx), None), window, cx)
+/// }));
+/// ```
+pub struct Dock {
+    id: SharedString,
+    area: Entity<DockArea>,
+    /// The window the dock is drawn in; floating windows act on the dock through it.
+    window: AnyWindowHandle,
+    floats: Vec<Float>,
+    homes: HashMap<String, Home>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<DockEvent> for Dock {}
+
+impl Dock {
+    pub fn new(id: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let id = id.into();
+        let skin = skin::Skin::new(id.clone(), cx.entity().downgrade(), false);
+        let area = cx.new(|cx| DockArea::new(id.clone(), None, window, cx).with_renderer(skin));
+        let changed = cx.subscribe(&area, |dock, area, event, cx| {
+            if matches!(event, gpui_kit::base::dock::DockEvent::LayoutChanged) {
+                dock.note_places(&area, cx);
+                cx.emit(DockEvent::Changed);
+            }
+        });
+        Dock { id, area, window: window.window_handle(), floats: Vec::new(), homes: HashMap::new(), _subscriptions: vec![changed] }
+    }
+
+    /// The main area: lay it out with `set_center` / `set_dock`, or drive it directly.
+    pub fn area(&self) -> &Entity<DockArea> {
+        &self.area
+    }
+
+    /// Where `name` goes when shown again, if it has been placed before.
+    pub fn home(&self, name: &str) -> Option<&Home> {
+        self.homes.get(name)
+    }
+
+    /// Whether the pane is in the dock or one of its floating windows.
+    pub fn is_shown(&self, panel: PanelId, cx: &App) -> bool {
+        self.area.read(cx).panel(panel).is_some() || self.floats.iter().any(|f| f.holds(panel, cx))
+    }
+
+    /// Shows `pane`: brings it forward if it is already shown, else puts it back where it was last (its home), else
+    /// into the centre.
+    pub fn show(&mut self, pane: Arc<dyn PanelView>, window: &mut Window, cx: &mut Context<Self>) {
+        let id = pane.panel_id(cx);
+        if self.area.read(cx).panel(id).is_some() {
+            self.area.update(cx, |area, cx| area.select_panel(id, window, cx));
+            return;
+        }
+        if let Some(float) = self.floats.iter().find(|f| f.holds(id, cx)) {
+            float.bring_forward(id, cx);
+            return;
+        }
+        let name = pane.panel_name(cx).to_owned();
+        let home = self.homes.get(&name).cloned().unwrap_or_default();
+        if home.floated {
+            let at = home.floating.unwrap_or(FloatHome { origin: self.default_float_origin(window), size: FLOAT_SIZE });
+            self.open_float(vec![pane], at, cx);
+            return;
+        }
+        self.dock_at(pane, home.docked.as_ref(), window, cx);
+    }
+
+    /// Puts a pane that isn't in the main area into it, at `home` if it can.
+    fn dock_at(&mut self, pane: Arc<dyn PanelView>, home: Option<&DockedHome>, window: &mut Window, cx: &mut Context<Self>) {
+        let id = pane.panel_id(cx);
+        let placement = home.map_or(DockPlacement::Center, |h| h.placement);
+        let target = home.and_then(|home| self.home_target(home, cx));
+        self.area.update(cx, |area, cx| {
+            let placement = if placement == DockPlacement::Center || area.has_dock(placement) { placement } else { DockPlacement::Center };
+            area.add_panel_view(pane, placement, None, window, cx);
+            if let Some(target) = target {
+                area.move_panel(id, target, window, cx);
+            }
+            area.select_panel(id, window, cx);
+        });
+    }
+
+    /// The tab group to go back into: the one the pane left if it is still there, else the group of a pane it used
+    /// to share one with.
+    fn home_target(&self, home: &DockedHome, cx: &App) -> Option<InsertTarget> {
+        let area = self.area.read(cx);
+        let tree = area.layout(home.placement)?;
+        if let Some(node) = home.group.filter(|g| tree.find_node(*g).is_some()) {
+            return Some(InsertTarget::Tabs { node, ix: Some(home.index), activate: true });
+        }
+        // The group is gone: join a former neighbour, on the side of it the pane was on (`neighbours` is in tab order
+        // without the pane, which sat at `index`).
+        let (old, node, ix) = home.neighbours.iter().enumerate().find_map(|(old, name)| {
+            let panel = tree.panels().find(|p| area.panel(*p).is_some_and(|v| v.panel_name(cx) == name))?;
+            let node = tree.find_panel_node(panel)?;
+            let PaneRef::Tabs { panels, .. } = tree.find_node(node)?.kind() else { return None };
+            Some((old, node, panels.iter().position(|p| *p == panel)?))
+        })?;
+        Some(InsertTarget::Tabs { node, ix: Some(if old < home.index { ix + 1 } else { ix }), activate: true })
+    }
+
+    /// Moves a docked pane into a floating window whose top-left is `origin` (logical screen px), or near the dock's
+    /// window when `None`.
+    pub fn float(&mut self, panel: PanelId, origin: Option<Point<Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.area.read(cx).panel(panel).cloned() else { return };
+        let name = pane.panel_name(cx).to_owned();
+        let size = self.homes.get(&name).and_then(|h| h.floating).map_or(FLOAT_SIZE, |f| f.size);
+        let origin = origin.map_or_else(|| self.default_float_origin(window), |p| (p.x.into(), p.y.into()));
+        remove(&pane, &self.area, window, cx);
+        self.open_float(vec![pane], FloatHome { origin, size }, cx);
+    }
+
+    /// Puts a floating pane back in the dock, where it was last docked.
+    pub fn dock(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.floats.iter().position(|f| f.holds(panel, cx)) else { return };
+        let Some(pane) = self.floats[index].take(panel, cx) else { return };
+        let name = pane.panel_name(cx).to_owned();
+        let home = self.homes.entry(name).or_default();
+        home.floated = false;
+        let docked = home.docked.clone();
+        self.dock_at(pane, docked.as_ref(), window, cx);
+        self.drop_empty_floats(cx);
+    }
+
+    /// Closes a floating pane (its window goes when it was the last); shown again, it floats there again.
+    pub fn close_floating(&mut self, panel: PanelId, cx: &mut Context<Self>) {
+        let Some(index) = self.floats.iter().position(|f| f.holds(panel, cx)) else { return };
+        if self.floats[index].take(panel, cx).is_some() {
+            self.drop_empty_floats(cx);
+        }
+    }
+
+    fn default_float_origin(&self, window: &Window) -> (f32, f32) {
+        let b = window.bounds();
+        (f32::from(b.origin.x) + 80., f32::from(b.origin.y) + 80.)
+    }
+
+    fn open_float(&mut self, panes: Vec<Arc<dyn PanelView>>, at: FloatHome, cx: &mut Context<Self>) {
+        for pane in &panes {
+            let home = self.homes.entry(pane.panel_name(cx).to_owned()).or_default();
+            home.floated = true;
+            home.floating = Some(at);
+        }
+        let dock = cx.entity().downgrade();
+        let id = SharedString::from(format!("{}-float-{}", self.id, self.floats.len()));
+        match Float::open(id, dock, panes, at, cx) {
+            Ok(float) => self.floats.push(float),
+            Err(error) => report(&format!("titanium::dock: could not open a floating window: {error:#}")),
+        }
+        cx.emit(DockEvent::Changed);
+    }
+
+    /// A floating window closed by its own close button: its panes close, remembering they floated there.
+    pub(crate) fn float_closed(&mut self, window: AnyWindowHandle, at: FloatHome, names: Vec<String>, cx: &mut Context<Self>) {
+        for name in names {
+            let home = self.homes.entry(name).or_default();
+            home.floated = true;
+            home.floating = Some(at);
+        }
+        self.floats.retain(|f| f.window() != window);
+        cx.emit(DockEvent::Changed);
+    }
+
+    fn drop_empty_floats(&mut self, cx: &mut Context<Self>) {
+        let (empty, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.floats).into_iter().partition(|f| f.is_empty(cx));
+        self.floats = kept;
+        for float in empty {
+            float.close(cx);
+        }
+        cx.emit(DockEvent::Changed);
+    }
+
+    /// Records where every docked pane is, so each one closed can be put back.
+    fn note_places(&mut self, area: &Entity<DockArea>, cx: &App) {
+        let area = area.read(cx);
+        for placement in [DockPlacement::Center, DockPlacement::Left, DockPlacement::Right, DockPlacement::Bottom] {
+            let Some(tree) = area.layout(placement) else { continue };
+            tree.root().walk(&mut |node| {
+                let PaneRef::Tabs { panels, .. } = node.kind() else { return };
+                let names: Vec<String> = panels.iter().filter_map(|p| area.panel(*p)).map(|p| p.panel_name(cx).to_owned()).collect();
+                for (index, name) in names.iter().enumerate() {
+                    let neighbours = names.iter().filter(|n| *n != name).cloned().collect();
+                    let home = self.homes.entry(name.clone()).or_default();
+                    home.docked = Some(DockedHome { placement, group: Some(node.id()), index, neighbours });
+                    home.floated = false;
+                }
+            });
+        }
+    }
+
+    /// The dock as saved: the main area, the floating windows and the homes.
+    pub fn dump(&self, cx: &App) -> DockSnapshot {
+        DockSnapshot {
+            area: self.area.read(cx).dump(cx),
+            floats: self.floats.iter().map(|f| f.dump(cx)).collect(),
+            homes: self.homes.clone(),
+        }
+    }
+
+    /// Restores a saved dock: its panes are rebuilt through base's `PanelRegistry`, as `DockArea::load` does.
+    pub fn load(&mut self, snapshot: DockSnapshot, window: &mut Window, cx: &mut Context<Self>) -> anyhow::Result<()> {
+        self.homes = snapshot.homes;
+        self.area.update(cx, |area, cx| area.load(snapshot.area, window, cx))?;
+        for float in std::mem::take(&mut self.floats) {
+            float.close(cx);
+        }
+        for saved in snapshot.floats {
+            let at = FloatHome { origin: saved.origin, size: saved.size };
+            let dock = cx.entity().downgrade();
+            let id = SharedString::from(format!("{}-float-{}", self.id, self.floats.len()));
+            match Float::open_saved(id, dock, saved.area, at, cx) {
+                Ok(float) => self.floats.push(float),
+                Err(error) => report(&format!("titanium::dock: could not restore a floating window: {error:#}")),
+            }
+        }
+        Ok(())
+    }
+
+    /// The window the dock is drawn in.
+    pub(crate) fn window(&self) -> AnyWindowHandle {
+        self.window
+    }
+}
+
+/// Takes `pane` out of `area`, by its concrete type when it is one of ours.
+fn remove(pane: &Arc<dyn PanelView>, area: &Entity<DockArea>, window: &mut Window, cx: &mut App) {
+    if let Some(handle) = PaneHandle::of(pane) {
+        handle.0.remove_from(area, window, cx);
+    }
+}
+
+/// Runs `f` on the dock in the dock's own window, after the current update: a floating window's menu acts on the
+/// main area, whose methods want the window it is drawn in.
+pub(crate) fn in_dock_window(dock: WeakEntity<Dock>, cx: &mut App, f: impl FnOnce(&mut Dock, &mut Window, &mut Context<Dock>) + 'static) {
+    cx.defer(move |cx| {
+        let Some(entity) = dock.upgrade() else { return };
+        let window = entity.read(cx).window();
+        let _ = window.update(cx, |_, window, cx| entity.update(cx, |dock, cx| f(dock, window, cx)));
+    });
+}
+
+/// A floating window that couldn't open: the dock has no log sink, so it goes to stderr (as a bad theme file does).
+fn report(message: &str) {
+    #[allow(clippy::print_stderr)]
+    {
+        eprintln!("{message}");
+    }
+}

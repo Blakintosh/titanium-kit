@@ -31,7 +31,7 @@ fn indicator(state: ResizeHandleState) -> (Pixels, f32) {
     }
 }
 
-fn render(handle: &ResizeHandleContext, window: &mut Window, cx: &mut App) -> AnyElement {
+pub(crate) fn render(handle: &ResizeHandleContext, window: &mut Window, cx: &mut App) -> AnyElement {
     let p = Theme::get(cx).palette;
     let axis = handle.axis();
     let (target_length, target_opacity) = indicator(handle.state());

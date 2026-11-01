@@ -9,7 +9,6 @@ pub mod color;
 pub mod controls;
 pub mod dialog;
 pub mod dock;
-pub mod dock_view;
 pub mod field;
 pub mod flyout;
 pub mod flow_list;
@@ -136,8 +135,7 @@ pub mod prelude {
     pub use crate::tree::has_focus as tree_has_focus;
     pub use crate::chips::{Chip, ChipEvent, ChipSearchField};
     pub use crate::tabs::{Tab, TabDrag, TabEvent, TabStrip, middle_trim};
-    pub use crate::dock::{Area, AreaId, Axis, DockEvent, DockNode, DockTree, DropTarget, Floating, PaneId, Side, Split};
-    pub use crate::dock_view::DockView;
+    pub use crate::dock::{Dock, DockEvent, DockLayout, DockPlacement, DockSnapshot, Home, Pane, PaneHandle, pane};
     pub use crate::theme::Kind;
     pub use crate::splitter::{CollapsedPane, Edge, SizedPane, Splitter};
     pub use crate::slider::{Slider, SliderChange, SliderMark, SliderMarks};

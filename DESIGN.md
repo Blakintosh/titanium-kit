@@ -73,7 +73,7 @@ From `crates/titanium/src/tokens.rs`. Only these values exist; a screen names a 
 - **Text** (size/line height, px): `Micro` 11/14, `Caption` 12/16, `Body` 13/18, `BodyStrong` 13/18, `Subhead` 15/20, `SectionHeading` 14.5/20, `Overline` 10.5/14, `Title` 19/26, `Display` 22/30, `Mono` 12.5/20, `MonoSmall` 12/16
 - **Width** (px): `FieldShort` 160, `FieldMedium` 260, `Picker380` 380, `Picker430` 430, `Dialog430` 430, `Dialog480` 480, `Dialog560` 560, `Wide` 960, `StepsColumn` 300, `IconSlot` 28, `Aside` 320, `Sidebar` 300, `Column72` 72, `Column96` 96, `Column56` 56, `Column128` 128, `Column120` 120, `SectionRail` 212
 
-### Components (103): the closed list
+### Components (102): the closed list
 
 Every public struct that renders. If a screen needs one that isn't here, it is added to the kit (rustdoc with `# Use when`, `# Don't use when` and `# Example`, and a story), never built in the app.
 
@@ -81,7 +81,6 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `chips`: `ChipSearchField`
 - `controls`: `Badge`, `Checkbox`, `Dot`, `EmptyState`, `FilterChip`, `Kbd`, `ProgressLine`, `Segmented`, `StatusPill`
 - `dialog`: `Field`
-- `dock_view`: `DockView`
 - `field`: `SearchField`, `TextField`
 - `flow_list`: `FlowList`
 - `flyout`: `FlyoutButton`
@@ -123,7 +122,7 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `viewport_ui`: `OverlayChip`, `OverlayGroup`, `OverlayText`, `ViewportFrame`
 - `workspace`: `Column`, `TopRow`, `WorkArea`
 
-### Variants (60 public enums): the closed lists
+### Variants (55 public enums): the closed lists
 
 The complete unions from the code. An unlisted variant, size or option is a bug, not an option.
 
@@ -131,7 +130,6 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 |---|---|---|---|
 | `Align` | `primitives` | `Start`, `Center`, `End`, `Stretch` |  |
 | `AreaHeight` | `media` | `Short`, `Tall` | How tall a `TextArea` is. |
-| `Axis` | `dock` | `Row`, `Column` | Which way a split lays its children. |
 | `Border` | `theme` | `Default`, `Strong` |  |
 | `Browse` | `props::path` | `Ready`, `Disabled` | The Browse button's state. |
 | `ButtonKind` | `button` | `Primary`, `Secondary`, `Ghost`, `Danger`, `Link` | The kinds. A dialog has exactly one `Primary`. `Link` is for names that open something (asset names: mono). |
@@ -142,9 +140,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `ChoiceEvent` | `props::choice` | `Pick` | The user picked an option (by index). Only the user's actions emit it: a key, a click in the list, type-ahead. |
 | `ColorEvent` | `props::color` | `Change` | The user moved the colour. `continuous` is true for the square, the strips and their arrow keys (a drag, or a run |
 | `ControlSize` | `tokens` | `Compact`, `Default`, `Large` | Control heights. The hit area is never below 24 × 24. |
-| `DockEvent` | `dock` | `Select`, `Close`, `Move`, `Resize` | What a dock's view reports; [`DockTree::apply`] does it. |
-| `DockNode` | `dock` | `Split`, `Area` | A node of the tree. |
-| `DropTarget` | `dock` | `Tabs`, `Beside`, `Edge`, `Float` | Where a dragged tab goes. |
+| `DockEvent` | `dock::mod` | `Changed` | What the dock reports: save the layout ([`Dock::dump`]) on `Changed`, debounced. |
 | `Edge` | `splitter` | `Leading`, `Trailing` | Which pane the handle sizes. |
 | `Fg` | `theme` | `Default`, `Muted`, `Subtle`, `OnIntent` | Text colours. |
 | `Icon` | `icon` | `Build`, `Check`, `ChevronDown`, `ChevronRight`, `Close`, `Folder`, `Logo`, `Link`, `Upload`, `Star`, `Filter`, `Sun`, `Error`, `Info`, `Minus`, `Square`, `More`, `Play`, `Plus`, `Search`, `Warning`, `Download`, `CircleCheck`, `CircleDashed`, `AppWindow`, `Undo`, `Redo`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Ban`, `Pause`, `StepBack`, `StepForward`, `Lock`, `Unlock`, `Maximize`, `Restore`, `PopOut`, `EyeOff`, `Material`, `Dot`, `PanelOpen` |  |
@@ -173,7 +169,6 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `RowHeight` | `list` | `Single`, `Double` | A fixed height for every row, when rows shouldn't take the first row's. |
 | `ScrubEvent` | `props::scrub` | `Step`, `Commit`, `Cancel` | What a [`ScrubNumber`] asks the app to do. It never changes its own value: the app applies these (stepping in |
 | `ScrubSpeed` | `props::scrub` | `Normal`, `Coarse`, `Fine` | How far a step goes, from the modifiers held: Shift ×10, Alt ×0.1. |
-| `Side` | `dock` | `Left`, `Right`, `Top`, `Bottom` | A side of an area, or of the whole dock. |
 | `SliderChange` | `slider` | `Moved`, `Released` | What the user did to a slider. |
 | `SlotEvent` | `props::slots` | `Set`, `Open` | What a [`SlotList`] asks the app to do. |
 | `Space` | `tokens` | `S0`, `S0_5`, `S1`, `S1_5`, `S2`, `S2_5`, `S3`, `S4`, `S5`, `S6`, `S8`, `S10` | Spacing on a 4 px rhythm. Use for gaps and padding. |
@@ -188,7 +183,6 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `TreeEvent` | `tree` | `Select`, `Activate`, `ToggleGroup`, `Check`, `Context` |  |
 | `TreeRow` | `tree` | `Header`, `Item`, `Check`, `Node`, `Group` |  |
 | `Width` | `tokens` | `FieldShort`, `FieldMedium`, `Picker380`, `Picker430`, `Dialog430`, `Dialog480`, `Dialog560`, `Wide`, `StepsColumn`, `IconSlot`, `Aside`, `Sidebar`, `Column72`, `Column96`, `Column56`, `Column128`, `Column120`, `SectionRail` | Fixed widths for fields, pickers, dialogs and the steps column. |
-| `ZoneHit` | `dock` | `Center`, `Side` | A hit in an area. |
 
 <!-- end generated -->
 
