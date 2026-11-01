@@ -96,7 +96,8 @@ impl RenderOnce for SectionHeading {
 }
 
 /// A small uppercase dim label for a group inside a category ("OPTIC 1"). Its text starts at the label column's
-/// left edge, the same as the field labels under it. (GPUI has no letter spacing, so the caps carry the look.)
+/// left edge, the same as the field labels under it. (GPUI has no letter spacing, so the caps carry the look.) The
+/// room above it is wider than below, so it reads as the head of the rows under it, not the tail of the ones above.
 #[derive(IntoElement)]
 pub struct FormSubheading {
     label: SharedString,
@@ -113,8 +114,8 @@ impl RenderOnce for FormSubheading {
         div()
             .w_full()
             .px(Space::S3.px())
-            .pt(Space::S1_5.px())
-            .pb(Space::S0_5.px())
+            .pt(Space::S5.px())
+            .pb(Space::S1.px())
             .child(text(Text::Overline, self.label.to_uppercase()).fg(Fg::Subtle).truncate())
     }
 }
