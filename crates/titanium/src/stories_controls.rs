@@ -126,6 +126,18 @@ Added the courtyard.")
             },
         },
         Story {
+            name: "controls/slider",
+            render: |_, _| {
+                use crate::slider::Slider;
+                vstack()
+                    .gap(Space::S4)
+                    .child(Slider::new("frame", "Frame", 0., 120., 1., 36.))
+                    .child(Slider::new("volume", "Volume", 0., 1., 0.05, 0.8))
+                    .child(Slider::new("locked", "Speed", 0., 4., 0.25, 1.).disabled(true))
+                    .into_any_element()
+            },
+        },
+        Story {
             name: "controls/selection",
             render: |_, _| {
                 vstack()
