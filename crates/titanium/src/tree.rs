@@ -18,7 +18,7 @@ use crate::controls::Badge;
 use crate::icon::Icon;
 use crate::menu::MenuEntry;
 use crate::theme::{Fg, Intent, Kind, Palette, Theme};
-use crate::tokens::{Space, Text};
+use crate::tokens::{Radius, Space, Text};
 
 /// One cell after the first column.
 #[derive(Clone, Debug)]
@@ -463,7 +463,7 @@ fn header_row(
         .h(px(height))
         // Where the keyboard is: the same ring a focused control gets.
         .border_1()
-        .rounded(px(4.))
+        .rounded(Radius::Sm.px())
         .border_color(if on_cursor { p.accent.hsla() } else { gpui_kit::transparent_black() })
         .pl(px(6. + INDENT * f32::from(depth)))
         .pr(px(10.))
@@ -515,7 +515,7 @@ fn chevron_button<F: Fn(&ClickEvent, &mut Window, &mut App) + 'static>(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(3.))
+        .rounded(Radius::Xs.px())
         .text_color(p.muted.hsla())
         .hover(move |s| s.bg(hover.hsla()))
         .child(if collapsed { Icon::ChevronRight.xsmall() } else { Icon::ChevronDown.xsmall() })
@@ -569,7 +569,7 @@ fn marks(m: Marks, p: &Palette) -> gpui_kit::Div {
             .gap(px(3.))
             .flex()
             .items_center()
-            .rounded(px(3.))
+            .rounded(Radius::Xs.px())
             .border_1()
             .border_color(color)
             .text_color(color)
@@ -582,7 +582,7 @@ fn marks(m: Marks, p: &Palette) -> gpui_kit::Div {
     let mut row = div().flex_none().flex().items_center().justify_end().gap(px(4.));
     if m.changed {
         let caution = p.caution.hsla();
-        let dot = div().size(px(7.)).rounded_full().bg(caution).into_any_element();
+        let dot = div().size(px(7.)).bg(caution).into_any_element();
         row = row.child(chip("mark-changed", dot, m.changed_count, caution, "Changed this session"));
     }
     if m.problem {
@@ -773,7 +773,7 @@ fn first_column(
             Some(g) => Some(
                 div().flex_none().w(px(14.)).flex().justify_center().text_size(px(13.)).text_color(glyph_color.hsla()).child(g).into_any_element(),
             ),
-            None => kind.map(|k| div().flex_none().size(px(6.)).rounded_full().bg(p.kind(k).hsla()).into_any_element()),
+            None => kind.map(|k| div().flex_none().size(px(6.)).bg(p.kind(k).hsla()).into_any_element()),
         })
         .child(title_element(title.clone(), match_range, italic))
         .children(tag.map(|t| {
@@ -783,7 +783,7 @@ fn first_column(
                 .px(px(4.))
                 .flex()
                 .items_center()
-                .rounded(px(3.))
+                .rounded(Radius::Xs.px())
                 .border_1()
                 .border_color(p.border_strong.hsla())
                 .text_color(p.muted.hsla())
@@ -840,7 +840,7 @@ fn render_cell(cell: Cell, cx: &App) -> AnyElement {
                 .items_center()
                 .gap(Space::S1_5.px())
                 .text_color(if intent.is_some() { color.hsla() } else { p.subtle.hsla() })
-                .children(intent.map(|_| div().size(px(6.)).rounded_full().bg(color.hsla())))
+                .children(intent.map(|_| div().size(px(6.)).bg(color.hsla())))
                 .child(text)
                 .into_any_element()
         }

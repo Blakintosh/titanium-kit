@@ -290,7 +290,7 @@ impl RenderOnce for ChannelPills {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(Radius::Full.px())
+                .rounded(Radius::Xs.px())
                 .border_1()
                 .text_size(size)
                 .line_height(line)

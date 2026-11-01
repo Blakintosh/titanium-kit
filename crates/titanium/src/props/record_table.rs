@@ -14,7 +14,7 @@ use crate::button::{Button, ButtonKind};
 use crate::hscroll::{HScroll, HScrollBar};
 use crate::icon::Icon;
 use crate::theme::Theme;
-use crate::tokens::{ControlSize, Text};
+use crate::tokens::{ControlSize, Radius, Text};
 
 /// The row-number column's width.
 pub const NUMBER_WIDTH: f32 = 28.;
@@ -222,7 +222,7 @@ fn strip_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(3.))
+        .rounded(Radius::Xs.px())
         .text_color(if enabled { p.muted.hsla() } else { p.subtle.with_alpha(0.5).hsla() })
         .child(icon.xsmall())
         .tooltip(super::tip(label));
@@ -414,7 +414,7 @@ impl RenderOnce for RecordTable {
                 .flex_row()
                 .items_center()
                 .h(px(ROW_HEIGHT))
-                .rounded(px(3.))
+                .rounded(Radius::Xs.px())
                 .child(number)
                 .child(pane(cells))
                 .child(div().flex_none().w(px(STRIP_WIDTH)).flex().flex_row().items_center().child(warn).child(buttons));

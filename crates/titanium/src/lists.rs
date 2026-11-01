@@ -323,7 +323,7 @@ impl RenderOnce for ListRow {
             .px(Space::S3.px())
             .rounded(Radius::Sm.px())
             .children(self.kind.map(|k| {
-                let dot = div().flex_none().size(px(6.)).rounded_full();
+                let dot = div().flex_none().size(px(6.));
                 match k {
                     Some(k) => dot.bg(p.kind(k).hsla()),
                     None => dot,

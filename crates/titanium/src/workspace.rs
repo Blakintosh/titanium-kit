@@ -33,7 +33,8 @@ pub fn gap(width: f32) -> impl IntoElement {
     div().flex_none().w(px(width))
 }
 
-/// The row under the title bar: a sidebar, then one card 8 px in from the window's right, top and bottom.
+/// The row under the title bar: a sidebar, then one card that runs to the window's right and bottom edges. The card's
+/// own hairline is its seam with the sidebar and the title bar; the right and bottom ones fall just outside the window.
 #[derive(IntoElement)]
 pub struct WorkArea {
     sidebar: AnyElement,
@@ -53,9 +54,9 @@ impl RenderOnce for WorkArea {
             .flex_1()
             .min_h_0()
             .w_full()
-            .py(px(8.))
+            .overflow_hidden()
             .child(self.sidebar)
-            .child(div().flex().flex_1().min_w_0().mr(px(8.)).child(self.card))
+            .child(div().flex().flex_1().min_w_0().mr(px(-1.)).mb(px(-1.)).child(self.card))
     }
 }
 

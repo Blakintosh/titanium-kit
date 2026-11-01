@@ -752,7 +752,7 @@ impl Render for RefField {
             (warning, buttons) => Some(div().flex().items_center().gap(px(2.)).children(warning).children(buttons)),
         };
         // A type with no family (AP-THEME-03) draws a grey dot.
-        let dot = div().size(px(6.)).rounded_full().bg(self.kind.map_or(p.subtle, |k| p.kind(k)).hsla());
+        let dot = div().size(px(6.)).bg(self.kind.map_or(p.subtle, |k| p.kind(k)).hsla());
         let mut input = TextBox::new(&self.input).aria_label(self.label.clone()).disabled(!enabled).prefix(dot);
         if let Some(buttons) = buttons {
             input = input.suffix(buttons);

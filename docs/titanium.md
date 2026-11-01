@@ -17,7 +17,7 @@ under the hand.
 
 | Trait | What it means in practice |
 |---|---|
-| Matte and soft | Surfaces separate by gentle tone steps and 1 px hairlines. Dark themes sit at 22–31% lightness, never near-black, and intents are desaturated so nothing glares on a long session. Shadows only on things that float above the window (menus, dialogs, toasts). No gradients and no glass, except the Mica window backdrop. |
+| Matte and sharp | Panes run to the window's edges and meet at 1 px hairlines, never as rounded cards floating on the window: cards, menus, popovers and dialogs are square, and only controls keep a 2 px softening. Surfaces separate by gentle tone steps and those hairlines. Dots and status pills are square too. Dark themes sit at 22–31% lightness, never near-black, and intents are desaturated so nothing glares on a long session. Shadows only on things that float above the window (menus, dialogs, toasts). No gradients and no glass, except the Mica window backdrop. |
 | One colour, one meaning | Teal = primary action, focus and selection. Amber = changed or warning. Rose = problem or destructive. Green = succeeded. Neutral = everything else. A hue never decorates. |
 | Data is mono | Paths, asset names, log output, numbers in tables and dvars use Lilex with tabular figures. Prose and labels use Barlow. Titles use Sora. |
 | Quiet chrome, loud state | Toolbars and headers recede (muted text, ghost buttons). State that matters (building, errors, the game running) gets the only colour on screen. |
@@ -40,7 +40,7 @@ literal. It sees `Space::S3`, `Fg::Muted` and `Intent::Danger`.
 | Token | Values |
 |---|---|
 | `Space` | `S0`=0, `S0_5`=2, `S1`=4, `S1_5`=6, `S2`=8, `S2_5`=10, `S3`=12, `S4`=16, `S5`=20, `S6`=24, `S8`=32, `S10`=40 px |
-| `Radius` | `Xs`=3 (chips, kbd), `Sm`=4 (inputs, buttons), `Md`=6 (menus, popovers), `Lg`=8 (dialogs), `Xl`=10 (content card), `Full`=9999 (a pill) |
+| `Radius` | `Xs`=2 (chips, kbd), `Sm`=2 (inputs, buttons), `Md`=0 (menus, popovers), `Lg`=0 (dialogs), `Xl`=0 (content card), `Full` (switch and slider tracks and knobs, a resize grip, a colour picker's handle) |
 | `ControlSize` | `Compact`=24, `Default`=28, `Large`=32 px height. The hit area is never below 24×24. |
 | `Text` | size/line height in px: `Micro` 12/16, `Caption` 13/18, `Body` 14/20 (default), `BodyStrong` 14/20 (600), `Subhead` 15/20 (500), `SectionHeading` 14.5/20 (600, a form's category), `Overline` 10.5/14 (600 mono, small group labels), `Title` 19/26 (600, dialogs), `Display` 22/30 (600, empty states), `Mono` 12.5/20, `MonoSmall` 12/16 |
 | `Weight` | 400, 500, 600 only |

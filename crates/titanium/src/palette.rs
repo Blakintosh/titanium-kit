@@ -393,7 +393,7 @@ fn render_item(
         .flex()
         .items_center()
         .gap(px(12.))
-        .rounded(px(4.))
+        .rounded(crate::tokens::Radius::Sm.px())
         .child(div().w(px(14.)).flex_none().children(item.current.then(|| Icon::Check.small())))
         .children(item.glyph.clone().map(|g| {
             let color = item.glyph_kind.map_or(p.subtle, |k| p.kind(k));

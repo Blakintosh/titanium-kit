@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use crate::field::{SearchField, TextInput, TextInputEvent, text_input};
 use crate::theme::Theme;
-use crate::tokens::Text;
+use crate::tokens::{Radius, Text};
 
 /// One row: a data-face title, a faint folder after it, and a faint detail at the end.
 #[derive(Clone, Debug, Default)]
@@ -158,7 +158,7 @@ impl Render for PickList {
                             .flex()
                             .items_center()
                             .gap(px(10.))
-                            .rounded(px(4.))
+                            .rounded(Radius::Sm.px())
                             .border_l_2()
                             .border_color(gpui_kit::transparent_black())
                             .cursor_pointer()

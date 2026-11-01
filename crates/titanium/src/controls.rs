@@ -106,7 +106,7 @@ impl RenderOnce for Checkbox {
         };
         let p = &Theme::get(cx).palette;
         let (size, line, weight, face) = if self.mono { Text::Mono.metrics() } else { Text::Body.metrics() };
-        let mut boxed = div().size(px(14.)).rounded(px(3.)).flex().items_center().justify_center();
+        let mut boxed = div().size(px(14.)).rounded(Radius::Xs.px()).flex().items_center().justify_center();
         boxed = if self.switch {
             // A 24 × 14 pill; the knob sits at the end when on.
             let knob = div().size(px(10.)).rounded(px(5.)).bg(if self.checked { p.on(Intent::Accent).hsla() } else { p.muted.hsla() });
@@ -139,7 +139,7 @@ impl RenderOnce for Checkbox {
             .test_support()
             .track_focus(&focus)
             .focus_ring(cx)
-                        .rounded(px(3.))
+                        .rounded(Radius::Xs.px())
             .flex()
             .items_center()
             .gap(Space::S2.px())
@@ -376,7 +376,7 @@ impl RenderOnce for Dot {
             .items_center()
             .justify_center()
             .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx))
-            .child(div().size(px(6.)).rounded_full().bg(self.kind.map_or_else(|| p.intent(self.intent), |k| p.kind(k)).hsla()))
+            .child(div().size(px(6.)).bg(self.kind.map_or_else(|| p.intent(self.intent), |k| p.kind(k)).hsla()))
     }
 }
 
@@ -443,7 +443,7 @@ impl RenderOnce for FilterChip {
             .font_family(face.family())
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(if self.active { color.hsla() } else if faint { p.subtle.hsla() } else { p.fg.hsla() })
-            .child(div().size(px(6.)).rounded_full().bg(color.hsla()))
+            .child(div().size(px(6.)).bg(color.hsla()))
             .child(self.text);
         if self.active {
             el = el.bg(color.with_alpha(0.15).hsla());
@@ -496,14 +496,14 @@ impl RenderOnce for StatusPill {
             .h(px(22.))
             .pl(px(8.))
             .pr(px(if self.action.is_some() { 2. } else { 8. }))
-            .rounded_full()
+            .rounded(Radius::Xs.px())
             .bg(color.with_alpha(0.15).hsla())
             .text_color(color.hsla())
             .text_size(size)
             .line_height(line)
             .font_family(face.family())
             .font_weight(gpui_kit::FontWeight::MEDIUM)
-            .child(div().size(px(6.)).rounded_full().bg(color.hsla()))
+            .child(div().size(px(6.)).bg(color.hsla()))
             .child(self.text)
             .children(self.action)
     }
@@ -596,7 +596,7 @@ impl RenderOnce for EmptyState {
         let p = &Theme::get(cx).palette;
         let mark = div()
             .size(px(96.))
-            .rounded_full()
+            
             .bg(p.sunken.hsla())
             .border_1()
             .border_color(p.border.hsla())

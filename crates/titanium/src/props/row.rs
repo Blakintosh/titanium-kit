@@ -390,7 +390,7 @@ impl RenderOnce for PropertyRow {
             .text_size(size)
             .line_height(line)
             .font_family(face.family())
-            .child(div().absolute().left_0().top(px(4.)).bottom(px(4.)).w(px(3.)).rounded_r(px(2.)).when_some_bg(bar))
+            .child(div().absolute().left_0().top(px(4.)).bottom(px(4.)).w(px(3.)).when_some_bg(bar))
             .children((!self.bare).then_some(label))
             .child(value)
             .child(mark_slot)

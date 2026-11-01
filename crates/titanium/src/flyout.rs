@@ -113,7 +113,7 @@ pub(crate) fn panel<T: gpui_kit::base::Selectable + IntoElement + 'static>(
                 .bg(surface)
                 .text_color(fg)
                 .shadow(crate::menu_view::surface_shadow(ring))
-                .rounded(px(6.))
+                .rounded(Radius::Md.px())
                 .p_3()
                 .child(body)
         })

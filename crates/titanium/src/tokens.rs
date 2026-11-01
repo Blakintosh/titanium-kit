@@ -38,19 +38,21 @@ impl Space {
     }
 }
 
-/// Corner radii by role.
+/// Corner radii by role. Titanium is sharp: panes, cards, menus and dialogs are square and meet at hairlines; only
+/// the things a hand presses keep a 2 px softening so they still read as controls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Radius {
-    /// 3 px: chips, kbd.
+    /// 2 px: chips, kbd.
     Xs,
-    /// 4 px: inputs, buttons.
+    /// 2 px: inputs, buttons.
     Sm,
-    /// 6 px: menus, popovers.
+    /// 0: menus, popovers.
     Md,
-    /// 8 px: dialogs.
+    /// 0: dialogs.
     Lg,
-    /// 10 px: the content card.
+    /// 0: the content card.
     Xl,
+    /// Round: a switch's and a slider's track and knob, a resize grip and a colour picker's handle. Never a dot or a pill.
     Full,
 }
 
@@ -62,11 +64,11 @@ impl Radius {
 
     pub(crate) fn px(self) -> Pixels {
         px(match self {
-            Radius::Xs => 3.,
-            Radius::Sm => 4.,
-            Radius::Md => 6.,
-            Radius::Lg => 8.,
-            Radius::Xl => 10.,
+            Radius::Xs => 2.,
+            Radius::Sm => 2.,
+            Radius::Md => 0.,
+            Radius::Lg => 0.,
+            Radius::Xl => 0.,
             Radius::Full => 9999.,
         })
     }

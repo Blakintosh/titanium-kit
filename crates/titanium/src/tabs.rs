@@ -20,7 +20,7 @@ use crate::focus::FocusRing as _;
 use crate::icon::Icon;
 use crate::menu::{MenuButton, MenuEntry};
 use crate::theme::{Kind, Palette, Theme};
-use crate::tokens::{ControlSize, Text};
+use crate::tokens::{ControlSize, Radius, Text};
 
 /// A tab title is shown whole up to this many characters, then trimmed in the middle (AP-EDT-05).
 pub const TITLE_LIMIT: usize = 26;
@@ -586,7 +586,7 @@ fn changed_dot(i: usize, p: &Palette) -> impl IntoElement + use<> {
         .test_support()
         .flex_none()
         .size(px(DOT))
-        .rounded_full()
+        
         .bg(p.caution.hsla())
         .tooltip(tooltip("Changed this session".into()))
 }
@@ -658,7 +658,7 @@ fn draw_tab(d: DrawTab<'_>, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &m
             .test_support()
             .flex_none()
             .size(px(CLOSE))
-            .rounded(px(3.))
+            .rounded(Radius::Xs.px())
             .flex()
             .items_center()
             .justify_center()
@@ -716,15 +716,15 @@ fn draw_tab(d: DrawTab<'_>, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &m
                     .child(g.clone())
                     .into_any_element(),
             ),
-            (None, Some(k)) => Some(div().flex_none().size(px(DOT)).rounded_full().bg(p.kind(k).hsla()).into_any_element()),
+            (None, Some(k)) => Some(div().flex_none().size(px(DOT)).bg(p.kind(k).hsla()).into_any_element()),
             (None, None) => None,
         })
         .child(title)
         .children(tab.changed.then(|| changed_dot(i, p)))
         .children((tab.problems > 0).then(|| problems_glyph(i, tab.problems, p)))
         .children(tab.closable.then_some(close))
-        // A hairline between neighbours, inset from the top and bottom.
-        .child(div().absolute().right_0().top(px(7.)).bottom(px(7.)).w(px(1.)).bg(p.border.hsla()));
+        // A full-height hairline between neighbours: each tab is a flat cell.
+        .child(div().absolute().right_0().top_0().bottom_0().w(px(1.)).bg(p.border.hsla()));
 
     el = if selected {
         let anchor = anchor.clone();

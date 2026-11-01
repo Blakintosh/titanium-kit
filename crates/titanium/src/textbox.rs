@@ -343,7 +343,7 @@ impl RenderOnce for TextBox {
                     .bottom(px(-4.))
                     .border(px(3.))
                     .border_color(ring.alpha(0.5))
-                    .rounded(px(9.)),
+                    .rounded(crate::tokens::Radius::Sm.px() + px(4.)),
             );
         }
         frame
@@ -462,7 +462,7 @@ impl FrameExt for InputBase {
         if !on {
             return self;
         }
-        let this = self.bg(fill).rounded(px(6.));
+        let this = self.bg(fill).rounded(crate::tokens::Radius::Sm.px());
         if bordered { this.border_1().border_color(edge) } else { this }
     }
 }

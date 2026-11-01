@@ -372,7 +372,7 @@ impl Render for MenuView {
                 .px(px(8.))
                 .py_0()
                 .text_sm()
-                .rounded(px(6.))
+                .rounded(crate::tokens::Radius::Sm.px())
                 .text_color(fg);
             let hoverable = Self::clickable(entry);
             let row = if hoverable {
@@ -538,7 +538,7 @@ impl Render for MenuView {
             .bg(overlay)
             .text_color(fg)
             .shadow(surface_shadow(Theme::hsla(p.fg).opacity(0.1)))
-            .rounded(px(6.))
+            .rounded(crate::tokens::Radius::Md.px())
             .relative()
             .occlude()
             .child(items.on_prepaint(move |bounds, _, cx| view.update(cx, |menu, _| menu.bounds = bounds)))
