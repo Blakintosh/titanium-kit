@@ -110,15 +110,16 @@ impl Scrub {
     }
 }
 
-/// A ladder of fixed steps beside a number (Radiant's `SpinBoxLadder`, `0x1409BE310`): a column of rows, one per step (Radiant's are 1000, 100, 10, 1, .1,
-/// .01, 40 px each). The row under the pointer picks the step; while the pointer is over the ladder nothing changes and the horizontal anchor follows it; off
-/// the ladder every [`Ladder::PX_PER_STEP`] px of horizontal travel from the anchor adds one step (truncated toward zero), and the anchor moves on by the
-/// steps taken, so the remainder carries.
+/// A ladder of fixed steps beside a number (Radiant's `SpinBoxLadder`): a column of rows, one per step (Radiant's are 1000, 100, 10, 1, .1, .01, 40 px each;
+/// [`Ladder::rows`] keeps the ones the box can use). A middle-button press on a spin box opens it (the editors' event filters `0x14057C530` and `0x1409816F0`)
+/// with its bottom edge at the pointer; the step is 1 until the pointer moves (`0x1409BE0C0`). On each move (`0x1409BE310`) the row under the pointer picks the
+/// step; while the pointer is over the ladder nothing changes and the horizontal anchor follows it; off the ladder every [`Ladder::PX_PER_STEP`] px of
+/// horizontal travel from the anchor adds one step (truncated toward zero), and the anchor moves on by the steps taken, so the remainder carries.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ladder {
     steps: Vec<f64>,
     anchor_x: f32,
-    row: usize,
+    row: Option<usize>,
 }
 
 impl Ladder {
@@ -126,27 +127,42 @@ impl Ladder {
     pub const RADIANT: [f64; 6] = [1000., 100., 10., 1., 0.1, 0.01];
     /// A row's height (Radiant's labels are at least 40 px, the form 94 x 240).
     pub const ROW: f32 = 40.;
-    pub const WIDTH: f32 = 94.;
+    /// The ladder's width (`0x1409BE0C0` resizes it to 50 px).
+    pub const WIDTH: f32 = 50.;
     /// Horizontal travel per step (`* 0.1` in Radiant's move handler).
     pub const PX_PER_STEP: f32 = 10.;
 
-    /// A ladder opened with the pointer at `x`, on the row of step 1 (or the middle row).
+    /// A ladder opened with the pointer at `x`: no row is picked yet and the step is 1 (`0x1409BE0C0` sets it to `1.0f`).
     pub fn new(steps: Vec<f64>, x: f32) -> Self {
-        let row = steps.iter().position(|s| *s == 1.).unwrap_or(steps.len() / 2);
-        Ladder { steps, anchor_x: x, row }
+        Ladder { steps, anchor_x: x, row: None }
+    }
+
+    /// The rows Radiant shows for a box (`0x1409BE0C0`): an int box has no .1 and .01; a double box shows .01 from 2 decimals and .1 from 1; 1, 10, 100 and
+    /// 1000 each need a maximum above them (`max` `None` is no maximum).
+    pub fn rows(integer: bool, decimals: i32, max: Option<f64>) -> Vec<f64> {
+        let above = |s: f64| max.is_none_or(|m| m > s);
+        Self::RADIANT
+            .iter()
+            .copied()
+            .filter(|s| match *s {
+                x if x < 0.05 => !integer && decimals >= 2,
+                x if x < 0.5 => !integer && decimals >= 1,
+                x => above(x),
+            })
+            .collect()
     }
 
     pub fn steps(&self) -> &[f64] {
         &self.steps
     }
 
-    /// The highlighted row.
-    pub fn row(&self) -> usize {
+    /// The highlighted row, once the pointer has moved.
+    pub fn row(&self) -> Option<usize> {
         self.row
     }
 
     pub fn step(&self) -> f64 {
-        self.steps.get(self.row).copied().unwrap_or(1.)
+        self.row.and_then(|r| self.steps.get(r)).copied().unwrap_or(1.)
     }
 
     /// The ladder's height.
@@ -161,7 +177,7 @@ impl Ladder {
         if n == 0 {
             return None;
         }
-        self.row = (0..n).find(|i| y < Self::ROW * (*i as f32 + 1.)).unwrap_or(n - 1);
+        self.row = Some((0..n).find(|i| y < Self::ROW * (*i as f32 + 1.)).unwrap_or(n - 1));
         if inside {
             self.anchor_x = x;
             return None;
@@ -408,10 +424,10 @@ impl ScrubNumber {
         cx.stop_propagation();
         self.focus.focus(window, cx);
         let ladder = Ladder::new(steps, f32::from(event.position.x));
-        // The pointer starts in the middle of the highlighted row.
-        let top = event.position.y - px(Ladder::ROW * (ladder.row() as f32 + 0.5));
-        let left = event.position.x - px(Ladder::WIDTH / 2.);
-        self.ladder = Some((ladder, point(left, top), self.value.clone()));
+        // `0x14057C530`: the ladder's bottom edge at the pointer, its left edge at the pointer's x, never above the top (Radiant keeps it 100 px below
+        // the screen's top; here the window's).
+        let top = (event.position.y - px(ladder.height())).max(px(0.));
+        self.ladder = Some((ladder, point(event.position.x, top), self.value.clone()));
         cx.notify();
     }
 
@@ -449,7 +465,7 @@ impl ScrubNumber {
             .iter()
             .enumerate()
             .map(|(i, s)| {
-                let on = i == ladder.row();
+                let on = Some(i) == ladder.row();
                 let label = if *s >= 1. { format!("{s}") } else { format!("{s}").trim_start_matches('0').to_owned() };
                 div()
                     .h(px(Ladder::ROW))
@@ -883,7 +899,10 @@ mod tests {
     fn the_ladder_steps_by_the_row_under_the_pointer_every_ten_px_off_the_ladder() {
         // Radiant's SpinBoxLadder move handler (0x1409BE310): row by y, anchor follows the pointer over the ladder, (dx * 0.1) truncated steps off it.
         let mut l = Ladder::new(Ladder::RADIANT.to_vec(), 100.);
-        assert_eq!(l.step(), 1.);
+        assert_eq!((l.step(), l.row()), (1., None), "0x1409BE0C0: step 1 and no row until the pointer moves");
+        assert_eq!(Ladder::rows(true, 0, Some(255.)), [100., 10., 1.], "an int box up to 255: no 1000, no tenths");
+        assert_eq!(Ladder::rows(false, 1, Some(1.)), [0.1], "max 1 hides the 1 row; one decimal hides .01");
+        assert_eq!(Ladder::rows(false, 2, None), Ladder::RADIANT);
         assert_eq!(l.move_to(140., 130., true), None, "over the ladder: no change, the anchor follows");
         assert_eq!(l.move_to(149., 130., false), None);
         assert_eq!(l.move_to(165., 130., false), Some(2.));
