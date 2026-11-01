@@ -2,8 +2,8 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::input::{Delete, Enter, Escape, MoveDown, MoveUp};
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit::base::input::{Delete, Enter, Escape, MoveDown, MoveUp};
+use gpui_kit::base::{Scrollbar, ScrollbarMode};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EntityId, EventEmitter, FocusHandle, Focusable, InteractiveElement as _,
     IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Render, Role, ScrollHandle, SharedString,

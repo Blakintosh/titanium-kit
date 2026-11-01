@@ -1,7 +1,7 @@
 //! Text entry: `TextField` and `SearchField` over GPUI Kit's input (IME, selection, undo come with it).
 //! Apps hold the state as `Entity<TextInput>` and subscribe to `TextInputEvent`.
 
-pub use gpui_kit::component::input::{InputEvent as TextInputEvent, InputState as TextInput};
+pub use gpui_kit::base::input::{InputEvent as TextInputEvent, InputState as TextInput};
 use gpui_kit::{
     App, Entity, Focusable as _, InteractiveElement as _, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Styled,
     Window, div, px,

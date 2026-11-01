@@ -1,10 +1,9 @@
-//! Phase 0 spike: GPUI Kit's DataTable over 125,000 asset rows, the size of a full BO3 asset index.
-//! It becomes Titanium's `DataTable` wrapper once the spike's numbers are in (docs/rust/plan.md 0.7).
+//! The 125,000-row story: Titanium's `DataGrid` over as many asset rows as a full BO3 asset index has, so its
+//! virtualisation is measured at that size (it was GPUI Kit's DataTable before Titanium owned its grid).
 
 use std::sync::OnceLock;
 
-use gpui_kit::component::table::{Column, DataTable, TableDelegate, TableState};
-use gpui_kit::{App, Context, IntoElement, SharedString, Window};
+use gpui_kit::SharedString;
 
 use crate::primitives::text;
 use crate::theme::Fg;
@@ -39,43 +38,6 @@ fn rows() -> &'static [AssetRow] {
     })
 }
 
-pub struct AssetTable;
-
-impl TableDelegate for AssetTable {
-    fn columns_count(&self, _: &App) -> usize {
-        4
-    }
-
-    fn rows_count(&self, _: &App) -> usize {
-        SPIKE_ROWS
-    }
-
-    fn column(&self, col_ix: usize, _: &App) -> Column {
-        match col_ix {
-            0 => Column::new("name", "Asset").width(gpui_kit::px(360.)),
-            1 => Column::new("kind", "Type").width(gpui_kit::px(110.)),
-            2 => Column::new("gdt", "GDT").width(gpui_kit::px(200.)),
-            _ => Column::new("modified", "Modified").width(gpui_kit::px(120.)),
-        }
-    }
-
-    fn render_td(
-        &mut self,
-        row_ix: usize,
-        col_ix: usize,
-        _: &mut Window,
-        _: &mut Context<TableState<Self>>,
-    ) -> impl IntoElement {
-        let Some(row) = rows().get(row_ix) else { return text(Text::Body, "") };
-        match col_ix {
-            0 => text(Text::Mono, row.name.clone()).truncate(),
-            1 => text(Text::Body, row.kind).fg(Fg::Muted),
-            2 => text(Text::Mono, row.gdt.clone()).fg(Fg::Muted).truncate(),
-            _ => text(Text::Mono, row.modified.clone()).fg(Fg::Subtle),
-        }
-    }
-}
-
 pub fn stories() -> crate::story::Stories {
     use crate::primitives::panel;
     use crate::story::Story;
@@ -85,10 +47,30 @@ pub fn stories() -> crate::story::Stories {
     vec![Story {
         name: "table/assets-125k",
         render: |window, cx| {
-            let state = window.use_keyed_state("assets-125k", cx, |window, cx| {
-                TableState::new(AssetTable, window, cx).row_selectable(true).col_resizable(true)
-            });
-            panel(Surface::Card).id("assets").fill().child(DataTable::new(&state)).into_any_element()
+            use crate::grid::{DataGrid, GridState};
+            let state = window.use_keyed_state("assets-125k", cx, |_, _| GridState::new()).read(cx).clone();
+            const COLUMNS: [&str; 3] = ["Type", "GDT", "Modified"];
+            panel(Surface::Card)
+                .id("assets")
+                .fill()
+                .child(
+                    DataGrid::new("assets-grid", "Assets", &state, SPIKE_ROWS, 360., vec![110., 200., 120.])
+                        .lead_header(text(Text::BodyStrong, "Asset"))
+                        .header(|c, _, _| text(Text::BodyStrong, COLUMNS[c]).into_any_element())
+                        .lead(|r, _, _| match rows().get(r) {
+                            Some(row) => text(Text::Mono, row.name.clone()).truncate().into_any_element(),
+                            None => text(Text::Body, "").into_any_element(),
+                        })
+                        .cell(|r, c, _, _| {
+                            let Some(row) = rows().get(r) else { return text(Text::Body, "").into_any_element() };
+                            match c {
+                                0 => text(Text::Body, row.kind).fg(Fg::Muted).into_any_element(),
+                                1 => text(Text::Mono, row.gdt.clone()).fg(Fg::Muted).truncate().into_any_element(),
+                                _ => text(Text::Mono, row.modified.clone()).fg(Fg::Subtle).into_any_element(),
+                            }
+                        }),
+                )
+                .into_any_element()
         },
     }]
 }

@@ -101,7 +101,7 @@ pub fn hole_tool_window_options(
     grab: (f32, f32),
     cx: &App,
 ) -> WindowOptions {
-    let mut options = gpui_kit::component::TitleBar::window_options();
+    let mut options = crate::shell::base_window_options();
     options.window_background = gpui_kit::WindowBackgroundAppearance::Transparent;
     options.window_min_size = Some(size(px(min.0), px(min.1)));
     let displays: Vec<Bounds<Pixels>> = cx.displays().iter().map(|d| d.visible_bounds()).collect();

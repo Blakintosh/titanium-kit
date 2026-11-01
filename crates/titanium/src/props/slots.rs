@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::component::input::Escape;
+use gpui_kit::base::input::Escape;
 use crate::menu_view::ContextMenuExt as _;
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit::base::{Scrollbar, ScrollbarMode};
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, ImageSource, InteractiveElement as _,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, RenderImage, Role, ScrollHandle,

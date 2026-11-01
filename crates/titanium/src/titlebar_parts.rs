@@ -7,10 +7,9 @@ use std::rc::Rc;
 use gpui_kit::component::button::{Button as KitButton, ButtonVariants as _};
 use crate::menu_view::ContextMenuExt as _;
 use crate::menu::MenuKeys as _;
-use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Disableable as _, Sizable as _, Size};
 use gpui_kit::{
-    Anchor, AnyElement, App, ElementId, ExternalPaths, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
+    AnyElement, App, ElementId, ExternalPaths, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
     SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, img, px,
 };
 
@@ -120,12 +119,9 @@ impl RenderOnce for UpdateChip {
         };
         let width = self.flyout_width;
         trigger = trigger.cursor_pointer();
-        let mut popover = Popover::new(SharedString::from(format!("{:?}-flyout", self.id)))
-            .anchor(Anchor::TopRight)
-            .open(self.open)
-            // Opens on a mouse press; the empty click handler lets UI Automation Invoke it (see MenuButton).
-            .trigger(trigger.on_click(|_, _, _| {}).tab_stop(false))
-            .content(move |_, window, cx| crate::tokens::motion::enter("flyout-enter", div().w(px(width)).flex().flex_col().gap(px(12.)).child(content(window, cx))));
+        // Opens on a mouse press; the empty click handler lets UI Automation Invoke it (see MenuButton).
+        let trigger = trigger.on_click(|_, _, _| {}).tab_stop(false);
+        let mut popover = crate::flyout::panel(SharedString::from(format!("{:?}-flyout", self.id)), trigger, width, 12., content, cx).open(self.open);
         if let Some(change) = self.on_open_change {
             popover = popover.on_open_change(move |open, window, cx| change(*open, window, cx));
         }

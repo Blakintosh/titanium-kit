@@ -2,7 +2,7 @@
 
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::base::actions::{SelectDown, SelectUp};
-use gpui_kit::component::input::{Enter, Escape, MoveDown, MoveUp};
+use gpui_kit::base::input::{Enter, Escape, MoveDown, MoveUp};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, CursorStyle, DispatchPhase, EventEmitter, FocusHandle, Focusable, InteractiveElement as _,

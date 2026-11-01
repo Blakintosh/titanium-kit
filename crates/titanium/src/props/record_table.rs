@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui_kit::base::actions::{SelectDown, SelectUp};
-use gpui_kit::component::input::{Copy, Enter, Escape, MoveDown, MoveUp, Paste};
+use gpui_kit::base::input::{Copy, Enter, Escape, MoveDown, MoveUp, Paste};
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
     MouseDownEvent, ParentElement as _, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled as _,

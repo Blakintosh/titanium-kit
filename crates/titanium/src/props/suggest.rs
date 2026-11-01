@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::base::ElementExt as _;
-use gpui_kit::component::input::{Enter, Escape, MoveDown, MoveUp};
+use gpui_kit::base::input::{Enter, Escape, MoveDown, MoveUp};
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, Role, SharedString,

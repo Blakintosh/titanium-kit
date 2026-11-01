@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::input::Escape;
+use gpui_kit::base::input::Escape;
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, RenderOnce, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,

@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle as _, ScrollbarMode};
+use gpui_kit::base::{Scrollbar, ScrollbarHandle as _, ScrollbarMode};
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement, IntoElement, StatefulInteractiveElement, ParentElement, RenderOnce, Role, SharedString, Styled,
     TestSupportExt, UniformListScrollHandle, Window, div, px, uniform_list,

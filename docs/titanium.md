@@ -212,17 +212,17 @@ row with a ✓ in its column. Apex adds the rest.
 |---|---|---|---|---|
 | `Button` | Kit Button | ✓ | ✓ | `Primary`/`Secondary`/`Ghost`/`Danger` × `Compact`/`Default`/`Large`. Optional leading icon and trailing `Kbd`. A ghost button that shows a state takes `.intent(..)`: the status bar's amber problem count is `Ghost` + `Icon::Warning` + `Intent::Caution`, with `.accessible_name("Problems")`. |
 | `IconButton` | Kit Button | ✓ | ✓ | Label required (becomes the tooltip). 24×24 minimum hit area. |
-| `SplitButton` | Kit DropdownButton | ✓ | | Build/Run: primary half plus a mode menu. While busy, the label swaps to the cancel verb. |
+| `SplitButton` | Own (`menu_view`, base `Popup`) | ✓ | | Build/Run: primary half plus a mode menu. While busy, the label swaps to the cancel verb. |
 | `ToggleButton` | Kit Toggle | ✓ | ✓ | Steps (Compile/Light/Link), segmented filters |
 | `Segmented` | Kit TabBar `.segmented()` | ✓ | ✓ | Ents/Full, Low/Medium/High, All/Local/Stock |
-| `MenuButton` | Kit DropdownMenu | ✓ | ✓ | "⋯" menus, launch config |
-| `MenuBar` | Kit Button + PopupMenu | ✓ | ✓ | The title bar's File/Edit/Tools/Help. One menu open at a time; pointing at another while one is open opens it; Left/Right move along the bar. The app owns `MenuBarState` so its access keys (Alt+F, F10) can open a menu. Items show their shortcut from the real binding (`MenuEntry::keys`). |
+| `MenuButton` | Own (`menu_view`, base `Popup`) | ✓ | ✓ | "⋯" menus, launch config |
+| `MenuBar` | Kit Button + own `MenuView` | ✓ | ✓ | The title bar's File/Edit/Tools/Help. One menu open at a time; pointing at another while one is open opens it; Left/Right move along the bar. The app owns `MenuBarState` so its access keys (Alt+F, F10) can open a menu. Items show their shortcut from the real binding (`MenuEntry::keys`). |
 | Focus (all controls) | `focus.rs` | ✓ | ✓ | Every Titanium control that acts (Button, IconButton, ToolButton, Checkbox, Segmented, FilterChip, TreeTable) is a tab stop while enabled, shows a 1 px accent ring under keyboard focus (an always-present transparent border, so nothing moves), and answers Enter/Space (a Checkbox Space only). A Segmented is one stop whose arrows choose. |
-| `TextField` | Kit Input | ✓ | ✓ | `.select_all_on_focus()` for rename-style fields; prefix and suffix slots. `.selectable().style(Text::…).fg(Fg::…)` is read-only text the user can select and copy, in any type style (an asset's name in its header). |
+| `TextField` | Own `TextBox` on base `InputState` | ✓ | ✓ | `.select_all_on_focus()` for rename-style fields; prefix and suffix slots. `.selectable().style(Text::…).fg(Fg::…)` is read-only text the user can select and copy, in any type style (an asset's name in its header). |
 | `SuggestPopup` | Own | | ✓ | Completions hung under or beside a text box that keeps the keyboard (↑↓ choose, Tab complete, Esc close); a press completes without taking the caret. Place it with `hang(field, popup)`. |
-| `TextArea` | Kit Textarea | ✓ | ✓ | Notes, Workshop description and changelog (with a byte-limit counter) |
-| `SearchField` | Kit Input | ✓ | ✓ | Built-in 150 ms debounce, clear button, result-count slot ("3 of 120 lines"), Esc clears. Ctrl+F only ever focuses it. |
-| `ScrubNumber` | Own (on Kit Input) | | ✓ | Apex `ScrubNumberBox`: drag to scrub (Shift ×10, Alt ×0.1), click or a digit to type, Ctrl+↑↓ to step. Emits steps and commits; the app does the decimal arithmetic. A drag counts as one undo step |
+| `TextArea` | Own `TextBox` on base `TextareaState` | ✓ | ✓ | Notes, Workshop description and changelog (with a byte-limit counter) |
+| `SearchField` | Own `TextBox` on base `InputState` | ✓ | ✓ | Built-in 150 ms debounce, clear button, result-count slot ("3 of 120 lines"), Esc clears. Ctrl+F only ever focuses it. |
+| `ScrubNumber` | Own (on `TextBox`) | | ✓ | Apex `ScrubNumberBox`: drag to scrub (Shift ×10, Alt ×0.1), click or a digit to type, Ctrl+↑↓ to step. Emits steps and commits; the app does the decimal arithmetic. A drag counts as one undo step |
 | `Select` / `ChoiceField` | Kit Select / Own | ✓ | ✓ | Writes only on a user pick (the Apex `ChoiceBox` rule). `ChoiceField` is the asset editor's: ↑↓ pick while closed, type-ahead, the wheel never writes |
 | `Combobox` | Kit Combobox | ✓ | ✓ | Free text plus suggestions. The list never takes focus. Alt+↓/F4 opens it. |
 | `RefField` | Own | | ✓ | Asset reference: suggestions from the app's `RefSource` (sync or async, newest wins, "Loading…" after 150 ms), Tab-accept rules, Esc twice to revert, F12 or Ctrl+click to go to the asset |
@@ -230,7 +230,7 @@ row with a ✓ in its column. Apex adds the rest.
 | `Checkbox` / `Switch` / `Radio` | Kit | ✓ | ✓ | `Switch` is for settings that apply immediately; `Checkbox` is for choices inside forms |
 | `ColorSwatch` (+ picker) | Own | | ✓ | Swatch over a checkerboard; the 232 px picker has the HSV square, hue/alpha strips, was/now, RGBA `ScrubNumber`s, hex. A drag counts as one undo step. |
 | `TagInput` | Own | ✓ | | Workshop tags from a fixed set |
-| `Tooltip` | Kit Tooltip | ✓ | ✓ | Text only, never interactive |
+| `Tooltip` | Own surface on base `Tooltip` | ✓ | ✓ | Text only, never interactive |
 | `Badge` | Own | ✓ | ✓ | `MAP`/`MOD`, `Active`. Neutral or one `Intent`. |
 | `Chip` / `FilterChip` | Own | ✓ | ✓ | "● 2 errors" toggles a filter. Apex facets with "+N" overflow. |
 | `StatusPill` | Own | ✓ | | "● Game running · Close" |
@@ -243,24 +243,24 @@ row with a ✓ in its column. Apex adds the rest.
 | Component | Built on | BB | Apex | Notes |
 |---|---|---|---|---|
 | `AppShell` | Own | ✓ | ✓ | Title bar / command bar / card / status bar slots. Mica with a tint fallback. |
-| `TitleBar` | Kit TitleBar | ✓ | ✓ | App mark, menu bar, drag region, tool slots, drop target, caption buttons in a reserved 138 px column |
-| `MenuBar` / `Menu` / `ContextMenu` | Kit PopupMenu, AppMenuBar | ✓ | ✓ | Items come from `CommandSpec`, so labels, shortcuts and enablement match the palette. Checkable and radio items. A right-click menu gets its keyboard trigger (Shift+F10, the Menu key) from `MenuKeys::menu_keys`, which right-clicks the element at a `MenuPoint`; the tree, tabs, note rows and lanes and `ToolButton` have it. |
+| `TitleBar` | Own (caption buttons, drag, window options) | ✓ | ✓ | App mark, menu bar, drag region, tool slots, drop target, caption buttons in a reserved 138 px column |
+| `MenuBar` / `Menu` / `ContextMenu` | Own `MenuView` on base `Popup` | ✓ | ✓ | Items come from `CommandSpec`, so labels, shortcuts and enablement match the palette. Checkable and radio items. A right-click menu gets its keyboard trigger (Shift+F10, the Menu key) from `MenuKeys::menu_keys`, which right-clicks the element at a `MenuPoint`; the tree, tabs, note rows and lanes and `ToolButton` have it. |
 | `CommandPalette` | Kit Command | ✓ | ✓ | Scoring: exact, prefix, word start, substring, in order. Recents. Only runnable commands are listed. Footer hints. Optional glyph column (`PaletteItem::glyph`, tinted by `glyph_kind`). |
-| `Dialog` / `DialogShell` | Kit Dialog via `Root` | ✓ | ✓ | Header (Title, optional subtitle), body, footer (inline status on the left, buttons on the right). Typestate primary. Busy locks inputs, and failure keeps it open. |
+| `Dialog` / `DialogShell` | Own dialog layer (a base `Root` plugin) on base `Dialog` | ✓ | ✓ | Header (Title, optional subtitle), body, footer (inline status on the left, buttons on the right). Typestate primary. Busy locks inputs, and failure keeps it open. |
 | `MessageDialog` / `Confirm` | Dialog | ✓ | ✓ | The one shared message and confirm. `Confirm` is only for unrecoverable data loss. |
 | `Field` | Own | ✓ | ✓ | Label above, `S2`, control, reserved error line. Validation runs on blur, then live once shown. |
 | `FormSection` | Own | ✓ | ✓ | Heading plus fields at `S4` |
 | `EmptyState` | Own | ✓ | ✓ | 96 px mark, Display title, one-line message, at most one action |
 | `ErrorState` | Own | ✓ | ✓ | Plain sentence, the fix as one action, details collapsed and copyable |
 | `Toast` / `Banner` | Kit Notification | ✓ | ✓ | Optional action plus dismiss. Focus keeps it open. A live region for screen readers. |
-| `Popover` | Kit Popover | ✓ | ✓ | Pickers (project, run map) |
+| `Popover` | base `Popover`, own surface (`flyout::panel`) | ✓ | ✓ | Pickers (project, run map) |
 | `VirtualList` | GPUI `uniform_list` | ✓ | ✓ | Fixed row height from `ControlSize`. Keyboard selection. Type-ahead. |
 | `GroupedList` | VirtualList | ✓ | ✓ | Collapsible headers (project picker groups). Searching expands every group. |
 | `LogView` | Own on `uniform_list` | ✓ | | Append-only `LogStore`: colour runs, error/warn flags, filter index, find with match ranges, follow-tail only while pinned to the bottom, line numbers |
 | `Checklist` | VirtualList | ✓ | ✓ | Preflight and Setup Doctor rows: status glyph, title, detail, one action |
 | `DropZone` | Own | ✓ | ✓ | Export2Rust queue, pin an exe on the title bar |
 | `StatusBar` | Kit StatusBar | ✓ | ✓ | Left: outcome glyph plus the live status line. Right: last-result summary. A reserved 2 px progress line on top. Trailing `StatusField`s after the right-hand text: each its own element `status-field-<id>` with a name and a value Chase and screen readers read separately. |
-| `DataTable` | Kit DataTable | ✓ | ✓ | Sort, resize, fixed-left columns, virtual rows and columns. Cells draw a resting display and swap in an editor on focus (the Apex `CellDisplay` model). Launch-config dvar grid in Blackbird. |
+| `DataGrid` | Own, on GPUI `uniform_list` | ✓ | ✓ | A fixed first column, virtual rows and virtual columns, selected rows, cell names and change/problem marks. Cells draw a resting display and swap in an editor on focus (the Apex `CellDisplay` model). Not built yet: sorting and column resizing (Kit's DataTable had them; nothing used them). The `table/assets-125k` story holds it to a full asset index. |
 | `Tree` | Kit Tree | ✓ | ✓ | Blackbird project tree (as `DataTable` tree mode), Apex Explorer, Create local copy. A `TreeNode` can be `italic` (a thing that isn't yours: Apex's stock assets) and carry a `tag` badge after its title ("overrides stock"). |
 | `PropertyGrid` / `PropertyRow` | Own on VirtualList | | ✓ | `PropertyRow`: state bar · label · editor · old value struck through · problem/disabled mark · ↶ undo · ↑ parent. Editors by `FieldKind`. Rows pooled per kind. |
 | `LineListEditor` / `RecordTable` / `KeyMatrix` | Own | | ✓ | Apex's structured editors. `LineListEditor`: lines or titled pairs, an Add field, ✕ on press, grows then scrolls |

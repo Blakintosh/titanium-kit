@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit::base::{Scrollbar, ScrollbarMode};
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _,
     RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, list, px,

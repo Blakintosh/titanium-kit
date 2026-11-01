@@ -1,7 +1,7 @@
 //! `LineSummary`: a line list in a table cell, as a one-line summary button that opens the whole list in a popup.
 
 use gpui_kit::base::ElementExt as _;
-use gpui_kit::component::input::Escape;
+use gpui_kit::base::input::Escape;
 use gpui_kit::{
     App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyDownEvent,
     MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,

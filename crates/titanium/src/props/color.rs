@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::base::ElementExt as _;
-use gpui_kit::component::input::{Enter, Escape};
+use gpui_kit::base::input::{Enter, Escape};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,

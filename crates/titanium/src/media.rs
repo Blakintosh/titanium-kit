@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::textbox::TextBox;
-pub use gpui_kit::component::input::TextareaState as TextAreaState;
+pub use gpui_kit::base::input::TextareaState as TextAreaState;
 use gpui_kit::{
     App, ElementId, Entity, ExternalPaths, InteractiveElement, IntoElement, ObjectFit, ParentElement, RenderOnce, Role,
     SharedString, StatefulInteractiveElement, Styled, StyledImage, TestSupportExt, Window, div, img, px,

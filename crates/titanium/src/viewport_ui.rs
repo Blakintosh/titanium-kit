@@ -8,7 +8,6 @@
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button as KitButton, ButtonCustomVariant, ButtonVariants as _};
-use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _, Size};
 use gpui_kit::{
     AnyElement, App, ClickEvent, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role,
@@ -293,10 +292,7 @@ impl RenderOnce for OverlayChip {
             if self.on_click.is_none() {
                 button = button.on_click(|_, _, _| {}).tab_stop(false);
             }
-            return Popover::new(SharedString::from(format!("{:?}-flyout", self.id)))
-                .anchor(gpui_kit::Anchor::TopRight)
-                .trigger(button)
-                .content(move |_, window, cx| crate::tokens::motion::enter("flyout-enter", div().w(px(width)).flex().flex_col().gap(px(8.)).child(content(window, cx))))
+            return crate::flyout::panel(SharedString::from(format!("{:?}-flyout", self.id)), button, width, 8., content, cx)
                 .into_any_element();
         }
         button.into_any_element()

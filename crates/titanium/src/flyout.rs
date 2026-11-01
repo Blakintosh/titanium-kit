@@ -10,7 +10,7 @@ use crate::icon::Icon;
 use crate::theme::{Fg, Theme};
 use crate::tokens::Radius;
 
-type Content = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
+pub(crate) type Content = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 
 /// An icon button (or a short label) that opens a panel under it, aligned to its right edge. Clicking outside or
 /// pressing Esc closes the panel.
@@ -83,32 +83,44 @@ impl RenderOnce for FlyoutButton {
         };
         button = button.tooltip(self.tooltip.clone().unwrap_or_else(|| self.label.clone()));
         let Some(content) = self.content else { return button.into_any_element() };
-        let width = self.width;
-        let p = Theme::get(cx).palette;
-        let (surface, fg, ring) = (Theme::hsla(p.overlay), Theme::hsla(p.fg), Theme::hsla(p.fg).alpha(0.1));
-        let trigger = button.on_click(|_, _, _| {}).tab_stop(false).into_any_element();
-        let trigger = std::cell::Cell::new(Some(trigger));
-        // Base's `Popover` owns the open state, dismissal, focus and placement; this is its surface.
-        gpui_kit::base::Popover::new(SharedString::from(format!("{:?}-flyout", self.id)))
-            .anchor(gpui_kit::Anchor::TopRight)
-            .offset(px(4.))
-            // The popover opens on a mouse press; the empty click handler lets UI Automation Invoke it (see MenuButton).
-            .trigger_with(move |_, _, _| trigger.take().unwrap_or_else(|| div().into_any_element()))
-            .content(move |_, window, cx| {
-                let body = crate::tokens::motion::enter("flyout-enter", div().w(px(width)).flex().flex_col().gap(px(8.)).child(content(window, cx)));
-                div()
-                    .id("content")
-                    .occlude()
-                    .tab_group()
-                    .flex()
-                    .flex_col()
-                    .bg(surface)
-                    .text_color(fg)
-                    .shadow(crate::menu_view::surface_shadow(ring))
-                    .rounded(px(6.))
-                    .p_3()
-                    .child(body)
-            })
-            .into_any_element()
+        // The popover opens on a mouse press; the empty click handler lets UI Automation Invoke it (see MenuButton).
+        let trigger = button.on_click(|_, _, _| {}).tab_stop(false);
+        panel(SharedString::from(format!("{:?}-flyout", self.id)), trigger, self.width, 8., content, cx).into_any_element()
     }
 }
+
+/// A trigger with a panel of content under it, aligned to its right edge: base's `Popover` owns the open state,
+/// dismissal, focus and placement; this is its surface (the overlay fill, the popup ring and shadow, 12 px in).
+/// `gap` is the space between the content's children.
+/// The trigger is told when the panel is open, so a button shows itself pressed while its panel is up.
+pub(crate) fn panel<T: gpui_kit::base::Selectable + IntoElement + 'static>(
+    id: SharedString,
+    trigger: T,
+    width: f32,
+    gap: f32,
+    content: Content,
+    cx: &App,
+) -> gpui_kit::base::Popover {
+    let p = Theme::get(cx).palette;
+    let (surface, fg, ring) = (Theme::hsla(p.overlay), Theme::hsla(p.fg), Theme::hsla(p.fg).alpha(0.1));
+    gpui_kit::base::Popover::new(id)
+        .anchor(gpui_kit::Anchor::TopRight)
+        .offset(px(4.))
+        .trigger(trigger)
+        .content(move |_, window, cx| {
+            let body = crate::tokens::motion::enter("flyout-enter", div().w(px(width)).flex().flex_col().gap(px(gap)).child(content(window, cx)));
+            div()
+                .id("content")
+                .occlude()
+                .tab_group()
+                .flex()
+                .flex_col()
+                .bg(surface)
+                .text_color(fg)
+                .shadow(crate::menu_view::surface_shadow(ring))
+                .rounded(px(6.))
+                .p_3()
+                .child(body)
+        })
+}
+

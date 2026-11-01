@@ -10,7 +10,7 @@ use gpui_kit::{
     Window, div, px, uniform_list,
 };
 
-use gpui_kit::component::input::{Copy, SelectAll};
+use gpui_kit::base::input::{Copy, SelectAll};
 
 use crate::theme::{Palette, Theme};
 use crate::tokens::Text;
