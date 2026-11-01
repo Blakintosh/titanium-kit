@@ -175,14 +175,14 @@ impl Text {
 }
 
 impl Face {
-    /// Font families. Segoe UI Variable ships with Windows 11 (Segoe UI on 10). Sora and IBM Plex Mono are
-    /// bundled through Titanium's assets once the font files are added; until then the fallbacks apply.
+    /// Font families. Segoe UI Variable ships with Windows 11 (Segoe UI on 10). Lilex is bundled
+    /// (`init`); Sora will be once a TTF is added, and until then the fallback applies.
     pub(crate) fn family(self) -> &'static str {
         match self {
             Face::Ui => "Segoe UI Variable Text",
             // Sora once a TTF is bundled; until then the matching Segoe display optical size.
             Face::Display => "Segoe UI Variable Display",
-            Face::Mono => "IBM Plex Mono",
+            Face::Mono => "Lilex",
         }
     }
 }

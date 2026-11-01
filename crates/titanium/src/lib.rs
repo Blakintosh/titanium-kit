@@ -68,11 +68,11 @@ pub fn init(theme: theme::ThemeId, cx: &mut App) {
     // Titanium's own window root: its text face and colours on every window, then the dialog layer above them.
     theme::register_root(cx);
     dialog_layer::init(cx);
-    // IBM Plex Mono (OFL) is bundled so data text is identical on every machine. Segoe UI Variable is the system
+    // Lilex (OFL) is bundled so data text is identical on every machine. Segoe UI Variable is the system
     // UI face. Sora is pending a TTF build of the font (only woff2 is available locally).
     let fonts = vec![
-        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf").as_slice()),
-        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/IBMPlexMono-Medium.ttf").as_slice()),
+        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Lilex-Regular.ttf").as_slice()),
+        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Lilex-Medium.ttf").as_slice()),
     ];
     cx.text_system().add_fonts(fonts).ok();
     theme::Theme::set(theme, cx);
@@ -179,7 +179,7 @@ pub mod app {
         }
     }
 
-    /// The GPUI application with Titanium's assets (icons now; Sora and IBM Plex Mono once bundled).
+    /// The GPUI application with Titanium's assets (icons now; Sora once bundled).
     pub fn application() -> gpui_kit::Application {
         gpui_kit::application().with_assets(gpui_kit::assets::AllAssets)
     }

@@ -2,7 +2,7 @@
 
 Titanium is the design system of the Rust/GPUI apps (Apex, Blackbird, Lidar): a kit of components over GPUI, four
 OKLCH themes (graphite, slate, midnight, light), and the lints that hold an app to them. Its look is a dense Windows
-tool: a Mica window, a content card, hairline edges, one teal accent, Segoe UI Variable for text and IBM Plex Mono for
+tool: a Mica window, a content card, hairline edges, one teal accent, Segoe UI Variable for text and Lilex for
 data.
 
 This file is the index and the rules that apply to every line of UI. The long form is [docs/titanium.md](docs/titanium.md)

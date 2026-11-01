@@ -445,6 +445,9 @@ impl gpui_kit::base::RootPlugin for RootSurface {
         surface.style().refine(
             &gpui_kit::StyleRefinement::default()
                 .font_family(crate::tokens::Text::Body.family())
+                // Lilex's programming ligatures (`!=`, `::`, `->`) are `calt`: off everywhere, so code and data read
+                // as typed. Segoe UI barely uses `calt`, so prose is unchanged.
+                .font_features(gpui_kit::FontFeatures::disable_ligatures())
                 .bg(p.card.hsla())
                 .text_color(p.fg.hsla()),
         );
