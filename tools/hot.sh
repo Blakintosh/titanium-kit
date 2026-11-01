@@ -4,15 +4,13 @@
 #
 #   sh tools/hot.sh button/kinds [--theme slate]
 #
-# Needs dioxus-cli 0.7.10, the version of the Subsecond GPUI ships (cargo install dioxus-cli --version 0.7.10 --locked).
-# On Windows today (gpui-pre 0.3.10 + subsecond 0.7.10) only trivial patches survive (a caption in titanium-story's
-# main.rs applied in about 2 s); a change to titanium, and to an app's own crate, crashes the process. See docs/chase.md,
-# "Hot patching".
+# Needs dx from `sh tools/install-dx.sh` (dioxus-cli 0.7.10 with a Windows fix; stock 0.7.10 crashes on most patches).
+# A change to titanium or to the gallery shows about five seconds after saving (docs/chase.md, "Hot patching").
 set -u
 KIT="$(cd "$(dirname "$0")/.." && pwd)"
 STORY="${1:-button/kinds}"; shift 2>/dev/null || true
 CHANNEL="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$KIT/rust-toolchain.toml")"
-command -v dx >/dev/null 2>&1 || { echo "hot: dx not found; cargo install dioxus-cli --version 0.7.10 --locked"; exit 2; }
+command -v dx >/dev/null 2>&1 || { echo "hot: dx not found; sh tools/install-dx.sh"; exit 2; }
 # K:\Github\.cargo\config.toml points `paths` at the main checkout, which clashes with a worktree's own crates ("failed to
 # select a version for `winx`"). check.sh runs cargo from elsewhere with --manifest-path; dx has no such option and
 # resolves a junction to its real path. So dx runs on a mirror of this checkout outside K:\Github, and a loop copies
@@ -30,6 +28,8 @@ STAMP="$MIRROR/.hot-stamp"; touch "$STAMP"
   done
 ) &
 cd "$MIRROR" || exit 1
+# Four compile jobs, so a patch or a rebuild leaves the machine usable.
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
 # A 32 MB main-thread stack: a debug GPUI frame is deep, and the patched render path adds to it.
 env RUSTUP_TOOLCHAIN="$CHANNEL" dx serve --hot-patch -p titanium-story --features hot-reload --platform windows \
   "--rustc-args=-Clink-arg=/STACK:33554432" "--args=--story $STORY $*"

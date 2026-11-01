@@ -42,9 +42,21 @@ impl Render for Gallery {
                     .border(Border::Default)
                     .radius(Radius::Xl)
                     .pad(Space::S6)
-                    .child((story.render)(window, cx)),
+                    .child(render_story(story.render, window, cx)),
             )
     }
+}
+
+/// A story's drawing. Under hot patching (`tools/hot.sh`) the call goes through Subsecond's jump table: the gallery
+/// holds the stories' fn pointers from when it started, and a patched story must be the one drawn.
+#[cfg(feature = "hot-reload")]
+fn render_story(render: fn(&mut Window, &mut App) -> gpui_kit::AnyElement, window: &mut Window, cx: &mut App) -> gpui_kit::AnyElement {
+    gpui::subsecond::HotFn::current(render).call((window, cx))
+}
+
+#[cfg(not(feature = "hot-reload"))]
+fn render_story(render: fn(&mut Window, &mut App) -> gpui_kit::AnyElement, window: &mut Window, cx: &mut App) -> gpui_kit::AnyElement {
+    render(window, cx)
 }
 
 fn arg(name: &str) -> Option<String> {

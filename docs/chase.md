@@ -164,19 +164,24 @@ Titanium exposes what scenarios need, as real accessibility:
 
 ### Hot patching: `tools/hot.sh`
 
-`sh tools/hot.sh <story>` runs the gallery under `dx serve --hot-patch` (dioxus-cli 0.7.10, the Subsecond GPUI 0.3.10
-ships): one full build, then each saved source file is recompiled and patched into the running process, and GPUI
-redraws. Measured: an edit to `titanium-story/src/main.rs` was on screen 3 s after saving (1 s for hot.sh's copy,
-1.5 s to patch).
+`sh tools/hot.sh <story>` runs the gallery under `dx serve --hot-patch` (GPUI 0.3.10's Subsecond): one full build,
+then each saved source file is recompiled and patched into the running process, which redraws with its state kept.
+Measured: a story's label changed in `titanium` was on screen 5.3 s after saving; in Apex (its `hot-reload` feature,
+Apex's `docs/rust/hot-patching.md`) a label in its own crate, 4.6 s.
 
-- **What patches, measured on Windows (gpui-pre 0.3.10, subsecond 0.7.10).** Only small changes survive. A changed
-  caption in the gallery's `main.rs` applied. Every other patch tried compiled in 1.5 to 4 s, then the process
-  exited with `0xc000041d` (a fatal exception in a window callback) or "has overflowed its stack", the same at a
-  32 MB stack as at 1 MB, so it is a recursion in the patch path, not depth:
-  - any change in `titanium`, even a constant no shown story uses;
-  - a constant in Apex's own binary crate (`commands.rs`, the palette box's label), with and without the probe.
-- **So it is not ready for app work.** Apex has no `hot-reload` feature for this reason; press `r` in dx (or rebuild)
-  instead. Recorded as a kit issue for upstream: GPUI's `render_view` boundary or Subsecond's Windows loader.
+- **Install dx with `sh tools/install-dx.sh`** (dioxus-cli 0.7.10 with `tools/dx-stub-fix.patch`). Stock 0.7.10
+  crashes on almost every patch on Windows: each call from a patch into the exe goes through a stub that does
+  `movabs rax, addr; jmp rax`, and RAX carries `__chkstk`'s frame size, so any patched function with a frame over
+  4 KB (most debug render code) probes gigabytes down the stack and overflows. Found by capturing the overflowing
+  stack (a vectored exception handler and dbghelp): the patched `Stack::render` called `__chkstk` through such a stub
+  with RAX holding `__chkstk`'s own address. The patch jumps with `jmp [rip+0]` instead. To report upstream.
+- **Thread-locals stay out of the crate you're editing.** dx recompiles that whole crate into each patch, and on
+  Windows a patch's own code reaches thread-locals through the wrong TLS slot: an access violation on the next frame
+  (Apex's crash bookkeeping crashed it until its thread-locals moved to `ap_files::crash::thread_state`). Calls into
+  crates that aren't rebuilt run in the exe, where the slot is right.
+- **The gallery draws stories through `HotFn`.** It keeps the stories' fn pointers from startup; calling them through
+  Subsecond's jump table is what makes a patched story the one drawn. GPUI's own `render_view` boundary covers views.
+- **What still needs a rebuild** (`r` in dx): a change to a struct's fields or to `main`.
 - **Building an app under dx.** dx embeds window resources of its own, so an app that embeds an icon in its build
   script fails to link ("duplicate resource") unless the script skips it under the feature; and a dx build stopped
   midway leaves a `libdeps-*.a` that fails the next ("unknown file type"): delete it.
