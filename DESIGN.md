@@ -125,7 +125,7 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `viewport_ui`: `OverlayChip`, `OverlayGroup`, `OverlayText`, `ViewportFrame`
 - `workspace`: `Column`, `TopRow`, `WorkArea`
 
-### Variants (58 public enums): the closed lists
+### Variants (60 public enums): the closed lists
 
 The complete unions from the code. An unlisted variant, size or option is a bug, not an option.
 
@@ -134,6 +134,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `Align` | `primitives` | `Start`, `Center`, `End`, `Stretch` |  |
 | `AreaHeight` | `media` | `Short`, `Tall` | How tall a `TextArea` is. |
 | `Border` | `theme` | `Default`, `Strong` |  |
+| `Borders` | `shell` | `All`, `TopBottom`, `Sides`, `None` | Which edges of a [`Card`] draw its border. |
 | `Browse` | `props::path` | `Ready`, `Disabled` | The Browse button's state. |
 | `ButtonKind` | `button` | `Primary`, `Secondary`, `Ghost`, `Danger`, `Link` | The kinds. A dialog has exactly one `Primary`. `Link` is for names that open something (asset names: mono). |
 | `Cell` | `tree` | `Empty`, `Text`, `Badge`, `Status` | One cell after the first column. |
@@ -165,6 +166,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `NotePickerEvent` | `note_picker` | `Pick` | The user took an action from the list (or typed one exactly). Setting the value never emits it. |
 | `PathEvent` | `props::path` | `Commit`, `Browse` | What a [`PathField`] asks the app to do. |
 | `PickListEvent` | `picklist` | `Query`, `Picked` | What a [`PickList`] tells the app. |
+| `PlotMouseKind` | `plot` | `Down`, `Drag`, `Up` | What the pointer did. |
 | `PlotTone` | `plot` | `Accent`, `Strong`, `Muted` | Which palette colour a line takes. |
 | `Radius` | `tokens` | `Xs`, `Sm`, `Md`, `Lg`, `Xl`, `Full` | Corner radii by role: square panes, cards, menus and dialogs; 2 px on the controls a hand presses. |
 | `RecordAction` | `props::record_table` | `Up`, `Down`, `Remove`, `Add` | A press on the table's own buttons. |
