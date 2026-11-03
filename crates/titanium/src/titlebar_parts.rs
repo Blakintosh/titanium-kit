@@ -7,6 +7,7 @@ use std::rc::Rc;
 use crate::chrome_button::{ChromeButton, Size};
 use crate::menu_view::ContextMenuExt as _;
 use crate::menu::MenuKeys as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, ExternalPaths, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
     SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, img, px,
@@ -16,7 +17,7 @@ use crate::focus::FocusRing as _;
 use crate::icon::Icon;
 use crate::menu::MenuEntry;
 use crate::theme::{Intent, Theme};
-use crate::tokens::Radius;
+use crate::tokens::{Radius, Text};
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 type OpenHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
@@ -145,6 +146,8 @@ pub struct ToolButton {
     label: SharedString,
     tooltip: Option<SharedString>,
     image: Option<PathBuf>,
+    icon: Option<Icon>,
+    text_fallback: bool,
     fallback: Icon,
     disabled: Option<SharedString>,
     on_click: Option<Handler>,
@@ -158,6 +161,8 @@ impl ToolButton {
             label: label.into(),
             tooltip: None,
             image: None,
+            icon: None,
+            text_fallback: false,
             fallback: Icon::AppWindow,
             disabled: None,
             on_click: None,
@@ -167,6 +172,16 @@ impl ToolButton {
     /// The icon PNG, when it has been extracted.
     pub fn image(mut self, image: Option<PathBuf>) -> Self {
         self.image = image;
+        self
+    }
+    /// An action icon from the kit's set (Save, Undo): drawn when there is no program image, in place of the generic fallback glyph.
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+    /// With neither an image nor an `icon`, show the label as text instead of the generic fallback glyph. The button widens to fit it.
+    pub fn text_fallback(mut self) -> Self {
+        self.text_fallback = true;
         self
     }
     pub fn fallback(mut self, icon: Icon) -> Self {
@@ -197,9 +212,12 @@ impl RenderOnce for ToolButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focus = crate::focus::handle(&self.id, self.disabled.is_none(), window, cx);
         let p = Theme::get(cx).palette;
-        let glyph = match &self.image {
-            Some(path) => img(path.clone()).size(px(18.)).into_any_element(),
-            None => div().text_color(p.muted.hsla()).child(self.fallback.view()).into_any_element(),
+        let text_only = self.image.is_none() && self.icon.is_none() && self.text_fallback;
+        let glyph = match (&self.image, self.icon) {
+            (Some(path), _) => img(path.clone()).size(px(18.)).into_any_element(),
+            (None, Some(icon)) => div().text_color(p.muted.hsla()).child(icon.view()).into_any_element(),
+            (None, None) if text_only => crate::primitives::text(Text::Caption, self.label.clone()).truncate().into_any_element(),
+            (None, None) => div().text_color(p.muted.hsla()).child(self.fallback.view()).into_any_element(),
         };
         let tip = self.disabled.clone().or(self.tooltip.clone()).unwrap_or_else(|| self.label.clone());
         let mut el = div()
@@ -213,7 +231,9 @@ impl RenderOnce for ToolButton {
             .flex_none()
             .items_center()
             .justify_center()
-            .size(px(28.))
+            .h(px(28.))
+            .when(text_only, |el| el.px(px(8.)).max_w(px(120.)))
+            .when(!text_only, |el| el.w(px(28.)))
             .rounded(Radius::Sm.px())
             .child(glyph)
             .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
@@ -363,6 +383,8 @@ pub fn stories() -> crate::story::Stories {
                     .gap(Space::S1)
                     .child(ToolButton::new("ape", "Asset Editor").tooltip("Asset Editor (Ctrl+Shift+A)"))
                     .child(ToolButton::new("radiant", "Radiant").fallback(Icon::Sun))
+                    .child(ToolButton::new("save", "Save").icon(Icon::Check).tooltip("Save (Ctrl+S)"))
+                    .child(ToolButton::new("text", "Rebuild").text_fallback())
                     .child(ToolButton::new("missing", "Radiant").disabled("Radiant wasn't found. Open Setup Doctor from the title bar."))
                     .child(ToolButton::new("pinned", "Notepad++").menu(vec![MenuEntry::item("Rename…", |_, _| {}), MenuEntry::Separator, MenuEntry::item("Remove", |_, _| {})]))
                     .into_any_element()
