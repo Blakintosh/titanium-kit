@@ -150,7 +150,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `DockEvent` | `dock::mod` | `Changed` | What the dock reports: save the layout ([`Dock::dump`]) on `Changed`, debounced. |
 | `Edge` | `splitter` | `Leading`, `Trailing` | Which pane the handle sizes. |
 | `Fg` | `theme` | `Default`, `Muted`, `Subtle`, `OnIntent` | Text colours. |
-| `Icon` | `icon` | `Build`, `Check`, `ChevronDown`, `ChevronRight`, `Close`, `Folder`, `Logo`, `Link`, `Upload`, `Star`, `Filter`, `Sun`, `Error`, `Info`, `Minus`, `Square`, `More`, `Play`, `Plus`, `Search`, `Warning`, `Download`, `CircleCheck`, `CircleDashed`, `AppWindow`, `Undo`, `Redo`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Ban`, `Pause`, `StepBack`, `StepForward`, `Lock`, `Unlock`, `Maximize`, `Restore`, `PopOut`, `EyeOff`, `Material`, `Dot`, `PanelOpen` |  |
+| `Icon` | `icon` | `Build`, `Check`, `ChevronDown`, `ChevronRight`, `Close`, `Folder`, `Logo`, `Link`, `Upload`, `Star`, `Filter`, `Sun`, `Error`, `Info`, `Minus`, `Square`, `More`, `Play`, `Plus`, `Search`, `Warning`, `Download`, `CircleCheck`, `CircleDashed`, `AppWindow`, `Undo`, `Redo`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Ban`, `Pause`, `StepBack`, `StepForward`, `Lock`, `Unlock`, `Maximize`, `Restore`, `PopOut`, `EyeOff`, `Material`, `Dot`, `PanelOpen`, `Save`, `Copy`, `Cut`, `Paste` |  |
 | `Intent` | `theme` | `Accent`, `Caution`, `Danger`, `Positive` | The coloured meanings. One hue, one meaning. |
 | `ItemEditor` | `props::line_list` | `Text`, `Reference`, `Suggest` | How one column of items is edited. |
 | `Justify` | `primitives` | `Start`, `Center`, `End`, `Between` |  |
