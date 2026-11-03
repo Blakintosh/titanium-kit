@@ -45,6 +45,7 @@ pub mod tool_window;
 pub mod titlebar_parts;
 pub mod tokens;
 pub mod key_capture;
+pub mod mouse_capture;
 pub mod reorder;
 pub mod thumb_tile;
 pub mod tree;
@@ -121,6 +122,7 @@ pub mod prelude {
     pub use crate::lists::{Banner, CheckRow, CheckStatus, Glyph, ItemDrag, ItemDrop, ListRow, item_drag};
     pub use crate::thumb_tile::{ThumbTile, TileTone, tile_cell};
     pub use crate::key_capture::{KeyCapture, KeyCaptureEvent};
+    pub use crate::mouse_capture::{MouseButtonKind, MouseCapture, MouseCaptureEvent, MouseChord};
     pub use crate::reorder::{ReorderDrag, ReorderRow, apply_reorder};
     pub use crate::media::{AreaHeight, DropZone, TextArea, TextAreaState, ThumbSize, Thumbnail, pick_files, pick_folder, pick_save_path, text_area};
     pub use crate::tool_window::ToolShell;
