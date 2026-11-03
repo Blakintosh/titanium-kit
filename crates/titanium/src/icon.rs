@@ -71,6 +71,14 @@ pub enum Icon {
     Dot,
     /// Bring a tucked-away side pane back.
     PanelOpen,
+    /// Write the document to disk.
+    Save,
+    /// Copy the selection.
+    Copy,
+    /// Cut the selection (scissors).
+    Cut,
+    /// Paste the clipboard.
+    Paste,
 }
 
 impl Icon {
@@ -120,6 +128,10 @@ impl Icon {
             Icon::Material => IconName::Palette,
             Icon::Dot => IconName::CircleDot,
             Icon::PanelOpen => IconName::PanelLeftOpen,
+            Icon::Save => IconName::Save,
+            Icon::Copy => IconName::Copy,
+            Icon::Cut => IconName::Scissors,
+            Icon::Paste => IconName::ClipboardPaste,
         }
     }
 

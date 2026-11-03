@@ -148,6 +148,7 @@ pub struct ToolButton {
     image: Option<PathBuf>,
     icon: Option<Icon>,
     text_fallback: bool,
+    checked: Option<bool>,
     fallback: Icon,
     disabled: Option<SharedString>,
     on_click: Option<Handler>,
@@ -163,6 +164,7 @@ impl ToolButton {
             image: None,
             icon: None,
             text_fallback: false,
+            checked: None,
             fallback: Icon::AppWindow,
             disabled: None,
             on_click: None,
@@ -182,6 +184,12 @@ impl ToolButton {
     /// With neither an image nor an `icon`, show the label as text instead of the generic fallback glyph. The button widens to fit it.
     pub fn text_fallback(mut self) -> Self {
         self.text_fallback = true;
+        self
+    }
+    /// Makes the button a toggle command that is on (`true`) or off: on, it is filled with the accent tint (as a selected row is) and
+    /// announces itself as checked. Left unset, the button is an ordinary one.
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = Some(checked);
         self
     }
     pub fn fallback(mut self, icon: Icon) -> Self {
@@ -235,13 +243,20 @@ impl RenderOnce for ToolButton {
             .when(text_only, |el| el.px(px(8.)).max_w(px(120.)))
             .when(!text_only, |el| el.w(px(28.)))
             .rounded(Radius::Sm.px())
+            .when_some(self.checked, |el, on| {
+                el.aria_toggled(if on { gpui_kit::Toggled::True } else { gpui_kit::Toggled::False })
+                    .when(on, |el| el.bg(p.accent.with_alpha(0.16).hsla()).text_color(p.fg.hsla()))
+            })
             .child(glyph)
             .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
         if self.disabled.is_some() {
             el = el.opacity(0.45);
         } else {
             let hover = p.hover.hsla();
-            el = el.cursor_pointer().hover(move |s| s.bg(hover));
+            el = el.cursor_pointer();
+            if self.checked != Some(true) {
+                el = el.hover(move |s| s.bg(hover));
+            }
             if let Some(click) = self.on_click {
                 let keyboard = click.clone();
                 el = el.on_click(move |_, window, cx| click(window, cx)).on_key_down(move |event, window, cx| {
@@ -383,8 +398,13 @@ pub fn stories() -> crate::story::Stories {
                     .gap(Space::S1)
                     .child(ToolButton::new("ape", "Asset Editor").tooltip("Asset Editor (Ctrl+Shift+A)"))
                     .child(ToolButton::new("radiant", "Radiant").fallback(Icon::Sun))
-                    .child(ToolButton::new("save", "Save").icon(Icon::Check).tooltip("Save (Ctrl+S)"))
+                    .child(ToolButton::new("save", "Save").icon(Icon::Save).tooltip("Save (Ctrl+S)"))
                     .child(ToolButton::new("text", "Rebuild").text_fallback())
+                    .child(ToolButton::new("lock-on", "Lock view").icon(Icon::Lock).checked(true))
+                    .child(ToolButton::new("lock-off", "Lock view").icon(Icon::Unlock).checked(false))
+                    .child(ToolButton::new("copy", "Copy").icon(Icon::Copy))
+                    .child(ToolButton::new("cut", "Cut").icon(Icon::Cut))
+                    .child(ToolButton::new("paste", "Paste").icon(Icon::Paste))
                     .child(ToolButton::new("missing", "Radiant").disabled("Radiant wasn't found. Open Setup Doctor from the title bar."))
                     .child(ToolButton::new("pinned", "Notepad++").menu(vec![MenuEntry::item("Rename…", |_, _| {}), MenuEntry::Separator, MenuEntry::item("Remove", |_, _| {})]))
                     .into_any_element()
