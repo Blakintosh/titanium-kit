@@ -31,7 +31,8 @@ pub fn stories() -> Stories {
                         ListRow::new("r2", "Duplicate GDT asset")
                             .detail("Asset 'p7_banner' is defined again in castle.gdt")
                             .leading(Glyph::new(Icon::Warning, Some(Intent::Caution), "Warning"))
-                            .trailing(Button::new("open", "Open").size(ControlSize::Compact)),
+                            .trailing(Button::new("open", "Open").size(ControlSize::Compact))
+                            .on_double_click(|_, _| {}),
                     )
                     .child(ListRow::new("r3", "Queued file.bin").detail("C:\\exports").leading(Glyph::new(Icon::Minus, None, "Queued")))
                     .into_any_element()

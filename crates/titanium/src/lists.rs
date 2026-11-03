@@ -17,6 +17,21 @@ use crate::tokens::{Radius, Space, Text};
 
 type RowClick = Rc<dyn Fn(&mut Window, &mut App)>;
 
+/// Which handler a click on a row runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClickKind {
+    /// The ordinary click: select. A double-click's first click is one too, so selection never waits for the second.
+    Single,
+    /// The second click of a double-click (GPUI's `click_count` of 2), when the row has a double-click handler.
+    Double,
+}
+
+/// Which handler a click with GPUI's `click_count` runs. Without a double-click handler every click is single, so a row that
+/// only has `on_click` behaves as it always did.
+pub(crate) fn click_kind(click_count: usize, has_double: bool) -> ClickKind {
+    if has_double && click_count == 2 { ClickKind::Double } else { ClickKind::Single }
+}
+
 /// What a dragged item carries inside the app: a type name the drop tests (a browser's mime, `radiant/x-fx`) and its text.
 /// A `ListRow` with `.drag` starts one; an `ItemDrop` takes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -214,6 +229,7 @@ pub struct ListRow {
     compact: bool,
     tooltip: Option<SharedString>,
     on_click: Option<RowClick>,
+    on_double_click: Option<RowClick>,
     menu: Vec<MenuEntry>,
     drag: Option<ItemDrag>,
 }
@@ -234,6 +250,7 @@ impl ListRow {
             compact: false,
             tooltip: None,
             on_click: None,
+            on_double_click: None,
             menu: Vec::new(),
             drag: None,
         }
@@ -302,6 +319,12 @@ impl ListRow {
         self.on_click = Some(Rc::new(handler));
         self
     }
+    /// Runs on the second click of a double-click (an Error Report row opening its details). The first click still runs
+    /// `on_click`, so the row is selected before it is opened.
+    pub fn on_double_click(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_double_click = Some(Rc::new(handler));
+        self
+    }
 }
 
 impl RenderOnce for ListRow {
@@ -350,8 +373,18 @@ impl RenderOnce for ListRow {
         } else {
             row = row.hover(move |s| s.bg(hover));
         }
-        if let Some(handler) = self.on_click {
-            row = row.cursor_pointer().on_click(move |_, window, cx| handler(window, cx));
+        if self.on_click.is_some() || self.on_double_click.is_some() {
+            let (single, double) = (self.on_click, self.on_double_click);
+            let has_double = double.is_some();
+            row = row.cursor_pointer().on_click(move |event, window, cx| {
+                let handler = match click_kind(event.click_count(), has_double) {
+                    ClickKind::Double => &double,
+                    ClickKind::Single => &single,
+                };
+                if let Some(handler) = handler {
+                    handler(window, cx);
+                }
+            });
         }
         if let Some(tip) = self.tooltip {
             row = row.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
@@ -552,5 +585,16 @@ mod tests {
         assert!(ItemDrop::takes(&accepts, &fx));
         assert!(!ItemDrop::takes(&accepts, &ItemDrag::new("radiant/x-material", "caulk")));
         assert!(ItemDrop::takes(&[], &fx), "no list takes every drag");
+    }
+
+    #[test]
+    fn the_first_click_selects_and_the_second_opens() {
+        assert_eq!(click_kind(1, true), ClickKind::Single);
+        assert_eq!(click_kind(2, true), ClickKind::Double);
+        // A row with no double-click handler never loses its second click.
+        assert_eq!(click_kind(2, false), ClickKind::Single);
+        // Past the second click it is a single again (a triple-click re-selects).
+        assert_eq!(click_kind(3, true), ClickKind::Single);
+        assert_eq!(click_kind(0, true), ClickKind::Single);
     }
 }

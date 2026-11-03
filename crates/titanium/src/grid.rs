@@ -12,6 +12,7 @@ use gpui_kit::{
 
 use crate::hscroll::{HScroll, HScrollBar};
 use crate::icon::Icon;
+use crate::lists::{ClickKind, click_kind};
 use crate::theme::Theme;
 use crate::tokens::Text;
 
@@ -61,6 +62,7 @@ type CellFn = Rc<dyn Fn(usize, usize, &mut Window, &mut App) -> AnyElement>;
 type Flag = Rc<dyn Fn(usize) -> bool>;
 type Name = Rc<dyn Fn(usize, usize, &App) -> SharedString>;
 type Marks = Rc<dyn Fn(usize, usize, &App) -> CellMark>;
+type RowHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// What a cell wears besides its content: a change bar on its left edge (the value differs from where the session
 /// began) and a ⚠ at its right with the problem as its tooltip.
@@ -104,6 +106,8 @@ pub struct DataGrid {
     names: Option<Name>,
     marks: Option<Marks>,
     empty: Option<SharedString>,
+    on_row_click: Option<RowHandler>,
+    on_row_double_click: Option<RowHandler>,
     buffer: f32,
 }
 
@@ -136,6 +140,8 @@ impl DataGrid {
             names: None,
             marks: None,
             empty: None,
+            on_row_click: None,
+            on_row_double_click: None,
             // Columns this far either side of the pane are built too, so a sideways scroll shows them at once.
             buffer: widest.max(240.),
         }
@@ -192,6 +198,19 @@ impl DataGrid {
     /// Each cell's marks: a 2 x 18 change bar at its left edge and a ⚠ with the problem at its right.
     pub fn cell_marks(mut self, marks: impl Fn(usize, usize, &App) -> CellMark + 'static) -> Self {
         self.marks = Some(Rc::new(marks));
+        self
+    }
+
+    /// Runs with the row's index when a row is clicked (select it).
+    pub fn on_row_click(mut self, handler: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
+        self.on_row_click = Some(Rc::new(handler));
+        self
+    }
+
+    /// Runs with the row's index on the second click of a double-click (open it). The first click still runs
+    /// `on_row_click`, so the row is selected first. Controls inside cells that handle their own click are not affected.
+    pub fn on_row_double_click(mut self, handler: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
+        self.on_row_double_click = Some(Rc::new(handler));
         self
     }
 
@@ -330,6 +349,7 @@ impl RenderOnce for DataGrid {
         } else {
             let (lead, cell, selected, names) = (self.lead.clone(), self.cell.clone(), self.selected.clone(), self.names.clone());
             let marks = self.marks.clone();
+            let (on_click, on_double) = (self.on_row_click.clone(), self.on_row_double_click.clone());
             let row_height = self.row_height;
             let range = range.clone();
             let selected_bg = p.accent.with_alpha(0.10).hsla();
@@ -352,6 +372,19 @@ impl RenderOnce for DataGrid {
                         .border_color(hairline);
                     if selected.as_ref().is_some_and(|s| s(r)) {
                         row = row.bg(selected_bg);
+                    }
+                    if on_click.is_some() || on_double.is_some() {
+                        let (single, double) = (on_click.clone(), on_double.clone());
+                        let has_double = double.is_some();
+                        row = row.cursor_pointer().on_click(move |event, window, cx| {
+                            let handler = match click_kind(event.click_count(), has_double) {
+                                ClickKind::Double => &double,
+                                ClickKind::Single => &single,
+                            };
+                            if let Some(handler) = handler {
+                                handler(r, window, cx);
+                            }
+                        });
                     }
                     row.child(lead_cell(first))
                         .child(div().flex_1().min_w_0().h_full().overflow_hidden().child(strip(cells, names.as_ref().map(|n| (r, n, marks.as_ref(), &*cx)))))
