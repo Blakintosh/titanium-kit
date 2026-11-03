@@ -73,7 +73,7 @@ From `crates/titanium/src/tokens.rs`. Only these values exist; a screen names a 
 - **Text** (size/line height, px): `Micro` 12/16, `Caption` 13/18, `Body` 14/20, `BodyStrong` 14/20, `Subhead` 15/20, `SectionHeading` 14.5/20, `Overline` 10.5/14, `Title` 19/26, `Display` 22/30, `Mono` 12.5/20, `MonoSmall` 12/16
 - **Width** (px): `FieldShort` 160, `FieldMedium` 260, `Picker380` 380, `Picker430` 430, `Dialog430` 430, `Dialog480` 480, `Dialog560` 560, `Wide` 960, `StepsColumn` 300, `IconSlot` 28, `Aside` 320, `Sidebar` 300, `Column72` 72, `Column96` 96, `Column56` 56, `Column128` 128, `Column120` 120, `SectionRail` 212
 
-### Components (105): the closed list
+### Components (107): the closed list
 
 Every public struct that renders. If a screen needs one that isn't here, it is added to the kit (rustdoc with `# Use when`, `# Don't use when` and `# Example`, and a story), never built in the app.
 
@@ -92,6 +92,7 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `logview`: `LogView`
 - `media`: `DropZone`, `TextArea`, `Thumbnail`
 - `menu`: `MenuBar`, `MenuButton`, `SplitButton`
+- `mouse_capture`: `MouseCapture`
 - `note_picker`: `NotePicker`
 - `note_strip`: `NoteStrip`
 - `notes`: `DockBody`, `NoteLanes`, `NoteRowFrame`, `NoteTableHeader`, `RowSplitter`, `ScrollBand`
@@ -113,6 +114,7 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `props::section`: `CollapsibleHeader`, `FormSubheading`, `RailItem`, `SectionHeading`
 - `props::slots`: `SlotList`
 - `props::suggest`: `SuggestField`
+- `reorder`: `ReorderRow`
 - `shell`: `BannerHost`, `Card`, `HoldRegion`, `Popup`, `SidebarFoot`, `StatusBar`, `TitleBar`, `Toolbar`, `VerticalSplit`
 - `slider`: `Slider`, `SliderMarks`
 - `splitter`: `CollapsedPane`, `SizedPane`, `Splitter`
@@ -125,7 +127,7 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `viewport_ui`: `OverlayChip`, `OverlayGroup`, `OverlayText`, `ViewportFrame`
 - `workspace`: `Column`, `TopRow`, `WorkArea`
 
-### Variants (60 public enums): the closed lists
+### Variants (62 public enums): the closed lists
 
 The complete unions from the code. An unlisted variant, size or option is a bug, not an option.
 
@@ -163,6 +165,8 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `MatrixCellState` | `props::matrix` | `Value`, `Changed`, `Problem`, `None` | What a square holds. |
 | `MenuEntry` | `menu` | `Item`, `Separator`, `Header`, `Submenu`, `Element` | One line in a menu. |
 | `MenuPoint` | `menu` | `FromLeft`, `FromRight` | Where the keyboard opens an element's right-click menu: this far in from its left or right edge, at mid-height. |
+| `MouseButtonKind` | `mouse_capture` | `Left`, `Middle`, `Right` | The mouse buttons a binding can use. |
+| `MouseCaptureEvent` | `mouse_capture` | `Captured`, `Cleared` | What a [`MouseCapture`] tells the app. It never changes its own value: the app checks the chord and calls [`MouseCapture::set_value`]. |
 | `NotePickerEvent` | `note_picker` | `Pick` | The user took an action from the list (or typed one exactly). Setting the value never emits it. |
 | `PathEvent` | `props::path` | `Commit`, `Browse` | What a [`PathField`] asks the app to do. |
 | `PickListEvent` | `picklist` | `Query`, `Picked` | What a [`PickList`] tells the app. |
