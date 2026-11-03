@@ -27,5 +27,6 @@ pub fn all() -> Stories {
     all.extend(crate::viewport_ui::stories());
     all.extend(crate::note_strip::stories());
     all.extend(crate::suggest_popup::stories());
+    all.extend(crate::reorder::stories());
     all
 }
