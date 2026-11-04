@@ -9,6 +9,8 @@ use gpui_kit::{
     TestSupportExt, UniformListScrollHandle, Window, div, px, uniform_list,
 };
 
+use crate::menu::MenuEntry;
+use crate::menu_view::{MenuSource, area_menu};
 use crate::theme::Theme;
 use crate::tokens::Text;
 
@@ -140,6 +142,7 @@ pub struct VirtualList {
     empty: Option<SharedString>,
     label: Option<SharedString>,
     row_height: Option<RowHeight>,
+    menu: Option<MenuSource>,
 }
 
 impl VirtualList {
@@ -158,6 +161,7 @@ impl VirtualList {
             empty: None,
             label: None,
             row_height: None,
+            menu: None,
         }
     }
 
@@ -174,6 +178,13 @@ impl VirtualList {
 
     pub fn row_height(mut self, height: RowHeight) -> Self {
         self.row_height = Some(height);
+        self
+    }
+
+    /// The list-level right-click menu, built when it opens. A right-click anywhere in the list opens it, on the empty
+    /// area below the rows and on an empty list included; a row that has a menu of its own keeps it. No entries, no menu.
+    pub fn context_menu(mut self, entries: impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static) -> Self {
+        self.menu = Some(Rc::new(move |window, cx| Rc::new(entries(window, cx))));
         self
     }
 
@@ -194,15 +205,18 @@ impl RenderOnce for VirtualList {
         };
         if self.count == 0 {
             let (size, line, _, face) = Text::Body.metrics();
-            return frame
+            let frame = frame
                 .items_center()
                 .justify_center()
                 .text_size(size)
                 .line_height(line)
                 .font_family(face.family())
                 .text_color(p.subtle.hsla())
-                .children(self.empty)
-                .into_any_element();
+                .children(self.empty);
+            return match self.menu {
+                Some(menu) => area_menu(frame.id((self.id, "frame")), menu).into_any_element(),
+                None => frame.into_any_element(),
+            };
         }
         let rows = self.rows.clone();
         let row_height = self.row_height.map(|h| match h {
@@ -210,6 +224,7 @@ impl RenderOnce for VirtualList {
             RowHeight::Double => px(44.),
         });
         let list = frame
+            .id((self.id.clone(), "frame"))
             .child(with_scrollbar(
                 uniform_list(self.id, self.count, move |range, window, cx| {
                     // Every row spans the list, so columns inside rows line up.
@@ -227,8 +242,11 @@ impl RenderOnce for VirtualList {
                 .size_full()
                 .track_scroll(&self.scroll),
                 &self.scroll,
-            ))
-            .into_any_element();
+            ));
+        let list = match self.menu {
+            Some(menu) => area_menu(list, menu).into_any_element(),
+            None => list.into_any_element(),
+        };
         // A label makes the list a named list for accessibility and Chase ("Export queue").
         match self.label {
             Some(label) => div()
@@ -274,6 +292,39 @@ pub fn stories() -> crate::story::Stories {
             },
         },
         Story {
+            name: "list/context-menu",
+            render: |window, cx| {
+                let scroll =
+                    window.use_keyed_state("virtual-menu", cx, |_, _| UniformListScrollHandle::new()).read(cx).clone();
+                panel(Surface::Card)
+                    .fill()
+                    .child(
+                        VirtualList::new("menu-rows", 3, &scroll, |range, _, _| {
+                            range.map(|i| text(Text::Mono, format!("row_{i}")).into_any_element()).collect()
+                        })
+                        .height(ListHeight::Medium)
+                        .context_menu(|_, _| vec![MenuEntry::item("Add property", |_, _| {}), MenuEntry::item("Copy all", |_, _| {})]),
+                    )
+                    .into_any_element()
+            },
+        },
+        Story {
+            name: "list/empty-context-menu",
+            render: |window, cx| {
+                let scroll =
+                    window.use_keyed_state("virtual-empty-menu", cx, |_, _| UniformListScrollHandle::new()).read(cx).clone();
+                panel(Surface::Card)
+                    .fill()
+                    .child(
+                        VirtualList::new("empty-menu-rows", 0, &scroll, |_, _, _| Vec::new())
+                            .height(ListHeight::Medium)
+                            .empty("No properties. Right-click to add one.")
+                            .context_menu(|_, _| vec![MenuEntry::item("Add property", |_, _| {})]),
+                    )
+                    .into_any_element()
+            },
+        },
+        Story {
             name: "list/empty",
             render: |window, cx| {
                 let scroll =
@@ -289,4 +340,20 @@ pub fn stories() -> crate::story::Stories {
             },
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{Pixels, point};
+
+    use crate::menu_view::fallback_may_open;
+
+    #[test]
+    fn a_list_menu_opens_unless_a_row_menu_claimed_the_press() {
+        let at = point(Pixels::from(10.), Pixels::from(20.));
+        assert!(fallback_may_open(at), "nothing claimed the press, so the list menu opens");
+        crate::menu_view::claim_for_test(at);
+        assert!(!fallback_may_open(at), "a row menu took this press, so the list menu stands down");
+        assert!(fallback_may_open(point(Pixels::from(11.), Pixels::from(20.))), "a later press elsewhere is free");
+    }
 }

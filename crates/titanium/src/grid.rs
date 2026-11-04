@@ -12,6 +12,8 @@ use gpui_kit::{
 
 use crate::hscroll::{HScroll, HScrollBar};
 use crate::icon::Icon;
+use crate::menu::MenuEntry;
+use crate::menu_view::{MenuSource, area_menu};
 use crate::lists::{ClickKind, click_kind};
 use crate::theme::Theme;
 use crate::tokens::Text;
@@ -108,6 +110,7 @@ pub struct DataGrid {
     empty: Option<SharedString>,
     on_row_click: Option<RowHandler>,
     on_row_double_click: Option<RowHandler>,
+    menu: Option<MenuSource>,
     buffer: f32,
 }
 
@@ -142,6 +145,7 @@ impl DataGrid {
             empty: None,
             on_row_click: None,
             on_row_double_click: None,
+            menu: None,
             // Columns this far either side of the pane are built too, so a sideways scroll shows them at once.
             buffer: widest.max(240.),
         }
@@ -211,6 +215,13 @@ impl DataGrid {
     /// `on_row_click`, so the row is selected first. Controls inside cells that handle their own click are not affected.
     pub fn on_row_double_click(mut self, handler: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_row_double_click = Some(Rc::new(handler));
+        self
+    }
+
+    /// The grid-level right-click menu, built when it opens: a right-click anywhere in the grid opens it, on the empty
+    /// area below the rows and on an empty grid included. No entries, no menu.
+    pub fn context_menu(mut self, entries: impl Fn(&mut Window, &mut App) -> Vec<MenuEntry> + 'static) -> Self {
+        self.menu = Some(Rc::new(move |window, cx| Rc::new(entries(window, cx))));
         self
     }
 
@@ -403,7 +414,8 @@ impl RenderOnce for DataGrid {
                 .into_any_element()
         };
 
-        div()
+        let menu = self.menu.clone();
+        let grid = div()
             .id(self.id)
             .role(Role::Grid)
             .aria_label(self.label)
@@ -423,6 +435,10 @@ impl RenderOnce for DataGrid {
                     .child(div().flex_none().w(px(lead_width)))
                     .child(HScrollBar::new(SharedString::from("grid-hscroll"), &scroll)),
             )
-            .child(crate::hscroll::wheel_catcher(scroll))
+            .child(crate::hscroll::wheel_catcher(scroll));
+        match menu {
+            Some(menu) => area_menu(grid, menu).into_any_element(),
+            None => grid.into_any_element(),
+        }
     }
 }

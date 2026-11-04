@@ -674,8 +674,31 @@ pub(crate) trait ContextMenuExt: InteractiveElement + ParentElement + Styled + S
             .clone()
             .map(|id| ElementId::Name(format!("context-menu-{id:?}").into()))
             .unwrap_or_else(|| ElementId::CodeLocation(*caller));
-        ContextMenu { id, element: Some(self), entries, ignore_style: StyleRefinement::default() }
+        ContextMenu { id, element: Some(self), entries, ignore_style: StyleRefinement::default(), fallback: false }
     }
+}
+
+thread_local! {
+    /// Where the last row-level (non-fallback) menu was asked for. A fallback menu behind it stands down.
+    static CLAIMED: Cell<Option<Point<Pixels>>> = const { Cell::new(None) };
+}
+
+/// Whether a fallback menu asked for at `position` should open: no row-level menu claimed that press.
+pub(crate) fn fallback_may_open(position: Point<Pixels>) -> bool {
+    CLAIMED.with(Cell::get) != Some(position)
+}
+
+#[cfg(test)]
+pub(crate) fn claim_for_test(position: Point<Pixels>) {
+    CLAIMED.with(|c| c.set(Some(position)));
+}
+
+/// A list-level menu: the right-click on a list's empty area or a list with no rows. Rows with a menu of their own
+/// win; this one opens only where no row-level Titanium menu took the press.
+pub(crate) fn area_menu<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static>(element: E, entries: MenuSource) -> ContextMenu<E> {
+    let mut menu = element.context_menu_with(entries);
+    menu.fallback = true;
+    menu
 }
 
 impl<E: InteractiveElement + ParentElement + Styled> ContextMenuExt for E {}
@@ -687,6 +710,7 @@ pub(crate) struct ContextMenu<E> {
     element: Option<E>,
     entries: MenuSource,
     ignore_style: StyleRefinement,
+    fallback: bool,
 }
 
 #[derive(Default)]
@@ -829,13 +853,25 @@ impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, state: &mut ContextState, hitbox: &mut Hitbox, window: &mut Window, cx: &mut App) {
         let shared = state.shared.clone();
         let entries = self.entries.clone();
+        let fallback = self.fallback;
         if let Some(element) = &mut state.element {
             element.paint(window, cx);
         }
         let hitbox = hitbox.clone();
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
             if phase.bubble() && event.button == MouseButton::Right && hitbox.is_hovered(window) {
-                open_at(&shared, &entries, event.position, window, cx);
+                if fallback {
+                    // Row menus register after this one; decide once the press has reached them all.
+                    let (shared, entries, position) = (shared.clone(), entries.clone(), event.position);
+                    window.defer(cx, move |window, cx| {
+                        if fallback_may_open(position) {
+                            open_at(&shared, &entries, position, window, cx);
+                        }
+                    });
+                } else {
+                    CLAIMED.with(|c| c.set(Some(event.position)));
+                    open_at(&shared, &entries, event.position, window, cx);
+                }
             }
         });
     }
