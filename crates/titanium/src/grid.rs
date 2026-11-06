@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role, SharedString,
+    AnyElement, Hsla, Rgba, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, UniformListScrollHandle, Window, div, px, uniform_list,
 };
 
@@ -64,6 +64,7 @@ type CellFn = Rc<dyn Fn(usize, usize, &mut Window, &mut App) -> AnyElement>;
 type Flag = Rc<dyn Fn(usize) -> bool>;
 type Name = Rc<dyn Fn(usize, usize, &App) -> SharedString>;
 type Marks = Rc<dyn Fn(usize, usize, &App) -> CellMark>;
+type Fills = Rc<dyn Fn(usize, usize, &App) -> Option<CellFill>>;
 type RowHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// What a cell wears besides its content: a change bar on its left edge (the value differs from where the session
@@ -72,6 +73,69 @@ type RowHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 pub struct CellMark {
     pub changed: bool,
     pub problem: Option<SharedString>,
+}
+
+/// A colour cell: the whole cell (padding included) is filled with a colour taken from data, not a theme token, and
+/// optionally carries a text in a colour the caller picks to contrast with it (Radiant's BackgroundRole and
+/// ForegroundRole). Give it through [`DataGrid::cell_fills`]; the cell's own element is then replaced by the text.
+/// A selected row tints the fill with the accent and a hover lightens or darkens it, so both stay visible.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CellFill {
+    pub color: Hsla,
+    pub text: Option<SharedString>,
+    /// `None` is the theme's text colour.
+    pub text_color: Option<Hsla>,
+}
+
+impl CellFill {
+    /// A fill from 8-bit sRGB channels.
+    pub fn rgb(r: u8, g: u8, b: u8) -> Self {
+        CellFill { color: rgb_hsla(r, g, b), text: None, text_color: None }
+    }
+
+    pub fn text(mut self, text: impl Into<SharedString>) -> Self {
+        self.text = Some(text.into());
+        self
+    }
+
+    /// The text's colour, from 8-bit sRGB channels.
+    pub fn text_rgb(mut self, r: u8, g: u8, b: u8) -> Self {
+        self.text_color = Some(rgb_hsla(r, g, b));
+        self
+    }
+}
+
+fn rgb_hsla(r: u8, g: u8, b: u8) -> Hsla {
+    Rgba { r: f32::from(r) / 255., g: f32::from(g) / 255., b: f32::from(b) / 255., a: 1. }.into()
+}
+
+/// The text of a filled cell, in the caller's colour (or `ink`).
+fn fill_text(fill: &CellFill, (size, line, family): (gpui_kit::Pixels, gpui_kit::Pixels, &'static str), ink: Hsla) -> impl IntoElement {
+    div()
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis()
+        .text_size(size)
+        .line_height(line)
+        .font_family(family)
+        .text_color(fill.text_color.unwrap_or(ink))
+        .children(fill.text.clone())
+}
+
+/// What sits over a fill: an accent tint with an inset accent edge when its row is selected, and a lighter accent tint
+/// on hover, so neither disappears into the fill's own colour.
+fn fill_overlay(row: usize, col: usize, selected: bool, accent: crate::color::Oklch) -> impl IntoElement {
+    let (tint, edge) = if selected { (0.28, 2.) } else { (0., 1.) };
+    div()
+        .id(SharedString::from(format!("fill-{row}-{col}")))
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .when(selected, |d| d.bg(accent.with_alpha(tint).hsla()).border(px(edge)).border_color(accent.hsla()))
+        .hover(move |d| d.bg(accent.with_alpha(if selected { 0.36 } else { 0.18 }).hsla()).border(px(edge)).border_color(accent.hsla()))
 }
 
 /// A grid: a header row, then a row per item, each with a fixed first cell (the item's name) and a cell per column.
@@ -107,6 +171,7 @@ pub struct DataGrid {
     selected: Option<Flag>,
     names: Option<Name>,
     marks: Option<Marks>,
+    fills: Option<Fills>,
     empty: Option<SharedString>,
     on_row_click: Option<RowHandler>,
     on_row_double_click: Option<RowHandler>,
@@ -142,6 +207,7 @@ impl DataGrid {
             selected: None,
             names: None,
             marks: None,
+            fills: None,
             empty: None,
             on_row_click: None,
             on_row_double_click: None,
@@ -205,6 +271,12 @@ impl DataGrid {
         self
     }
 
+    /// Each cell's colour fill, or `None` for an ordinary cell: see [`CellFill`].
+    pub fn cell_fills(mut self, fills: impl Fn(usize, usize, &App) -> Option<CellFill> + 'static) -> Self {
+        self.fills = Some(Rc::new(fills));
+        self
+    }
+
     /// Runs with the row's index when a row is clicked (select it).
     pub fn on_row_click(mut self, handler: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_row_click = Some(Rc::new(handler));
@@ -244,11 +316,16 @@ impl RenderOnce for DataGrid {
         let (danger, caution) = (p.danger.hsla(), p.caution.hsla());
         let lead_width = self.lead_width;
         let widths = self.widths.clone();
+        let (accent, default_ink) = (p.accent, p.fg.hsla());
+        let text_style = {
+            let (size, line, _, face) = Text::Mono.metrics();
+            (size, line, face.family())
+        };
 
         // The scrolling part of a row (or the header): the cells in view, shifted by the offset.
         let strip = Rc::new({
             let range = range.clone();
-            move |cells: Vec<AnyElement>, names: Option<(usize, &Name, Option<&Marks>, &App)>| {
+            move |cells: Vec<AnyElement>, names: Option<(usize, &Name, Option<&Marks>, &App)>, fills: Option<(&Fills, bool)>| {
                 let mut inner =
                     div().flex().flex_row().flex_none().h_full().ml(px(-offset)).child(div().flex_none().w(px(before)));
                 for (cell, c) in cells.into_iter().zip(range.clone()) {
@@ -266,6 +343,17 @@ impl RenderOnce for DataGrid {
                         .border_r_1()
                         .border_color(hairline);
                     let help = mark.problem.clone();
+                    let fill = match (names, fills) {
+                        (Some((r, _, _, cx)), Some((f, selected))) => f(r, c, cx).map(|fill| (fill, selected, r)),
+                        _ => None,
+                    };
+                    let cell = match &fill {
+                        Some((fill, ..)) => fill_text(fill, text_style, default_ink).into_any_element(),
+                        None => cell,
+                    };
+                    if let Some((fill, selected, r)) = &fill {
+                        base = base.bg(fill.color).child(fill_overlay(*r, c, *selected, accent));
+                    }
                     base = match mark.problem {
                         Some(problem) => base.child(div().flex_1().min_w_0().child(cell)).child(
                             div()
@@ -338,7 +426,7 @@ impl RenderOnce for DataGrid {
                     .min_w_0()
                     .h_full()
                     .overflow_hidden()
-                    .child(strip(header_cells, None))
+                    .child(strip(header_cells, None, None))
                     .child(crate::hscroll::measure(scroll.clone(), content)),
             );
 
@@ -360,6 +448,7 @@ impl RenderOnce for DataGrid {
         } else {
             let (lead, cell, selected, names) = (self.lead.clone(), self.cell.clone(), self.selected.clone(), self.names.clone());
             let marks = self.marks.clone();
+            let fills = self.fills.clone();
             let (on_click, on_double) = (self.on_row_click.clone(), self.on_row_double_click.clone());
             let row_height = self.row_height;
             let range = range.clone();
@@ -381,7 +470,8 @@ impl RenderOnce for DataGrid {
                         .h(px(row_height))
                         .border_b_1()
                         .border_color(hairline);
-                    if selected.as_ref().is_some_and(|s| s(r)) {
+                    let is_selected = selected.as_ref().is_some_and(|s| s(r));
+                    if is_selected {
                         row = row.bg(selected_bg);
                     }
                     if on_click.is_some() || on_double.is_some() {
@@ -398,7 +488,7 @@ impl RenderOnce for DataGrid {
                         });
                     }
                     row.child(lead_cell(first))
-                        .child(div().flex_1().min_w_0().h_full().overflow_hidden().child(strip(cells, names.as_ref().map(|n| (r, n, marks.as_ref(), &*cx)))))
+                        .child(div().flex_1().min_w_0().h_full().overflow_hidden().child(strip(cells, names.as_ref().map(|n| (r, n, marks.as_ref(), &*cx)), fills.as_ref().map(|f| (f, is_selected)))))
                         .into_any_element()
                 })
                 .collect()
@@ -440,5 +530,25 @@ impl RenderOnce for DataGrid {
             Some(menu) => area_menu(grid, menu).into_any_element(),
             None => grid.into_any_element(),
         }
+    }
+}
+
+#[cfg(test)]
+mod fill_tests {
+    use super::*;
+
+    #[test]
+    fn a_fill_is_opaque_and_carries_its_text() {
+        let fill = CellFill::rgb(255, 0, 0).text("1 0 0").text_rgb(255, 255, 255);
+        assert!((fill.color.a - 1.).abs() < f32::EPSILON);
+        assert_eq!(fill.text.as_deref(), Some("1 0 0"));
+        assert_eq!(fill.text_color, Some(rgb_hsla(255, 255, 255)));
+        assert_eq!(CellFill::rgb(1, 2, 3).text, None);
+    }
+
+    #[test]
+    fn channels_map_to_the_same_srgb() {
+        let c = Rgba::from(rgb_hsla(51, 102, 204));
+        assert!((c.r - 0.2).abs() < 0.002 && (c.g - 0.4).abs() < 0.002 && (c.b - 0.8).abs() < 0.002, "{c:?}");
     }
 }

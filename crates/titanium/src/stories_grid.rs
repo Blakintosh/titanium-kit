@@ -4,7 +4,7 @@
 use gpui_kit::{Context, Entity, IntoElement, Render, SharedString, Window};
 
 use crate::controls::Checkbox;
-use crate::grid::{DataGrid, GridState};
+use crate::grid::{CellFill, DataGrid, GridState};
 use crate::hscroll::HScroll;
 use crate::primitives::{panel, text, vstack};
 use crate::props::{RecordColumn, RecordRow, RecordTable};
@@ -45,6 +45,14 @@ impl Render for GridModel {
                 })
                 .lead(|r, _, _| text(Text::Mono, format!("ar_standard_{r:03}")).truncate().into_any_element())
                 .cell(|r, c, _, _| text(Text::Mono, format!("{}", (r * 7 + c * 13) % 97)).truncate().into_any_element())
+                .cell_fills(|r, c, _| {
+                    (c == 3 && r % 3 != 2).then(|| {
+                        let (red, green, blue) = (((r * 37) % 256) as u8, ((r * 91 + 40) % 256) as u8, ((r * 53 + 120) % 256) as u8);
+                        let light = u32::from(red) + u32::from(green) + u32::from(blue) > 380;
+                        let ink = if light { 0 } else { 255 };
+                        CellFill::rgb(red, green, blue).text(format!("{red} {green} {blue}")).text_rgb(ink, ink, ink)
+                    })
+                })
                 .selected(|r| r == 2),
         )
     }
