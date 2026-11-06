@@ -127,7 +127,7 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `viewport_ui`: `OverlayChip`, `OverlayGroup`, `OverlayText`, `ViewportFrame`
 - `workspace`: `Column`, `TopRow`, `WorkArea`
 
-### Variants (62 public enums): the closed lists
+### Variants (63 public enums): the closed lists
 
 The complete unions from the code. An unlisted variant, size or option is a bug, not an option.
 
@@ -177,6 +177,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `RecordKey` | `props::record_table` | `Up`, `Down`, `MarkUp`, `MarkDown`, `MoveUp`, `MoveDown`, `Remove`, `InsertBelow`, `Copy`, `Paste`, `Escape` | A key the table gives the app, with the row and column the keyboard was in. |
 | `RefEvent` | `props::reference` | `Commit`, `Follow` | What a [`RefField`] asks the app to do. |
 | `RefQuery` | `props::reference` | `Typed`, `All` | What the field asks its source for. |
+| `ReorderPlacement` | `reorder` | `OnTarget`, `BeforeTarget` | Where a drop puts the dragged item. |
 | `RowHeight` | `list` | `Single`, `Double` | A fixed height for every row, when rows shouldn't take the first row's. |
 | `ScrubEvent` | `props::scrub` | `Step`, `Commit`, `Cancel` | What a [`ScrubNumber`] asks the app to do. It never changes its own value: the app applies these (stepping in |
 | `ScrubSpeed` | `props::scrub` | `Normal`, `Coarse`, `Fine` | How far a step goes, from the modifiers held: Shift ×10, Alt ×0.1. |
