@@ -77,7 +77,9 @@ pub struct CellMark {
 
 /// A colour cell: the whole cell (padding included) is filled with a colour taken from data, not a theme token, and
 /// optionally carries a text in a colour the caller picks to contrast with it (Radiant's BackgroundRole and
-/// ForegroundRole). Give it through [`DataGrid::cell_fills`]; the cell's own element is then replaced by the text.
+/// ForegroundRole). Give it through [`DataGrid::cell_fills`]. With a text, the cell's own element is replaced by the
+/// text; without one, the cell's element stays and is drawn over the colour (so it keeps its clicks), and should be
+/// transparent to let the fill show.
 /// A selected row tints the fill with the accent and a hover lightens or darkens it, so both stay visible.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CellFill {
@@ -347,9 +349,11 @@ impl RenderOnce for DataGrid {
                         (Some((r, _, _, cx)), Some((f, selected))) => f(r, c, cx).map(|fill| (fill, selected, r)),
                         _ => None,
                     };
+                    // A fill with text replaces the cell's element; a fill without text keeps it (its button, its
+                    // selection and double-click) drawn over the colour.
                     let cell = match &fill {
-                        Some((fill, ..)) => fill_text(fill, text_style, default_ink).into_any_element(),
-                        None => cell,
+                        Some((fill, ..)) if fill.text.is_some() => fill_text(fill, text_style, default_ink).into_any_element(),
+                        _ => cell,
                     };
                     if let Some((fill, selected, r)) = &fill {
                         base = base.bg(fill.color).child(fill_overlay(*r, c, *selected, accent));
