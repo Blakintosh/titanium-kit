@@ -73,6 +73,8 @@ type Handler = Rc<dyn Fn(f64, &mut Window, &mut App)>;
 pub enum SpinEvent {
     /// The value changed through typing, an arrow, a key or the wheel.
     Changed(f64),
+    /// The box took the keyboard focus (a click, Tab or a programmatic focus): a dialog whose radio belongs to the box checks it.
+    Focused,
 }
 
 /// A decimal in a typed box with arrows. Enter or leaving the box commits typing; text that isn't a number puts the
@@ -104,8 +106,10 @@ impl SpinBox {
     pub fn new(label: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextInput::new(window, cx));
         let subscription = cx.subscribe_in(&input, window, |this: &mut Self, _, event: &TextInputEvent, window, cx| {
-            if matches!(event, TextInputEvent::Blur) {
-                this.commit_typed(window, cx);
+            match event {
+                TextInputEvent::Blur => this.commit_typed(window, cx),
+                TextInputEvent::Focus => cx.emit(SpinEvent::Focused),
+                _ => {}
             }
         });
         SpinBox {

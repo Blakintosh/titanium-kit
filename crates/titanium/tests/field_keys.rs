@@ -761,7 +761,7 @@ fn spin_box_commit_takes_the_typed_text_without_blur_or_enter(cx: &mut TestAppCo
         })
         .expect("window");
     assert_eq!(value, 12.);
-    assert_eq!(*log.borrow(), [SpinEvent::Changed(12.)]);
+    assert_eq!(*log.borrow(), [SpinEvent::Focused, SpinEvent::Changed(12.)], "focus is reported once, then the committed change");
     cx.update_window(window, |_, window, cx| {
         window.press("ctrl-a", cx);
         window.input("99", cx);

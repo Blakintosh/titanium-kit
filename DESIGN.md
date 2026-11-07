@@ -189,7 +189,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `SliderChange` | `slider` | `Moved`, `Released` | What the user did to a slider. |
 | `SlotEvent` | `props::slots` | `Set`, `Open` | What a [`SlotList`] asks the app to do. |
 | `Space` | `tokens` | `S0`, `S0_5`, `S1`, `S1_5`, `S2`, `S2_5`, `S3`, `S4`, `S5`, `S6`, `S8`, `S10` | Spacing on a 4 px rhythm. Use for gaps and padding. |
-| `SpinEvent` | `spinbox` | `Changed` | What a spin box tells its owner. |
+| `SpinEvent` | `spinbox` | `Changed`, `Focused` | What a spin box tells its owner. |
 | `StripLane` | `note_strip` | `FromAnim`, `Gdt` | Which lane a note is drawn in. |
 | `SuggestAnchor` | `suggest_popup` | `Below`, `Beside` | Where the popup sits against the box it hangs from. |
 | `SuggestEvent` | `props::suggest` | `Commit` | What a [`SuggestField`] asks the app to do. |
