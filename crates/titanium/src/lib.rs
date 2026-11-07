@@ -156,7 +156,7 @@ pub mod prelude {
     pub use crate::spinbox::{SpinBox, SpinEvent, SpinRules};
     pub use crate::viewport_ui::{OverlayChip, OverlayGroup, OverlayText, ViewportFrame};
     pub use crate::props::{
-        Browse, ChoiceEvent, ChoiceField, ChoiceOption, ChooserEvent, ColorChooser, ColorEvent, ColorSwatch, Hsl, SwatchRow, Hsv, PathEvent, PathField, Slot, SlotEvent, SlotList, SuggestEvent, SuggestField, SuggestSource, Suggested, KeyMatrix, LabelColumn, LineItem, LineListEditor,
+        Browse, Completer, CompleterEvent, CompleterRules, MatchMode, ChoiceEvent, ChoiceField, ChoiceOption, ChooserEvent, ColorChooser, ColorEvent, ColorSwatch, Hsl, SwatchRow, Hsv, PathEvent, PathField, Slot, SlotEvent, SlotList, SuggestEvent, SuggestField, SuggestSource, Suggested, KeyMatrix, LabelColumn, LineItem, LineListEditor,
         ItemCheck, ItemChecker, ItemEditor, LineListEvent, LineListOpen, LineSummary, LineSummaryEvent, MatrixCell, MatrixCellState, PropertyRow, SectionHeading, FormSubheading, RailItem, CollapsibleHeader, RecordAction, RecordColumn, RecordKey, RecordRow, RecordTable, RefEvent, RefField, RefQuery, RefSource, RefSuggestion, Ladder, Scrub, ScrubEvent, ScrubNumber, ScrubSpeed, ladder_value,
     };
     pub use gpui_kit::{

@@ -426,6 +426,7 @@ pub fn stories() -> Stories {
         Story { name: "props/choice", render: |window, cx| demo(Show::Choice, "props-choice", window, cx) },
         Story { name: "props/ref-field", render: |window, cx| demo(Show::Reference, "props-ref", window, cx) },
         Story { name: "props/color", render: |window, cx| demo(Show::Colour, "props-color", window, cx) },
+        Story { name: "props/completer", render: completer_story },
         Story { name: "props/line-list", render: |window, cx| demo(Show::Lines, "props-lines", window, cx) },
         Story { name: "props/sections", render: |window, cx| demo(Show::Sections, "props-sections", window, cx) },
         Story { name: "props/key-matrix", render: |window, cx| window.use_keyed_state("props-matrix", cx, |_, _| MatrixDemo { at: (0, 1), cleared: Vec::new() }).into_any_element() },
@@ -479,4 +480,16 @@ impl Render for MatrixDemo {
             )
             .child(text(Text::Caption, format!("{} · {}", rows[r], columns[c])).fg(Fg::Muted))
     }
+}
+
+/// A Find box with a completer: type "wall" (prefix, case-sensitive: two rows), then ↑↓, Enter, Esc.
+fn completer_story(window: &mut Window, cx: &mut App) -> gpui_kit::AnyElement {
+    use crate::props::Completer;
+    let input = window.use_keyed_state("completer-input", cx, |window, cx| crate::field::text_input("Find", window, cx));
+    let completer = window.use_keyed_state("completer", cx, |window, cx| {
+        let mut c = Completer::new(&input, window, cx);
+        c.set_names(["wall", "wall_lit", "wall_dirty", "wallpaper", "Wall_caps", "floor", "floor_wet", "stone_wall", "ceiling"], cx);
+        c
+    });
+    div().w(px(260.)).h(px(260.)).child(Completer::wrap(&completer, crate::textbox::TextBox::new(&input))).into_any_element()
 }

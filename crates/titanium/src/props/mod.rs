@@ -9,6 +9,7 @@
 mod choice;
 mod chooser;
 mod color;
+mod completer;
 mod line_list;
 mod line_summary;
 mod matrix;
@@ -25,6 +26,7 @@ mod suggest;
 pub use choice::{ChoiceEvent, ChoiceField, ChoiceOption};
 pub use chooser::{ChooserEvent, ColorChooser, Hsl, SwatchRow, channel};
 pub use color::{ColorEvent, ColorSwatch, Hsv};
+pub use completer::{Completer, CompleterEvent, CompleterRules, MatchMode};
 pub use line_list::{ItemCheck, ItemChecker, ItemEditor, LineItem, LineListEditor, LineListEvent, LineListOpen};
 pub use line_summary::{LineSummary, LineSummaryEvent};
 pub use matrix::{KeyMatrix, MatrixCell, MatrixCellState};
