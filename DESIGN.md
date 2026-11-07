@@ -73,7 +73,7 @@ From `crates/titanium/src/tokens.rs`. Only these values exist; a screen names a 
 - **Text** (size/line height, px): `Micro` 12/16, `Caption` 13/18, `Body` 14/20, `BodyStrong` 14/20, `Subhead` 15/20, `SectionHeading` 14.5/20, `Overline` 10.5/14, `Title` 19/26, `Display` 22/30, `Mono` 12.5/20, `MonoSmall` 12/16
 - **Width** (px): `FieldShort` 160, `FieldMedium` 260, `Picker380` 380, `Picker430` 430, `Dialog430` 430, `Dialog480` 480, `Dialog560` 560, `Wide` 960, `StepsColumn` 300, `IconSlot` 28, `Aside` 320, `Sidebar` 300, `Column72` 72, `Column96` 96, `Column56` 56, `Column128` 128, `Column120` 120, `SectionRail` 212
 
-### Components (107): the closed list
+### Components (108): the closed list
 
 Every public struct that renders. If a screen needs one that isn't here, it is added to the kit (rustdoc with `# Use when`, `# Don't use when` and `# Example`, and a story), never built in the app.
 
@@ -117,6 +117,7 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `reorder`: `ReorderRow`
 - `shell`: `BannerHost`, `Card`, `HoldRegion`, `Popup`, `SidebarFoot`, `StatusBar`, `TitleBar`, `Toolbar`, `VerticalSplit`
 - `slider`: `Slider`, `SliderMarks`
+- `spinbox`: `SpinBox`
 - `splitter`: `CollapsedPane`, `SizedPane`, `Splitter`
 - `suggest_popup`: `SuggestPopup`
 - `tabs`: `TabStrip`
@@ -127,7 +128,7 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `viewport_ui`: `OverlayChip`, `OverlayGroup`, `OverlayText`, `ViewportFrame`
 - `workspace`: `Column`, `TopRow`, `WorkArea`
 
-### Variants (63 public enums): the closed lists
+### Variants (64 public enums): the closed lists
 
 The complete unions from the code. An unlisted variant, size or option is a bug, not an option.
 
@@ -150,7 +151,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `DockEvent` | `dock::mod` | `Changed` | What the dock reports: save the layout ([`Dock::dump`]) on `Changed`, debounced. |
 | `Edge` | `splitter` | `Leading`, `Trailing` | Which pane the handle sizes. |
 | `Fg` | `theme` | `Default`, `Muted`, `Subtle`, `OnIntent` | Text colours. |
-| `Icon` | `icon` | `Build`, `Check`, `ChevronDown`, `ChevronRight`, `Close`, `Folder`, `Logo`, `Link`, `Upload`, `Star`, `Filter`, `Sun`, `Error`, `Info`, `Minus`, `Square`, `More`, `Play`, `Plus`, `Search`, `Warning`, `Download`, `CircleCheck`, `CircleDashed`, `AppWindow`, `Undo`, `Redo`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Ban`, `Pause`, `StepBack`, `StepForward`, `Lock`, `Unlock`, `Maximize`, `Restore`, `PopOut`, `EyeOff`, `Material`, `Dot`, `PanelOpen`, `Save`, `Copy`, `Cut`, `Paste` |  |
+| `Icon` | `icon` | `Build`, `Check`, `ChevronDown`, `ChevronUp`, `ChevronRight`, `Close`, `Folder`, `Logo`, `Link`, `Upload`, `Star`, `Filter`, `Sun`, `Error`, `Info`, `Minus`, `Square`, `More`, `Play`, `Plus`, `Search`, `Warning`, `Download`, `CircleCheck`, `CircleDashed`, `AppWindow`, `Undo`, `Redo`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Ban`, `Pause`, `StepBack`, `StepForward`, `Lock`, `Unlock`, `Maximize`, `Restore`, `PopOut`, `EyeOff`, `Material`, `Dot`, `PanelOpen`, `Save`, `Copy`, `Cut`, `Paste` |  |
 | `Intent` | `theme` | `Accent`, `Caution`, `Danger`, `Positive` | The coloured meanings. One hue, one meaning. |
 | `ItemEditor` | `props::line_list` | `Text`, `Reference`, `Suggest` | How one column of items is edited. |
 | `Justify` | `primitives` | `Start`, `Center`, `End`, `Between` |  |
@@ -184,6 +185,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `SliderChange` | `slider` | `Moved`, `Released` | What the user did to a slider. |
 | `SlotEvent` | `props::slots` | `Set`, `Open` | What a [`SlotList`] asks the app to do. |
 | `Space` | `tokens` | `S0`, `S0_5`, `S1`, `S1_5`, `S2`, `S2_5`, `S3`, `S4`, `S5`, `S6`, `S8`, `S10` | Spacing on a 4 px rhythm. Use for gaps and padding. |
+| `SpinEvent` | `spinbox` | `Changed` | What a spin box tells its owner. |
 | `StripLane` | `note_strip` | `FromAnim`, `Gdt` | Which lane a note is drawn in. |
 | `SuggestAnchor` | `suggest_popup` | `Below`, `Beside` | Where the popup sits against the box it hangs from. |
 | `SuggestEvent` | `props::suggest` | `Commit` | What a [`SuggestField`] asks the app to do. |

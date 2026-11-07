@@ -138,6 +138,17 @@ Added the courtyard.")
             },
         },
         Story {
+            name: "controls/spin-box",
+            render: |window, cx| {
+                use crate::spinbox::SpinBox;
+                window
+                    .use_keyed_state("controls-spin-box", cx, |window, cx| {
+                        SpinBox::new("Playback rate", window, cx).range(0.01, 5.).step(0.1).decimals(2).value(1.)
+                    })
+                    .into_any_element()
+            },
+        },
+        Story {
             name: "controls/selection",
             render: |_, _| {
                 vstack()

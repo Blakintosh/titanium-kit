@@ -56,6 +56,7 @@ pub mod props;
 pub mod preview_parts;
 pub mod holes;
 pub mod slider;
+pub mod spinbox;
 pub mod splitter;
 pub mod suggest_popup;
 pub mod viewport_ui;
@@ -152,6 +153,7 @@ pub mod prelude {
     pub use crate::theme::Kind;
     pub use crate::splitter::{CollapsedPane, Edge, SizedPane, Splitter};
     pub use crate::slider::{Slider, SliderChange, SliderMark, SliderMarks};
+    pub use crate::spinbox::{SpinBox, SpinEvent, SpinRules};
     pub use crate::viewport_ui::{OverlayChip, OverlayGroup, OverlayText, ViewportFrame};
     pub use crate::props::{
         Browse, ChoiceEvent, ChoiceField, ChoiceOption, ChooserEvent, ColorChooser, ColorEvent, ColorSwatch, Hsl, SwatchRow, Hsv, PathEvent, PathField, Slot, SlotEvent, SlotList, SuggestEvent, SuggestField, SuggestSource, Suggested, KeyMatrix, LabelColumn, LineItem, LineListEditor,
