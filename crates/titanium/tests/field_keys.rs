@@ -27,6 +27,13 @@ fn open<V: Render>(cx: &mut TestAppContext, build: impl FnOnce(&mut Window, &mut
     })
 }
 
+/// GPUI delivers focus and blur subscriptions only for an active platform window, and a test window starts inactive: a
+/// test that watches `Focused` or `Blur` activates it first, in its own update, and lets the activation settle.
+fn activate(window: AnyWindowHandle, cx: &mut TestAppContext) {
+    cx.update_window(window, |_, window, _| window.activate_window()).expect("window");
+    cx.run_until_parked();
+}
+
 /// One editor at a width, the way a form row holds it.
 struct One<T: Render> {
     editor: Entity<T>,
@@ -750,10 +757,17 @@ fn ap_prop_29_undo_shows_on_a_changed_row_and_use_parent_on_an_overriding_one(cx
 #[gpui_kit::test]
 fn spin_box_commit_takes_the_typed_text_without_blur_or_enter(cx: &mut TestAppContext) {
     let (window, log, field) = host(cx, 200., |window, cx| SpinBox::new("Desired Faces", window, cx).range(4., 24.).step(1.).decimals(0).value(6.));
+    activate(window, cx);
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.focus_next(cx);
+        window.render_frame(cx);
+    })
+    .expect("window");
+    cx.run_until_parked();
+    assert_eq!(*log.borrow(), [SpinEvent::Focused], "Tab onto the box reports the focus once");
     let value = cx
         .update_window(window, |_, window, cx| {
-            window.render_frame(cx);
-            window.focus_next(cx);
             window.press("ctrl-a", cx);
             window.input("12", cx);
             assert_eq!(field.read(cx).current(), 6., "typing alone does not commit");
@@ -772,4 +786,24 @@ fn spin_box_commit_takes_the_typed_text_without_blur_or_enter(cx: &mut TestAppCo
         assert_eq!(field.update(cx, |s, cx| s.commit(window, cx)), 24., "not a number keeps the last value");
     })
     .expect("window");
+}
+
+#[gpui_kit::test]
+fn spin_box_reports_focus_once_for_a_click_and_again_after_it_left(cx: &mut TestAppContext) {
+    let (window, log, _field) = host(cx, 200., |window, cx| SpinBox::new("Desired Faces", window, cx).range(4., 24.).value(6.));
+    activate(window, cx);
+    cx.update_window(window, |_, window, cx| window.render_frame(cx)).expect("window");
+    let click = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| window.click("Desired Faces", cx)).expect("window");
+        cx.run_until_parked();
+    };
+    click(cx);
+    assert_eq!(*log.borrow(), [SpinEvent::Focused], "a click on the box reports the focus once");
+    click(cx);
+    assert_eq!(*log.borrow(), [SpinEvent::Focused], "a second click in the focused box reports nothing");
+    cx.update_window(window, |_, window, cx| window.blur(cx)).expect("window");
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| window.focus_next(cx)).expect("window");
+    cx.run_until_parked();
+    assert_eq!(*log.borrow(), [SpinEvent::Focused, SpinEvent::Focused], "Tab back in reports it again");
 }
