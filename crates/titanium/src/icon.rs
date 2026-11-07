@@ -10,6 +10,8 @@ pub enum Icon {
     ChevronDown,
     ChevronUp,
     ChevronRight,
+    /// » Two chevrons: what a toolbar folded away behind (`OverflowToolbar`).
+    ChevronsRight,
     Close,
     Folder,
     /// The app mark (Blackbird's bird; Apex swaps its own in later).
@@ -90,6 +92,7 @@ impl Icon {
             Icon::ChevronDown => IconName::ChevronDown,
             Icon::ChevronUp => IconName::ChevronUp,
             Icon::ChevronRight => IconName::ChevronRight,
+            Icon::ChevronsRight => IconName::ChevronsRight,
             Icon::Close => IconName::X,
             Icon::Folder => IconName::Folder,
             Icon::Logo => IconName::Bird,

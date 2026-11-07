@@ -24,6 +24,7 @@ pub fn stories() -> Stories {
         Story { name: "shell/tree-nested", render: tree_nested },
         Story { name: "shell/collapsed-pane", render: collapsed_pane },
         Story { name: "shell/status-fields", render: status_fields },
+        Story { name: "shell/overflow-toolbar", render: overflow_toolbar },
         Story { name: "shell/palette-glyphs", render: palette_glyphs },
     ]
 }
@@ -89,6 +90,31 @@ fn status_fields(_: &mut Window, _: &mut App) -> AnyElement {
                 .field(StatusField::new("selection", "Selection", "3 brushes").tooltip("Selected brushes")),
         )
         .into_any_element()
+}
+
+/// Two toolbars of the same eight buttons: one wide enough for all, one 190 px wide that folds the rest behind `»`.
+fn overflow_toolbar(_: &mut Window, _: &mut App) -> AnyElement {
+    use crate::overflow_toolbar::OverflowToolbar;
+    use crate::titlebar_parts::ToolButton;
+    let bar = |id: &'static str, width: f32| {
+        let icons = [(Icon::Save, "Save"), (Icon::Undo, "Undo"), (Icon::Redo, "Redo"), (Icon::Copy, "Copy"), (Icon::Paste, "Paste"), (Icon::Lock, "Lock"), (Icon::Ban, "Disable"), (Icon::Plus, "Zoom in")];
+        let mut bar = OverflowToolbar::new(id).label(id);
+        for (i, (icon, name)) in icons.into_iter().enumerate() {
+            if i == 2 || i == 5 {
+                bar = bar.separator();
+            }
+            let on = name == "Lock";
+            let mut button = ToolButton::new(SharedString::from(format!("{id}-{name}")), name).icon(icon);
+            let mut entry = MenuEntry::item(name, |_, _| {}).icon(icon);
+            if on {
+                button = button.checked(true);
+                entry = entry.checked(true);
+            }
+            bar = bar.item(button, entry);
+        }
+        crate::shell::Card::new().width_px(width).child(bar)
+    };
+    vstack().grow().gap(Space::S4).pad(Space::S4).child(bar("overflow-wide", 420.)).child(bar("overflow-narrow", 190.)).into_any_element()
 }
 
 // --- Tab strip ---------------------------------------------------------------------------------------------

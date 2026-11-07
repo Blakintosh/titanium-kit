@@ -25,6 +25,7 @@ pub mod lists;
 pub mod logview;
 pub mod media;
 pub mod menu;
+pub mod overflow_toolbar;
 pub(crate) mod chrome_button;
 pub(crate) mod dialog_layer;
 pub(crate) mod menu_view;
@@ -139,6 +140,7 @@ pub mod prelude {
     pub use crate::menu::{MenuBar, MenuBarState, MenuButton, MenuEntry, MenuKeys, MenuPoint, SplitButton};
     pub use crate::palette::{PaletteItem, PaletteSource};
     pub use crate::plot::{Plot, PlotDot, PlotLine, PlotMouse, PlotMouseKind, PlotTone};
+    pub use crate::overflow_toolbar::OverflowToolbar;
     pub use crate::picklist::{PickItem, PickList, PickListEvent};
     pub use crate::primitives::{Align, Justify, KeyScope, Measured, Stack, measured, cached_grow, cached_view, divider, hstack, key_scope, panel, spacer, text, vstack};
     pub use crate::shell::{Borders, Card, SeamHandle, StatusBar, StatusField, TitleBar, Toolbar, VerticalSplit, WindowPlacement, placement, window_options};

@@ -40,6 +40,9 @@ pub enum MenuEntry {
         hint: Option<SharedString>,
         /// A second piece of text after the label, mono and faint (a subject's name beside its kind).
         detail: Option<SharedString>,
+        /// A glyph before the label, in the column the check mark uses (a folded toolbar button keeps its icon). A checked
+        /// item with an icon shows the icon in the accent colour instead of a tick.
+        icon: Option<Icon>,
         handler: MenuHandler,
     },
     Separator,
@@ -76,7 +79,7 @@ impl MenuEntry {
     }
 
     pub fn item(label: impl Into<SharedString>, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        MenuEntry::Item { label: label.into(), checked: false, radio: false, disabled: None, keys: None, hint: None, detail: None, handler: Rc::new(handler) }
+        MenuEntry::Item { label: label.into(), checked: false, radio: false, disabled: None, keys: None, hint: None, detail: None, icon: None, handler: Rc::new(handler) }
     }
 
     /// Makes this item one of a radio group: when `chosen` it shows a dot, as Windows marks the current choice of a
@@ -125,6 +128,14 @@ impl MenuEntry {
     pub fn detail(mut self, text: impl Into<SharedString>) -> Self {
         if let MenuEntry::Item { detail, .. } = &mut self {
             *detail = Some(text.into());
+        }
+        self
+    }
+
+    /// A glyph before the label (see the `icon` field of [`MenuEntry::Item`]).
+    pub fn icon(mut self, glyph: Icon) -> Self {
+        if let MenuEntry::Item { icon, .. } = &mut self {
+            *icon = Some(glyph);
         }
         self
     }

@@ -73,7 +73,7 @@ From `crates/titanium/src/tokens.rs`. Only these values exist; a screen names a 
 - **Text** (size/line height, px): `Micro` 12/16, `Caption` 13/18, `Body` 14/20, `BodyStrong` 14/20, `Subhead` 15/20, `SectionHeading` 14.5/20, `Overline` 10.5/14, `Title` 19/26, `Display` 22/30, `Mono` 12.5/20, `MonoSmall` 12/16
 - **Width** (px): `FieldShort` 160, `FieldMedium` 260, `Picker380` 380, `Picker430` 430, `Dialog430` 430, `Dialog480` 480, `Dialog560` 560, `Wide` 960, `StepsColumn` 300, `IconSlot` 28, `Aside` 320, `Sidebar` 300, `Column72` 72, `Column96` 96, `Column56` 56, `Column128` 128, `Column120` 120, `SectionRail` 212
 
-### Components (109): the closed list
+### Components (110): the closed list
 
 Every public struct that renders. If a screen needs one that isn't here, it is added to the kit (rustdoc with `# Use when`, `# Don't use when` and `# Example`, and a story), never built in the app.
 
@@ -96,6 +96,7 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `note_picker`: `NotePicker`
 - `note_strip`: `NoteStrip`
 - `notes`: `DockBody`, `NoteLanes`, `NoteRowFrame`, `NoteTableHeader`, `RowSplitter`, `ScrollBand`
+- `overflow_toolbar`: `OverflowToolbar`
 - `picklist`: `PickList`
 - `plot`: `Plot`
 - `preview_parts`: `ActiveSpacer`, `ChannelPills`, `CheckerImage`, `CornerGrip`, `HoldButton`, `HoldScope`, `ImageTile`, `ImageTiles`, `KeepRoom`, `SprayOverlay`
@@ -153,7 +154,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `DockEvent` | `dock::mod` | `Changed` | What the dock reports: save the layout ([`Dock::dump`]) on `Changed`, debounced. |
 | `Edge` | `splitter` | `Leading`, `Trailing` | Which pane the handle sizes. |
 | `Fg` | `theme` | `Default`, `Muted`, `Subtle`, `OnIntent` | Text colours. |
-| `Icon` | `icon` | `Build`, `Check`, `ChevronDown`, `ChevronUp`, `ChevronRight`, `Close`, `Folder`, `Logo`, `Link`, `Upload`, `Star`, `Filter`, `Sun`, `Error`, `Info`, `Minus`, `Square`, `More`, `Play`, `Plus`, `Search`, `Warning`, `Download`, `CircleCheck`, `CircleDashed`, `AppWindow`, `Undo`, `Redo`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Ban`, `Pause`, `StepBack`, `StepForward`, `Lock`, `Unlock`, `Maximize`, `Restore`, `PopOut`, `EyeOff`, `Material`, `Dot`, `PanelOpen`, `Save`, `Copy`, `Cut`, `Paste` |  |
+| `Icon` | `icon` | `Build`, `Check`, `ChevronDown`, `ChevronUp`, `ChevronRight`, `ChevronsRight`, `Close`, `Folder`, `Logo`, `Link`, `Upload`, `Star`, `Filter`, `Sun`, `Error`, `Info`, `Minus`, `Square`, `More`, `Play`, `Plus`, `Search`, `Warning`, `Download`, `CircleCheck`, `CircleDashed`, `AppWindow`, `Undo`, `Redo`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Ban`, `Pause`, `StepBack`, `StepForward`, `Lock`, `Unlock`, `Maximize`, `Restore`, `PopOut`, `EyeOff`, `Material`, `Dot`, `PanelOpen`, `Save`, `Copy`, `Cut`, `Paste` |  |
 | `Intent` | `theme` | `Accent`, `Caution`, `Danger`, `Positive` | The coloured meanings. One hue, one meaning. |
 | `ItemEditor` | `props::line_list` | `Text`, `Reference`, `Suggest` | How one column of items is edited. |
 | `Justify` | `primitives` | `Start`, `Center`, `End`, `Between` |  |

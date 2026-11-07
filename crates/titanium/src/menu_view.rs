@@ -349,7 +349,7 @@ impl Render for MenuView {
             Theme::hsla(p.overlay),
         );
         let view = cx.entity();
-        let has_icon_column = self.entries.iter().any(|e| matches!(e, MenuEntry::Item { checked: true, .. }));
+        let has_icon_column = self.entries.iter().any(|e| matches!(e, MenuEntry::Item { checked: true, .. } | MenuEntry::Item { icon: Some(_), .. }));
         let last = self.entries.len().saturating_sub(1);
         let entries = self.entries.clone();
 
@@ -429,7 +429,7 @@ impl Render for MenuView {
                             .child(div().flex_1().child(label.clone())),
                     )
                     .into_any_element(),
-                MenuEntry::Item { label, checked, radio, disabled, keys, hint, detail, .. } => {
+                MenuEntry::Item { label, checked, radio, disabled, keys, hint, detail, icon, .. } => {
                     let name = match hint {
                         Some(hint) => SharedString::from(format!("{label} ({hint})")),
                         None => label.clone(),
@@ -440,7 +440,11 @@ impl Render for MenuView {
                         None => row,
                     };
                     crate::chase_hints::menu_item(&name, *checked, disabled.is_some());
-                    let mark = if *checked {
+                    let mark = if let Some(icon) = icon {
+                        let view = icon.xsmall();
+                        let accent = Theme::hsla(p.accent);
+                        Some(if *checked { view.text_color(accent) } else { view }.into_any_element())
+                    } else if *checked {
                         Some(if *radio { crate::icon::Icon::Dot } else { crate::icon::Icon::Check }.xsmall().into_any_element())
                     } else {
                         None
