@@ -483,7 +483,8 @@ impl Render for MatrixDemo {
 }
 
 /// A Find box with a completer: type "wall" (prefix, case-sensitive: two rows), then ↑↓, Enter, Esc.
-fn completer_story(window: &mut Window, cx: &mut App) -> gpui_kit::AnyElement {
+fn completer_story(window: &mut Window, cx: &mut gpui_kit::App) -> gpui_kit::AnyElement {
+    use gpui_kit::{div, px};
     use crate::props::Completer;
     let input = window.use_keyed_state("completer-input", cx, |window, cx| crate::field::text_input("Find", window, cx));
     let completer = window.use_keyed_state("completer", cx, |window, cx| {

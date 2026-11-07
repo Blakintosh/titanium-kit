@@ -1,9 +1,10 @@
 //! `Completer`: Qt's `QCompleter` for a text input the app already owns. The input keeps its own change and focus
 //! handlers; the completer listens to it, offers the names that start with what was typed, and fills the input on a pick.
 
+use gpui_kit::base::ElementExt as _;
 use gpui_kit::base::input::{Enter, Escape, MoveDown, MoveUp};
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
+    AnyElement, App, Bounds, Context, Entity, EventEmitter, Focusable as _, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
     ParentElement as _, Pixels, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
     TestSupportExt as _, Window, div, px,
 };

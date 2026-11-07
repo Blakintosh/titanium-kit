@@ -73,7 +73,7 @@ From `crates/titanium/src/tokens.rs`. Only these values exist; a screen names a 
 - **Text** (size/line height, px): `Micro` 12/16, `Caption` 13/18, `Body` 14/20, `BodyStrong` 14/20, `Subhead` 15/20, `SectionHeading` 14.5/20, `Overline` 10.5/14, `Title` 19/26, `Display` 22/30, `Mono` 12.5/20, `MonoSmall` 12/16
 - **Width** (px): `FieldShort` 160, `FieldMedium` 260, `Picker380` 380, `Picker430` 430, `Dialog430` 430, `Dialog480` 480, `Dialog560` 560, `Wide` 960, `StepsColumn` 300, `IconSlot` 28, `Aside` 320, `Sidebar` 300, `Column72` 72, `Column96` 96, `Column56` 56, `Column128` 128, `Column120` 120, `SectionRail` 212
 
-### Components (108): the closed list
+### Components (109): the closed list
 
 Every public struct that renders. If a screen needs one that isn't here, it is added to the kit (rustdoc with `# Use when`, `# Don't use when` and `# Example`, and a story), never built in the app.
 
@@ -103,6 +103,7 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `props::choice`: `ChoiceField`
 - `props::chooser`: `ColorChooser`
 - `props::color`: `ColorSwatch`
+- `props::completer`: `Completer`
 - `props::line_list`: `LineListEditor`
 - `props::line_summary`: `LineSummary`
 - `props::matrix`: `KeyMatrix`
@@ -128,7 +129,7 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `viewport_ui`: `OverlayChip`, `OverlayGroup`, `OverlayText`, `ViewportFrame`
 - `workspace`: `Column`, `TopRow`, `WorkArea`
 
-### Variants (64 public enums): the closed lists
+### Variants (66 public enums): the closed lists
 
 The complete unions from the code. An unlisted variant, size or option is a bug, not an option.
 
@@ -147,6 +148,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `ChoiceEvent` | `props::choice` | `Pick` | The user picked an option (by index). Only the user's actions emit it: a key, a click in the list, type-ahead. |
 | `ChooserEvent` | `props::chooser` | `Change`, `SaveCustom` | What a [`ColorChooser`] tells the app. |
 | `ColorEvent` | `props::color` | `Change` | The user moved the colour. `continuous` is true for the square, the strips and their arrow keys (a drag, or a run |
+| `CompleterEvent` | `props::completer` | `Picked` | What a [`Completer`] tells the app. The input's own events still reach the app as before. |
 | `ControlSize` | `tokens` | `Compact`, `Default`, `Large` | Control heights. The hit area is never below 24 × 24. |
 | `DockEvent` | `dock::mod` | `Changed` | What the dock reports: save the layout ([`Dock::dump`]) on `Changed`, debounced. |
 | `Edge` | `splitter` | `Leading`, `Trailing` | Which pane the handle sizes. |
@@ -163,6 +165,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `ListHeight` | `list` | `Fill`, `Short`, `Medium`, `Tall` | How tall a list inside a dialog is. Lists in panels fill their parent instead. |
 | `LogTone` | `logview` | `Danger`, `Positive`, `Caution`, `Blue`, `Accent`, `Magenta`, `Bright` | The log colours BO3 output uses (`^1`–`^7`), mapped onto the theme's roles. |
 | `MarkSize` | `mark` | `Small`, `Large` | Where a mark is drawn, which picks the PNG drawn there. |
+| `MatchMode` | `props::completer` | `Prefix`, `Contains` | How typed text is compared with a name. |
 | `MatrixCellState` | `props::matrix` | `Value`, `Changed`, `Problem`, `None` | What a square holds. |
 | `MenuEntry` | `menu` | `Item`, `Separator`, `Header`, `Submenu`, `Element` | One line in a menu. |
 | `MenuPoint` | `menu` | `FromLeft`, `FromRight` | Where the keyboard opens an element's right-click menu: this far in from its left or right edge, at mid-height. |
