@@ -138,6 +138,49 @@ pub enum ChooserEvent {
     SaveCustom([f32; 4]),
 }
 
+/// What a [`ColorChooser`] in HSL slider mode ([`ColorChooser::set_hsl_mode`]) tells the app besides [`ChooserEvent`]. The chooser's colour does not
+/// follow these: the app sets it and gives the positions back with [`ColorChooser::set_hsl_positions`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HslEvent {
+    /// A slider moved to this whole position (hue 0..=360, the others 0..=255). `continuous` is true for each move of a press or drag, false for its release.
+    Slider { which: ChooserSlider, value: i32, continuous: bool },
+    /// The alpha number box was stepped or typed to this value (0..=255).
+    AlphaSpin(i32),
+}
+
+/// A slider of the chooser in HSL slider mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChooserSlider {
+    Hue,
+    Saturation,
+    Luminance,
+    Alpha,
+}
+
+impl ChooserSlider {
+    const ALL: [ChooserSlider; 4] = [ChooserSlider::Hue, ChooserSlider::Saturation, ChooserSlider::Luminance, ChooserSlider::Alpha];
+
+    /// The largest position: the hue slider is 0..=360 here (as `QSlider(0, 360)`), the rest 0..=255.
+    pub fn max(self) -> i32 {
+        if self == ChooserSlider::Hue { 360 } else { 255 }
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// What a slider's change is, as the app hears it in HSL slider mode: the position rounded and clamped to the slider's range.
+fn slider_event(which: ChooserSlider, change: SliderChange) -> HslEvent {
+    let (v, continuous) = match change {
+        SliderChange::Moved(v) => (v, true),
+        SliderChange::Released(v) => (v, false),
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    let value = (v.round() as i32).clamp(0, which.max());
+    HslEvent::Slider { which, value, continuous }
+}
+
 /// A row of swatches with its caption.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SwatchRow {
@@ -161,6 +204,10 @@ pub struct ColorChooser {
     rows: Vec<SwatchRow>,
     numbers: [Entity<ScrubNumber>; 4],
     show_hsv: bool,
+    /// HSL slider mode: the sliders are the app's (`pos`: hue, saturation, luminance, alpha slider; `alpha_spin`: the alpha box).
+    hsl_mode: bool,
+    pos: [i32; 4],
+    alpha_spin: i32,
     qhsv: QtHsv,
     hsv_numbers: [Entity<ScrubNumber>; 3],
     name: Entity<TextInput>,
@@ -168,6 +215,7 @@ pub struct ColorChooser {
 }
 
 impl EventEmitter<ChooserEvent> for ColorChooser {}
+impl EventEmitter<HslEvent> for ColorChooser {}
 
 impl ColorChooser {
     pub fn new(id: impl Into<SharedString>, rgba: [f32; 4], show_alpha: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -183,7 +231,7 @@ impl ColorChooser {
         let mut subs = Vec::new();
         for (i, n) in numbers.iter().enumerate() {
             subs.push(cx.subscribe_in(n, window, move |this: &mut ColorChooser, _, event: &ScrubEvent, window, cx| {
-                let now = f32::from(channel(this.rgba[i]));
+                let now = if this.hsl_mode && i == 3 { this.alpha_spin as f32 } else { f32::from(channel(this.rgba[i])) };
                 let v = match event {
                     ScrubEvent::Step { steps, .. } => now + *steps as f32,
                     ScrubEvent::Commit(t) => match t.trim().parse::<f32>() {
@@ -192,6 +240,15 @@ impl ColorChooser {
                     },
                     ScrubEvent::Cancel => return,
                 };
+                if this.hsl_mode && i == 3 {
+                    // the alpha box is the app's: it hears the number and gives the positions back
+                    #[allow(clippy::cast_possible_truncation)]
+                    let v = (v.round() as i32).clamp(0, 255);
+                    this.alpha_spin = v;
+                    this.sync_fields(window, cx);
+                    cx.emit(HslEvent::AlphaSpin(v));
+                    return;
+                }
                 let mut rgba = this.rgba;
                 rgba[i] = (v.clamp(0., 255.).round()) / 255.;
                 this.take(rgba, false, true, window, cx);
@@ -239,6 +296,9 @@ impl ColorChooser {
             rows: Vec::new(),
             numbers,
             show_hsv: false,
+            hsl_mode: false,
+            pos: [0, 0, 0, 255],
+            alpha_spin: 255,
             qhsv: QtHsv::from_rgb8(rgb8(rgba)),
             hsv_numbers,
             name,
@@ -268,6 +328,31 @@ impl ColorChooser {
         cx.notify();
     }
 
+    /// HSL slider mode, for an app whose model owns the slider positions (Radiant's Vertex Edit dialog): the hue slider runs 0..=360 and the alpha box is
+    /// the alpha spin box. A slider move or a typed alpha is reported as [`HslEvent::Slider`] / [`HslEvent::AlphaSpin`], during a drag too, and
+    /// changes neither the colour nor the other sliders; the app answers with [`ColorChooser::set_hsl_positions`]. R G B, the name, the swatches and the
+    /// H S V boxes still report [`ChooserEvent::Change`]. Off by default (the sliders then drive the colour themselves).
+    pub fn set_hsl_mode(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.hsl_mode = on;
+        self.sync_fields(window, cx);
+    }
+
+    /// Sets the slider positions (hue 0..=360, saturation, luminance 0..=255) and the alpha slider and alpha box (0..=255), clamped; no event. Used in HSL
+    /// slider mode, where the app's model says where the sliders are.
+    pub fn set_hsl_positions(&mut self, hsl: [i32; 3], alpha: (i32, i32), window: &mut Window, cx: &mut Context<Self>) {
+        for (i, v) in hsl.into_iter().enumerate() {
+            self.pos[i] = v.clamp(0, ChooserSlider::ALL[i].max());
+        }
+        self.pos[3] = alpha.0.clamp(0, 255);
+        self.alpha_spin = alpha.1.clamp(0, 255);
+        self.sync_fields(window, cx);
+    }
+
+    /// The slider positions now in HSL slider mode: hue, saturation, luminance, alpha slider, alpha box.
+    pub fn hsl_positions(&self) -> [i32; 5] {
+        [self.pos[0], self.pos[1], self.pos[2], self.pos[3], self.alpha_spin]
+    }
+
     /// The colour as `QColor`'s integer HSV (hue -1 for a grey).
     pub fn qt_hsv(&self) -> QtHsv {
         QtHsv::from_rgb8(rgb8(self.rgba))
@@ -287,7 +372,7 @@ impl ColorChooser {
 
     fn sync_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for (i, n) in self.numbers.iter().enumerate() {
-            let v = channel(self.rgba[i]).to_string();
+            let v = if self.hsl_mode && i == 3 { self.alpha_spin.to_string() } else { channel(self.rgba[i]).to_string() };
             n.update(cx, |n, cx| {
                 if !n.is_typing() {
                     n.set_value(v, window, cx);
@@ -346,6 +431,19 @@ impl ColorChooser {
     }
 
     fn slid(&mut self, which: usize, change: SliderChange, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hsl_mode {
+            let event = slider_event(ChooserSlider::ALL[which], change);
+            if let HslEvent::Slider { which, value, .. } = event {
+                // the slider follows the pointer until the app answers
+                self.pos[which.index()] = value;
+                if which == ChooserSlider::Alpha {
+                    self.alpha_spin = value;
+                }
+            }
+            self.sync_fields(window, cx);
+            cx.emit(event);
+            return;
+        }
         let (v, continuous) = match change {
             SliderChange::Moved(v) => (v, true),
             SliderChange::Released(v) => (v, false),
@@ -410,11 +508,12 @@ impl Render for ColorChooser {
                     .child(div().w(px(40.)).h(px(40.)).rounded(Radius::Sm.px()).border_1().border_color(p.border_strong.hsla()).bg(fill(self.rgba)))
                     .child(div().flex_1().child(TextField::new(&self.name))),
             )
-            .child(slider(0, "Hue", 359., self.hsl.h.round()))
-            .child(slider(1, "Saturation", 255., (self.hsl.s * 255.).round()))
-            .child(slider(2, "Luminance", 255., (self.hsl.l * 255.).round()));
+            .child(if self.hsl_mode { slider(0, "Hue", 360., self.pos[0] as f32) } else { slider(0, "Hue", 359., self.hsl.h.round()) })
+            .child(if self.hsl_mode { slider(1, "Saturation", 255., self.pos[1] as f32) } else { slider(1, "Saturation", 255., (self.hsl.s * 255.).round()) })
+            .child(if self.hsl_mode { slider(2, "Luminance", 255., self.pos[2] as f32) } else { slider(2, "Luminance", 255., (self.hsl.l * 255.).round()) });
         if self.show_alpha {
-            col = col.child(slider(3, "Alpha", 255., f32::from(channel(self.rgba[3]))));
+            let alpha = if self.hsl_mode { self.pos[3] as f32 } else { f32::from(channel(self.rgba[3])) };
+            col = col.child(slider(3, "Alpha", 255., alpha));
         }
         let shown = if self.show_alpha { 4 } else { 3 };
         col = col.child(hstack().gap(Space::S1).children(self.numbers.iter().take(shown).cloned()));
@@ -438,7 +537,110 @@ impl Render for ColorChooser {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
     use super::*;
+
+    #[test]
+    fn slider_events_carry_the_whole_position_and_whether_the_drag_goes_on() {
+        let hue = |value, continuous| HslEvent::Slider { which: ChooserSlider::Hue, value, continuous };
+        assert_eq!(slider_event(ChooserSlider::Hue, SliderChange::Moved(359.6)), hue(360, true));
+        assert_eq!(slider_event(ChooserSlider::Hue, SliderChange::Moved(400.)), hue(360, true), "hue runs to 360");
+        assert_eq!(
+            slider_event(ChooserSlider::Luminance, SliderChange::Released(300.)),
+            HslEvent::Slider { which: ChooserSlider::Luminance, value: 255, continuous: false },
+            "the others stop at 255"
+        );
+        assert_eq!(
+            slider_event(ChooserSlider::Alpha, SliderChange::Moved(-3.)),
+            HslEvent::Slider { which: ChooserSlider::Alpha, value: 0, continuous: true }
+        );
+    }
+
+    /// Everything the chooser says, as text-free events: the colour ones and the slider ones.
+    #[derive(Debug, PartialEq)]
+    enum Said {
+        Chooser(ChooserEvent),
+        Hsl(HslEvent),
+    }
+
+    fn heard(chooser: &Entity<ColorChooser>, cx: &mut gpui_kit::TestAppContext) -> (Rc<RefCell<Vec<Said>>>, [Subscription; 2]) {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let (a, b) = (log.clone(), log.clone());
+        let subs = cx.update(|cx| {
+            [
+                cx.subscribe(chooser, move |_, e: &ChooserEvent, _| a.borrow_mut().push(Said::Chooser(*e))),
+                cx.subscribe(chooser, move |_, e: &HslEvent, _| b.borrow_mut().push(Said::Hsl(*e))),
+            ]
+        });
+        (log, subs)
+    }
+
+    #[gpui_kit::test]
+    fn hsl_mode_reports_slider_moves_during_the_drag_and_keeps_the_colour(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| crate::init(crate::theme::ThemeId::Graphite, cx));
+        let start = [0.5, 0., 0., 1.];
+        let window = cx.add_window(|window, cx| {
+            let mut c = ColorChooser::new("t", start, true, window, cx);
+            c.set_hsl_mode(true, window, cx);
+            c
+        });
+        let chooser = window.root(cx).expect("root");
+        let (log, _subs) = heard(&chooser, cx);
+        window
+            .update(cx, |c, window, cx| {
+                c.slid(0, SliderChange::Moved(200.), window, cx);
+                c.slid(0, SliderChange::Moved(210.), window, cx);
+                c.slid(0, SliderChange::Released(210.), window, cx);
+                c.slid(3, SliderChange::Moved(40.), window, cx);
+                assert_eq!(c.rgba(), start, "the app sets the colour, not the chooser");
+                assert_eq!(c.hsl_positions(), [210, 0, 0, 40, 40], "the slider follows the pointer, the alpha box with the alpha slider");
+            })
+            .expect("window");
+        let hue = |value, continuous| HslEvent::Slider { which: ChooserSlider::Hue, value, continuous };
+        assert_eq!(
+            *log.borrow(),
+            vec![
+                Said::Hsl(hue(200, true)),
+                Said::Hsl(hue(210, true)),
+                Said::Hsl(hue(210, false)),
+                Said::Hsl(HslEvent::Slider { which: ChooserSlider::Alpha, value: 40, continuous: true })
+            ]
+        );
+    }
+
+    #[gpui_kit::test]
+    fn hsl_mode_takes_positions_back_and_the_alpha_box_reports_itself(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| crate::init(crate::theme::ThemeId::Graphite, cx));
+        let window = cx.add_window(|window, cx| {
+            let mut c = ColorChooser::new("t", [1., 0., 0., 1.], true, window, cx);
+            c.set_hsl_mode(true, window, cx);
+            c
+        });
+        let chooser = window.root(cx).expect("root");
+        let (log, _subs) = heard(&chooser, cx);
+        window
+            .update(cx, |c, window, cx| {
+                c.set_hsl_positions([361, 128, -4], (255, 17), window, cx);
+                assert_eq!(c.hsl_positions(), [360, 128, 0, 255, 17], "clamped, no event");
+                let alpha_box = c.numbers[3].clone();
+                alpha_box.update(cx, |_, cx| cx.emit(ScrubEvent::Commit("300".into())));
+            })
+            .expect("window");
+        assert_eq!(*log.borrow(), vec![Said::Hsl(HslEvent::AlphaSpin(255))], "typed alpha is clamped and reported, not folded into a colour");
+        window.update(cx, |c, _, _| assert_eq!(c.hsl_positions()[4], 255)).expect("window");
+    }
+
+    #[gpui_kit::test]
+    fn without_hsl_mode_a_slider_still_drives_the_colour(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| crate::init(crate::theme::ThemeId::Graphite, cx));
+        let window = cx.add_window(|window, cx| ColorChooser::new("t", [1., 0., 0., 1.], true, window, cx));
+        let chooser = window.root(cx).expect("root");
+        let (log, _subs) = heard(&chooser, cx);
+        window.update(cx, |c, window, cx| c.slid(0, SliderChange::Moved(120.), window, cx)).expect("window");
+        assert!(matches!(log.borrow()[..], [Said::Chooser(ChooserEvent::Change { continuous: true, .. })]), "{:?}", log.borrow());
+    }
 
     #[test]
     fn hsl_round_trips_the_primaries_and_greys() {

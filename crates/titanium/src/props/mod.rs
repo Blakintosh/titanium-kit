@@ -24,7 +24,7 @@ mod slots;
 mod suggest;
 
 pub use choice::{ChoiceEvent, ChoiceField, ChoiceOption};
-pub use chooser::{ChooserEvent, ColorChooser, Hsl, SwatchRow, channel};
+pub use chooser::{ChooserEvent, ChooserSlider, ColorChooser, HslEvent, Hsl, SwatchRow, channel};
 pub use color::{ColorEvent, ColorSwatch, Hsv};
 pub use completer::{Completer, CompleterEvent, CompleterRules, MatchMode};
 pub use line_list::{ItemCheck, ItemChecker, ItemEditor, LineItem, LineListEditor, LineListEvent, LineListOpen};

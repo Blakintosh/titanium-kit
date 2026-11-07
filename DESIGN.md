@@ -130,7 +130,7 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `viewport_ui`: `OverlayChip`, `OverlayGroup`, `OverlayText`, `ViewportFrame`
 - `workspace`: `Column`, `TopRow`, `WorkArea`
 
-### Variants (66 public enums): the closed lists
+### Variants (68 public enums): the closed lists
 
 The complete unions from the code. An unlisted variant, size or option is a bug, not an option.
 
@@ -148,12 +148,14 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `Choice` | `message` | `Primary`, `Secondary` | What the user chose. Closing (Esc, Cancel, Close) never calls back. |
 | `ChoiceEvent` | `props::choice` | `Pick` | The user picked an option (by index). Only the user's actions emit it: a key, a click in the list, type-ahead. |
 | `ChooserEvent` | `props::chooser` | `Change`, `SaveCustom` | What a [`ColorChooser`] tells the app. |
+| `ChooserSlider` | `props::chooser` | `Hue`, `Saturation`, `Luminance`, `Alpha` | A slider of the chooser in HSL slider mode. |
 | `ColorEvent` | `props::color` | `Change` | The user moved the colour. `continuous` is true for the square, the strips and their arrow keys (a drag, or a run |
 | `CompleterEvent` | `props::completer` | `Picked` | What a [`Completer`] tells the app. The input's own events still reach the app as before. |
 | `ControlSize` | `tokens` | `Compact`, `Default`, `Large` | Control heights. The hit area is never below 24 × 24. |
 | `DockEvent` | `dock::mod` | `Changed` | What the dock reports: save the layout ([`Dock::dump`]) on `Changed`, debounced. |
 | `Edge` | `splitter` | `Leading`, `Trailing` | Which pane the handle sizes. |
 | `Fg` | `theme` | `Default`, `Muted`, `Subtle`, `OnIntent` | Text colours. |
+| `HslEvent` | `props::chooser` | `Slider`, `AlphaSpin` | What a [`ColorChooser`] in HSL slider mode ([`ColorChooser::set_hsl_mode`]) tells the app besides [`ChooserEvent`]. The chooser's colour does not |
 | `Icon` | `icon` | `Build`, `Check`, `ChevronDown`, `ChevronUp`, `ChevronRight`, `ChevronsRight`, `Close`, `Folder`, `Logo`, `Link`, `Upload`, `Star`, `Filter`, `Sun`, `Error`, `Info`, `Minus`, `Square`, `More`, `Play`, `Plus`, `Search`, `Warning`, `Download`, `CircleCheck`, `CircleDashed`, `AppWindow`, `Undo`, `Redo`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Ban`, `Pause`, `StepBack`, `StepForward`, `Lock`, `Unlock`, `Maximize`, `Restore`, `PopOut`, `EyeOff`, `Material`, `Dot`, `PanelOpen`, `Save`, `Copy`, `Cut`, `Paste` |  |
 | `Intent` | `theme` | `Accent`, `Caution`, `Danger`, `Positive` | The coloured meanings. One hue, one meaning. |
 | `ItemEditor` | `props::line_list` | `Text`, `Reference`, `Suggest` | How one column of items is edited. |
