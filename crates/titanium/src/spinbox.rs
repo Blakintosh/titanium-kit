@@ -184,10 +184,18 @@ impl SpinBox {
         });
     }
 
-    fn commit_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Commits what is typed in the box as leaving it or Enter would (parsed, rounded, clamped; text that isn't a number
+    /// keeps the last value), reports a change like any other, and returns the value. An owner whose OK button is
+    /// clicked while the box still has focus calls this first, so it reads what the user sees.
+    pub fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> f64 {
         let text = self.input.read(cx).value().to_string();
         let next = self.rules.commit(&text, self.value);
         self.apply(next, window, cx);
+        self.value
+    }
+
+    fn commit_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.commit(window, cx);
     }
 
     /// Commits any typing, then moves `steps` steps.

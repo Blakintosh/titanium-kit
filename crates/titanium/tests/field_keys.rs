@@ -744,3 +744,32 @@ fn ap_prop_29_undo_shows_on_a_changed_row_and_use_parent_on_an_overriding_one(cx
     .expect("window");
     assert_eq!(*clicks.borrow(), ["parent"]);
 }
+
+// ── SpinBox commit on demand (Lidar LGT-045) ────────────────────────────────────────────────────────
+
+#[gpui_kit::test]
+fn spin_box_commit_takes_the_typed_text_without_blur_or_enter(cx: &mut TestAppContext) {
+    let (window, log, field) = host(cx, 200., |window, cx| SpinBox::new("Desired Faces", window, cx).range(4., 24.).step(1.).decimals(0).value(6.));
+    let value = cx
+        .update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.focus_next(cx);
+            window.press("ctrl-a", cx);
+            window.input("12", cx);
+            assert_eq!(field.read(cx).current(), 6., "typing alone does not commit");
+            field.update(cx, |s, cx| s.commit(window, cx))
+        })
+        .expect("window");
+    assert_eq!(value, 12.);
+    assert_eq!(*log.borrow(), [SpinEvent::Changed(12.)]);
+    cx.update_window(window, |_, window, cx| {
+        window.press("ctrl-a", cx);
+        window.input("99", cx);
+        let v = field.update(cx, |s, cx| s.commit(window, cx));
+        assert_eq!(v, 24., "clamped");
+        window.press("ctrl-a", cx);
+        window.input("abc", cx);
+        assert_eq!(field.update(cx, |s, cx| s.commit(window, cx)), 24., "not a number keeps the last value");
+    })
+    .expect("window");
+}
