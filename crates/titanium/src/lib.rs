@@ -125,7 +125,7 @@ pub mod prelude {
     pub use crate::thumb_tile::{ThumbTile, TileTone, tile_cell};
     pub use crate::key_capture::{KeyCapture, KeyCaptureEvent};
     pub use crate::mouse_capture::{MouseButtonKind, MouseCapture, MouseCaptureEvent, MouseChord};
-    pub use crate::reorder::{ReorderDrag, ReorderPlacement, ReorderRow, apply_reorder, end_target, placement_target};
+    pub use crate::reorder::{ReorderDrag, ReorderPlacement, ReorderRow, apply_reorder, end_target, outside_end_runs, placement_target};
     pub use crate::media::{AreaHeight, DropZone, TextArea, TextAreaState, ThumbSize, Thumbnail, pick_files, pick_folder, pick_save_path, text_area};
     pub use crate::tool_window::ToolShell;
     pub use crate::flyout::FlyoutButton;

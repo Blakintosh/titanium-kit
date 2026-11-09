@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Render, RenderOnce, MouseButton, Role, SharedString,
+    AnyElement, App, AppContext as _, Context, ElementId, Global, InteractiveElement as _, IntoElement, ParentElement as _, Render, RenderOnce, MouseButton, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
 };
 
@@ -12,6 +12,18 @@ use crate::tokens::{Radius, Space, Text};
 
 type ReorderHandler = Rc<dyn Fn(usize, usize, &mut Window, &mut App)>;
 type DragEndHandler = Rc<dyn Fn(usize, bool, &mut Window, &mut App)>;
+type ForeignDropHandler = Rc<dyn Fn(&ReorderDrag, Option<usize>, &mut Window, &mut App)>;
+
+/// The item of another row that a row with `on_foreign_drop` took, until the drag's mouse-up has been dispatched to every listener: the source row's
+/// "let go outside" report waits for it (see [`outside_end_runs`]).
+struct ForeignTaken(SharedString, usize);
+
+impl Global for ForeignTaken {}
+
+/// Whether the source row reports a drag of its item `from` as let go outside: not when another row took the drop (`taken` is that row's item).
+pub fn outside_end_runs(taken: Option<(&str, usize)>, row: &str, from: usize) -> bool {
+    taken != Some((row, from))
+}
 
 /// Where a drop puts the dragged item.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -109,12 +121,13 @@ pub struct ReorderRow {
     items: Vec<(SharedString, AnyElement)>,
     on_reorder: Option<ReorderHandler>,
     on_drag_end: Option<DragEndHandler>,
+    on_foreign_drop: Option<ForeignDropHandler>,
     placement: ReorderPlacement,
 }
 
 impl ReorderRow {
     pub fn new(id: impl Into<SharedString>) -> Self {
-        ReorderRow { id: id.into(), items: Vec::new(), on_reorder: None, on_drag_end: None, placement: ReorderPlacement::OnTarget }
+        ReorderRow { id: id.into(), items: Vec::new(), on_reorder: None, on_drag_end: None, on_foreign_drop: None, placement: ReorderPlacement::OnTarget }
     }
     /// Where a drop puts the item: on its target's place (default) or before it. See [`ReorderPlacement`].
     pub fn placement(mut self, placement: ReorderPlacement) -> Self {
@@ -126,6 +139,13 @@ impl ReorderRow {
     /// without `on_reorder`.
     pub fn on_drag_end(mut self, handler: impl Fn(usize, bool, &mut Window, &mut App) + 'static) -> Self {
         self.on_drag_end = Some(Rc::new(handler));
+        self
+    }
+    /// Runs when an item of ANOTHER row is let go on this one: with the dragged item (its `row` and `from`) and the item it was let go on, or `None` when it was let go on the
+    /// row but on no item. The app moves the item between its lists itself, and the source row's `on_drag_end` is not told the drag ended outside: this handler is the whole
+    /// report. Without it a drop from another row is ignored, as before.
+    pub fn on_foreign_drop(mut self, handler: impl Fn(&ReorderDrag, Option<usize>, &mut Window, &mut App) + 'static) -> Self {
+        self.on_foreign_drop = Some(Rc::new(handler));
         self
     }
     /// The next item: `label` is its name under the pointer while dragged.
@@ -161,11 +181,18 @@ impl RenderOnce for ReorderRow {
                     moved.update(cx, |d, _| *d = Some(from));
                 }
             });
-            // Let go outside the row (capture phase: before another row's drop takes the drag).
-            let (out_end, out_state) = (end.clone(), dragging.clone());
+            // Let go outside the row (capture phase: before another row's drop takes the drag). The report waits until the mouse-up has reached every listener, so a row
+            // that took the drop (`on_foreign_drop`) is seen first.
+            let (out_end, out_state, out_row) = (end.clone(), dragging.clone(), self.id.clone());
             row = row.on_mouse_up_out(MouseButton::Left, move |_, window, cx| {
                 if let Some(from) = out_state.update(cx, |d, _| d.take()) {
-                    out_end(from, true, window, cx);
+                    let (out_end, out_row) = (out_end.clone(), out_row.clone());
+                    window.defer(cx, move |window, cx| {
+                        let taken = cx.try_global::<ForeignTaken>().map(|t| (t.0.clone(), t.1));
+                        if outside_end_runs(taken.as_ref().map(|(r, i)| (r.as_ref(), *i)), &out_row, from) {
+                            out_end(from, true, window, cx);
+                        }
+                    });
                 }
             });
             // Let go inside the row but on no item and no drop listener took it.
@@ -176,11 +203,13 @@ impl RenderOnce for ReorderRow {
                 }
             });
         }
-        if self.on_reorder.is_some() || on_drag_end.is_some() {
+        if self.on_reorder.is_some() || on_drag_end.is_some() || self.on_foreign_drop.is_some() {
             // A drop on the row but on no item (an item's own drop takes the drag first).
             let (row_id, reorder, end, state) = (self.id.clone(), self.on_reorder.clone(), on_drag_end.clone(), dragging.clone());
+            let foreign = self.on_foreign_drop.clone();
             row = row.on_drop(move |drag: &ReorderDrag, window, cx| {
                 if drag.row != row_id {
+                    take_foreign(&foreign, drag, None, window, cx);
                     return;
                 }
                 if let Some(state) = &state {
@@ -203,22 +232,25 @@ impl RenderOnce for ReorderRow {
                 .border_1()
                 .border_color(gpui_kit::transparent_black())
                 .child(child);
-            if self.on_reorder.is_some() || on_drag_end.is_some() {
+            if self.on_reorder.is_some() || on_drag_end.is_some() || self.on_foreign_drop.is_some() {
                 let row_id = self.id.clone();
                 slot = slot.on_drag(ReorderDrag { row: row_id.clone(), from: i, label: label.clone() }, |drag, _, _, cx| {
                     cx.new(|_| ReorderGhost(drag.label.clone()))
                 });
                 let over_row = row_id.clone();
+                let takes_foreign = self.on_foreign_drop.is_some();
                 slot = slot.drag_over::<ReorderDrag>(move |style, drag, _, _| {
-                    if drag.row == over_row && placement_target(drag.from, i, placement).is_some() {
+                    if (drag.row == over_row && placement_target(drag.from, i, placement).is_some()) || (drag.row != over_row && takes_foreign) {
                         style.bg(target_bg).border_color(accent)
                     } else {
                         style
                     }
                 });
                 let (reorder, end, state) = (self.on_reorder.clone(), on_drag_end.clone(), dragging.clone());
+                let foreign = self.on_foreign_drop.clone();
                 slot = slot.on_drop(move |drag: &ReorderDrag, window, cx| {
                     if drag.row != row_id {
+                        take_foreign(&foreign, drag, Some(i), window, cx);
                         return;
                     }
                     if let Some(state) = &state {
@@ -253,6 +285,17 @@ impl RenderOnce for ReorderRow {
         }
         row
     }
+}
+
+/// A drop from another row: handed to the row's `on_foreign_drop`, and recorded so the source row does not report the drag as let go outside.
+fn take_foreign(handler: &Option<ForeignDropHandler>, drag: &ReorderDrag, over: Option<usize>, window: &mut Window, cx: &mut App) {
+    let Some(handler) = handler else { return };
+    cx.set_global(ForeignTaken(drag.row.clone(), drag.from));
+    // Cleared once the source's deferred report (queued earlier, in the capture phase) has looked.
+    window.defer(cx, |_, cx| {
+        cx.remove_global::<ForeignTaken>();
+    });
+    handler(drag, over, window, cx);
 }
 
 /// A toolbar of icon buttons that reorder, with the last move shown so Chase can check it.
@@ -367,6 +410,14 @@ mod tests {
         assert_eq!(end_target(2, 5, ReorderPlacement::BeforeTarget), Some(4));
         assert_eq!(end_target(4, 5, ReorderPlacement::BeforeTarget), None);
         assert_eq!(end_target(0, 5, ReorderPlacement::OnTarget), None);
+    }
+
+    #[test]
+    fn a_drop_another_row_took_is_not_reported_as_let_go_outside() {
+        assert!(outside_end_runs(None, "a", 2), "nothing took it: outside");
+        assert!(!outside_end_runs(Some(("a", 2)), "a", 2), "another row took this item");
+        assert!(outside_end_runs(Some(("a", 1)), "a", 2), "a stale mark of another item of the row");
+        assert!(outside_end_runs(Some(("b", 2)), "a", 2), "a stale mark of another row");
     }
 
     #[test]
