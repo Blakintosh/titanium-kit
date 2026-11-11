@@ -87,7 +87,7 @@ struct RowState {
 
 /// How many leading slots are drawn. All of them when they fit or are not all measured; else the ones that fit beside
 /// the `»` button, with no separator left dangling at the end.
-pub(crate) fn fit(widths: &[f32], separators: &[bool], room: f32) -> usize {
+pub fn fit(widths: &[f32], separators: &[bool], room: f32) -> usize {
     let n = widths.len();
     if room <= 0.0 || widths.iter().any(|w| *w <= 0.0) || widths.iter().sum::<f32>() <= room {
         return n;

@@ -176,18 +176,18 @@ fn frame_bounds(hwnd: HWND) -> Option<RECT> {
 
 /// A visible top-level window of a process, as far as choosing its main window needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Candidate {
+pub struct Candidate {
     /// Has an owner window (a dialog, a tool window, a splash opened with an owner).
-    owned: bool,
+    pub owned: bool,
     /// Carries WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE (a floating palette, a splash, a tooltip).
-    tool: bool,
+    pub tool: bool,
     /// Width times height in physical px.
-    area: i64,
+    pub area: i64,
 }
 
 /// The index of the main window among a process's visible top-level windows: the biggest one that is neither owned
 /// nor a tool window, else the biggest unowned one, else the biggest. An earlier one wins a tie (z-order, top first).
-fn pick_main(candidates: &[Candidate]) -> Option<usize> {
+pub fn pick_main(candidates: &[Candidate]) -> Option<usize> {
     let rank = |c: &Candidate| (!c.owned && !c.tool, !c.owned, c.area);
     let mut best: Option<(usize, (bool, bool, i64))> = None;
     for (i, c) in candidates.iter().enumerate() {

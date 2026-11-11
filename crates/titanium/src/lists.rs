@@ -228,6 +228,7 @@ pub struct ListRow {
     dimmed: bool,
     compact: bool,
     tooltip: Option<SharedString>,
+    title_width: Option<f32>,
     on_click: Option<RowClick>,
     on_double_click: Option<RowClick>,
     menu: Vec<MenuEntry>,
@@ -249,11 +250,18 @@ impl ListRow {
             dimmed: false,
             compact: false,
             tooltip: None,
+            title_width: None,
             on_click: None,
             on_double_click: None,
             menu: Vec::new(),
             drag: None,
         }
+    }
+    /// The title column is `width` px wide (the first column of a [`crate::ColumnHeader`] the user can drag), so the trailing cells line up under the header's
+    /// other columns. Without it the title takes what the trailing cells leave.
+    pub fn title_width(mut self, width: f32) -> Self {
+        self.title_width = Some(width);
+        self
     }
     /// The row can be dragged out, carrying `payload` (a browser item onto a view). `None`, it cannot.
     pub fn drag(mut self, payload: Option<ItemDrag>) -> Self {
@@ -354,10 +362,12 @@ impl RenderOnce for ListRow {
             }))
             .children(self.leading)
             .child(
-                div()
+                match self.title_width {
+                    Some(w) => div().flex_none().w(px(w)),
+                    None => div().flex_1(),
+                }
                     .flex()
                     .flex_col()
-                    .flex_1()
                     .min_w_0()
                     .gap(px(1.))
                     .child({

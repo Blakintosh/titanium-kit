@@ -167,6 +167,25 @@ pub fn pick_save_path(directory: &std::path::Path, suggested: &str, cx: &App) ->
     async move { rx.await.ok()?.ok()? }
 }
 
+/// One entry of a save picker's file-type list: a name and its patterns (`"Map files"`, `["*.map"]`).
+pub use winx::file_dialog::FileType as SaveType;
+
+/// The system's save picker with a file-type list, as Windows draws it: opening in `directory` with `suggested` as the name, offering `types` (the
+/// first selected) and adding `default_extension` (no dot) to a name typed without one. Asks before overwriting. GPUI's own picker
+/// ([`pick_save_path`]) takes no type list. Resolves to `None` when cancelled.
+pub fn pick_save_typed(
+    directory: &std::path::Path,
+    suggested: &str,
+    types: Vec<SaveType>,
+    default_extension: Option<&'static str>,
+    cx: &App,
+) -> impl std::future::Future<Output = Option<PathBuf>> + use<> {
+    let (directory, suggested) = (directory.to_path_buf(), suggested.to_owned());
+    use gpui_kit::AppContext as _;
+    // The dialog blocks until it closes, so it runs off the UI thread; it returns an Option, so there is no panic path to guard.
+    cx.background_spawn(async move { winx::file_dialog::save_file("", Some(&directory), &suggested, &types, default_extension).ok().flatten() })
+}
+
 type DropHandler = Rc<dyn Fn(Vec<PathBuf>, &mut Window, &mut App)>;
 
 /// A card that takes files dropped from Explorer, with a button for the same thing through a picker.

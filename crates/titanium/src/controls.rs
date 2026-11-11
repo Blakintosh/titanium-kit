@@ -35,6 +35,7 @@ pub struct Checkbox {
     mixed: bool,
     switch: bool,
     handle: Option<gpui_kit::FocusHandle>,
+    tooltip: Option<SharedString>,
     on_toggle: Option<ToggleHandler>,
 }
 
@@ -51,8 +52,15 @@ impl Checkbox {
             mixed: false,
             switch: false,
             handle: None,
+            tooltip: None,
             on_toggle: None,
         }
+    }
+    /// A tooltip over the box and its label (Radiant's check boxes that say more than their caption, "Cinematic Camera View" with "Toggle
+    /// Cinematic Camera Mode"). Shown whether or not the box can be toggled.
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(text.into());
+        self
     }
     /// Drawn as a small switch (a pill with a knob) rather than a box: a record table's On/Off cell.
     pub fn switch(mut self) -> Self {
@@ -151,6 +159,9 @@ impl RenderOnce for Checkbox {
             .text_color(p.fg.hsla())
             .child(boxed)
             .children((!self.label_hidden).then_some(self.label));
+        if let Some(tip) = self.tooltip {
+            el = el.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
+        }
         if let Some(reason) = self.disabled {
             // The reason is for screen readers; a sighted user sees the dimmed label.
             el = el.opacity(0.45).aria_description(reason);

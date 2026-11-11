@@ -1,7 +1,7 @@
 //! `ColorChooser`: a colour picked with hue / saturation / luminance sliders, an alpha slider, exact R G B A numbers, a `#RRGGBB` name, and rows of swatches.
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
@@ -117,6 +117,62 @@ impl QtHsv {
     }
 }
 
+/// A colour as Radiant's Select Entity Color dialog has it: hue, saturation and value as whole 0–255 boxes, the hue too (0–255 spans the circle, so a
+/// hue box step is 360/255 degrees). Typed H S V give the RGB through `QColor::fromHsvF(h / 255, s / 255, v / 255)`: the hue is kept in hundredths of
+/// a degree and the saturation and value in 16 bits, and the 8-bit channel is the 16-bit one `>> 8`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hsv255 {
+    pub h: i32,
+    pub s: i32,
+    pub v: i32,
+}
+
+impl Hsv255 {
+    /// The boxes for an RGB colour: Qt's saturation and value, the hue as `round(degrees * 255 / 360)` (a grey has hue 0).
+    pub fn from_rgb8(rgb: [u8; 3]) -> Hsv255 {
+        let q = QtHsv::from_rgb8(rgb);
+        let [r, g, b] = rgb.map(|c| f64::from(c) / 255.);
+        let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+        let delta = max - min;
+        let deg = if q.h < 0 || delta == 0. {
+            0.
+        } else {
+            let h = if r == max {
+                (g - b) / delta
+            } else if g == max {
+                2. + (b - r) / delta
+            } else {
+                4. + (r - g) / delta
+            } * 60.;
+            if h < 0. { h + 360. } else { h }
+        };
+        #[allow(clippy::cast_possible_truncation)]
+        let h = ((deg / 360. * 255.).round() as i32).clamp(0, 255);
+        Hsv255 { h, s: q.s, v: q.v }
+    }
+
+    /// `QColor::fromHsvF(h / 255, s / 255, v / 255)` read back as 8-bit `red()/green()/blue()`. Each box is clamped to 0–255; hue 255 is the full circle, red.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn to_rgb8(self) -> [u8; 3] {
+        let hue100 = (f64::from(self.h.clamp(0, 255)) / 255. * 36000.).round();
+        let s = f64::from(self.s.clamp(0, 255) * 257) / 65535.;
+        let v = f64::from(self.v.clamp(0, 255) * 257) / 65535.;
+        let h = if hue100 >= 36000. { 0. } else { hue100 / 6000. };
+        let i = h.floor();
+        let f = h - i;
+        let (p, q, t) = (v * (1. - s), v * (1. - f * s), v * (1. - s * (1. - f)));
+        let (r, g, b) = match i as i32 {
+            0 => (v, t, p),
+            1 => (q, v, p),
+            2 => (p, v, t),
+            3 => (p, q, v),
+            4 => (t, p, v),
+            _ => (v, p, q),
+        };
+        [r, g, b].map(|c| ((c * 65535.).round() as u32 >> 8) as u8)
+    }
+}
+
 /// A 0–1 component as a whole 0–255 channel.
 pub fn channel(v: f32) -> u8 {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -181,6 +237,29 @@ fn slider_event(which: ChooserSlider, change: SliderChange) -> HslEvent {
     HslEvent::Slider { which, value, continuous }
 }
 
+/// What a mouse does to a swatch: Radiant's swatch event filter (`0x140C1F010`) sets the colour on a press, a release and a move (Qt event types 2, 3 and 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SwatchEvent {
+    /// `QEvent::MouseButtonPress` (2).
+    Press,
+    /// `QEvent::MouseButtonRelease` (3).
+    Release,
+    /// `QEvent::MouseMove` (5): Qt delivers it to a widget with mouse tracking off only while a button is held, so a pointer passing over does nothing.
+    Move,
+}
+
+impl SwatchEvent {
+    /// The swatch event a Qt event type number is, or `None` for any other type (the filter ignores it).
+    pub fn from_qt_type(qt: i32) -> Option<SwatchEvent> {
+        match qt {
+            2 => Some(SwatchEvent::Press),
+            3 => Some(SwatchEvent::Release),
+            5 => Some(SwatchEvent::Move),
+            _ => None,
+        }
+    }
+}
+
 /// A row of swatches with its caption.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SwatchRow {
@@ -204,6 +283,11 @@ pub struct ColorChooser {
     rows: Vec<SwatchRow>,
     numbers: [Entity<ScrubNumber>; 4],
     show_hsv: bool,
+    /// Radiant's H S V mode ([`ColorChooser::set_hsv255_mode`]): the sliders and boxes are [`Hsv255`], kept in `h255` (what was typed stays).
+    hsv255: bool,
+    h255: Hsv255,
+    /// Swatches take a press, a release and a move ([`ColorChooser::set_swatch_events`]) rather than a click.
+    swatch_events: bool,
     /// HSL slider mode: the sliders are the app's (`pos`: hue, saturation, luminance, alpha slider; `alpha_spin`: the alpha box).
     hsl_mode: bool,
     pos: [i32; 4],
@@ -264,7 +348,7 @@ impl ColorChooser {
         });
         for (i, n) in hsv_numbers.iter().enumerate() {
             subs.push(cx.subscribe_in(n, window, move |this: &mut ColorChooser, _, event: &ScrubEvent, window, cx| {
-                let now = [this.qhsv.h.max(0), this.qhsv.s, this.qhsv.v][i];
+                let now = if this.hsv255 { [this.h255.h, this.h255.s, this.h255.v][i] } else { [this.qhsv.h.max(0), this.qhsv.s, this.qhsv.v][i] };
                 let v = match event {
                     ScrubEvent::Step { steps, .. } => now as f32 + *steps as f32,
                     ScrubEvent::Commit(t) => match t.trim().parse::<f32>() {
@@ -296,6 +380,9 @@ impl ColorChooser {
             rows: Vec::new(),
             numbers,
             show_hsv: false,
+            hsv255: false,
+            h255: Hsv255::from_rgb8(rgb8(rgba)),
+            swatch_events: false,
             hsl_mode: false,
             pos: [0, 0, 0, 255],
             alpha_spin: 255,
@@ -319,7 +406,34 @@ impl ColorChooser {
         self.was = rgba;
         self.hsl = Hsl::from_rgb([rgba[0], rgba[1], rgba[2]]);
         self.qhsv = QtHsv::from_rgb8(rgb8(rgba));
+        self.h255 = Hsv255::from_rgb8(rgb8(rgba));
         self.sync_fields(window, cx);
+    }
+
+    /// Radiant's Select Entity Color layout: the sliders are Hue, Saturation and Value and the H S V boxes are shown, every one 0–255 (the hue too: see
+    /// [`Hsv255`]), in place of the HSL sliders and Qt's 0–359 hue box. A slider or box change gives the RGB through [`Hsv255::to_rgb8`] and reports
+    /// [`ChooserEvent::Change`]. Off by default.
+    pub fn set_hsv255_mode(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.hsv255 = on;
+        self.show_hsv = self.show_hsv || on;
+        let max = if on { 255. } else { 359. };
+        self.hsv_numbers[0].update(cx, |n, cx| n.set_bounds(Some(0.), Some(max), cx));
+        if on {
+            self.h255 = Hsv255::from_rgb8(rgb8(self.rgba));
+        }
+        self.sync_fields(window, cx);
+    }
+
+    /// Swatches act as Radiant's swatch event filter (`0x140C1F010`) does: a press, a release and a move over a swatch (with a button held) each set the
+    /// colour to the swatch's ([`SwatchEvent`]), where by default a swatch takes a completed click. Off by default.
+    pub fn set_swatch_events(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.swatch_events = on;
+        cx.notify();
+    }
+
+    /// The H S V boxes of Radiant's layout now ([`ColorChooser::set_hsv255_mode`]): what was typed, or what the colour gives.
+    pub fn hsv255(&self) -> Hsv255 {
+        self.h255
     }
 
     /// Shows Qt's H (0–359), S and V (0–255) number boxes below R G B, as `QColorDialog` has them. Off by default.
@@ -379,7 +493,7 @@ impl ColorChooser {
                 }
             });
         }
-        let hsv = [self.qhsv.h.max(0), self.qhsv.s, self.qhsv.v];
+        let hsv = if self.hsv255 { [self.h255.h, self.h255.s, self.h255.v] } else { [self.qhsv.h.max(0), self.qhsv.s, self.qhsv.v] };
         for (n, v) in self.hsv_numbers.iter().zip(hsv) {
             n.update(cx, |n, cx| {
                 if !n.is_typing() {
@@ -396,7 +510,13 @@ impl ColorChooser {
     fn take(&mut self, rgba: [f32; 4], continuous: bool, rgb_changed: bool, window: &mut Window, cx: &mut Context<Self>) {
         if rgb_changed {
             let keep_h = self.qhsv.h;
+            let keep_h255 = self.h255.h;
             self.qhsv = QtHsv::from_rgb8(rgb8(rgba));
+            self.h255 = Hsv255::from_rgb8(rgb8(rgba));
+            // A grey keeps the hue the user had in Radiant's boxes too.
+            if self.h255.s == 0 {
+                self.h255.h = keep_h255;
+            }
             // As QColorDialog does, a grey keeps the hue it had.
             if self.qhsv.h < 0 {
                 self.qhsv.h = keep_h;
@@ -416,6 +536,16 @@ impl ColorChooser {
 
     /// An H, S or V box was edited: the RGB follows through Qt's `fromHsv`.
     fn hsv_edited(&mut self, which: usize, v: i32, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hsv255 {
+            let mut q = self.h255;
+            match which {
+                0 => q.h = v.clamp(0, 255),
+                1 => q.s = v.clamp(0, 255),
+                _ => q.v = v.clamp(0, 255),
+            }
+            self.take_hsv255(q, false, window, cx);
+            return;
+        }
         let mut q = self.qhsv;
         q.h = q.h.max(0);
         match which {
@@ -430,7 +560,41 @@ impl ColorChooser {
         self.sync_fields(window, cx);
     }
 
+    /// Takes H S V boxes as the colour: the RGB follows through [`Hsv255::to_rgb8`], and the boxes keep what was given (the round trip can land a step off).
+    fn take_hsv255(&mut self, q: Hsv255, continuous: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let [r, g, b] = q.to_rgb8().map(|c| f32::from(c) / 255.);
+        self.take([r, g, b, self.rgba[3]], continuous, true, window, cx);
+        self.h255 = q;
+        self.sync_fields(window, cx);
+    }
+
+    /// A mouse event on a swatch: it sets the colour to the swatch's, as Radiant's filter does for a press, a release and a move. The colour is only
+    /// reported when it is not already the swatch's (the press that set it is the change; the moves and the release that follow set the same colour).
+    fn swatch_touched(&mut self, rgba: [f32; 4], event: SwatchEvent, button_held: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let moving_free = event == SwatchEvent::Move && !button_held;
+        if moving_free || (event != SwatchEvent::Press && self.rgba == rgba) {
+            return;
+        }
+        self.take(rgba, false, true, window, cx);
+    }
+
     fn slid(&mut self, which: usize, change: SliderChange, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hsv255 && which < 3 {
+            let (v, continuous) = match change {
+                SliderChange::Moved(v) => (v, true),
+                SliderChange::Released(v) => (v, false),
+            };
+            #[allow(clippy::cast_possible_truncation)]
+            let v = (v.round() as i32).clamp(0, 255);
+            let mut q = self.h255;
+            match which {
+                0 => q.h = v,
+                1 => q.s = v,
+                _ => q.v = v,
+            }
+            self.take_hsv255(q, continuous, window, cx);
+            return;
+        }
         if self.hsl_mode {
             let event = slider_event(ChooserSlider::ALL[which], change);
             if let HslEvent::Slider { which, value, .. } = event {
@@ -482,10 +646,11 @@ impl Render for ColorChooser {
                     },
                 )))
         };
+        let events = self.swatch_events;
         let swatch = |id: String, rgba: [f32; 4], big: bool| {
             let me = me.clone();
             let size = if big { 40. } else { 20. };
-            div()
+            let base = div()
                 .id(SharedString::from(id))
                 .w(px(size))
                 .h(px(size))
@@ -493,10 +658,26 @@ impl Render for ColorChooser {
                 .border_1()
                 .border_color(p.border_strong.hsla())
                 .bg(fill(rgba))
-                .cursor_pointer()
-                .on_click(move |_, window, cx| {
-                    me.update(cx, |this, cx| this.take(rgba, false, true, window, cx));
-                })
+                .cursor_pointer();
+            if !events {
+                return base
+                    .on_click(move |_, window, cx| {
+                        me.update(cx, |this, cx| this.take(rgba, false, true, window, cx));
+                    })
+                    .into_any_element();
+            }
+            base.on_mouse_down(MouseButton::Left, {
+                let me = me.clone();
+                move |_, window, cx| me.update(cx, |this, cx| this.swatch_touched(rgba, SwatchEvent::Press, true, window, cx))
+            })
+            .on_mouse_up(MouseButton::Left, {
+                let me = me.clone();
+                move |_, window, cx| me.update(cx, |this, cx| this.swatch_touched(rgba, SwatchEvent::Release, false, window, cx))
+            })
+            .on_mouse_move(move |e, window, cx| {
+                me.update(cx, |this, cx| this.swatch_touched(rgba, SwatchEvent::Move, e.pressed_button.is_some(), window, cx));
+            })
+            .into_any_element()
         };
         let id = self.id.clone();
         let mut col = vstack()
@@ -508,9 +689,9 @@ impl Render for ColorChooser {
                     .child(div().w(px(40.)).h(px(40.)).rounded(Radius::Sm.px()).border_1().border_color(p.border_strong.hsla()).bg(fill(self.rgba)))
                     .child(div().flex_1().child(TextField::new(&self.name))),
             )
-            .child(if self.hsl_mode { slider(0, "Hue", 360., self.pos[0] as f32) } else { slider(0, "Hue", 359., self.hsl.h.round()) })
-            .child(if self.hsl_mode { slider(1, "Saturation", 255., self.pos[1] as f32) } else { slider(1, "Saturation", 255., (self.hsl.s * 255.).round()) })
-            .child(if self.hsl_mode { slider(2, "Luminance", 255., self.pos[2] as f32) } else { slider(2, "Luminance", 255., (self.hsl.l * 255.).round()) });
+            .child(if self.hsv255 { slider(0, "Hue", 255., self.h255.h as f32) } else if self.hsl_mode { slider(0, "Hue", 360., self.pos[0] as f32) } else { slider(0, "Hue", 359., self.hsl.h.round()) })
+            .child(if self.hsv255 { slider(1, "Saturation", 255., self.h255.s as f32) } else if self.hsl_mode { slider(1, "Saturation", 255., self.pos[1] as f32) } else { slider(1, "Saturation", 255., (self.hsl.s * 255.).round()) })
+            .child(if self.hsv255 { slider(2, "Value", 255., self.h255.v as f32) } else if self.hsl_mode { slider(2, "Luminance", 255., self.pos[2] as f32) } else { slider(2, "Luminance", 255., (self.hsl.l * 255.).round()) });
         if self.show_alpha {
             let alpha = if self.hsl_mode { self.pos[3] as f32 } else { f32::from(channel(self.rgba[3])) };
             col = col.child(slider(3, "Alpha", 255., alpha));
@@ -640,6 +821,82 @@ mod tests {
         let (log, _subs) = heard(&chooser, cx);
         window.update(cx, |c, window, cx| c.slid(0, SliderChange::Moved(120.), window, cx)).expect("window");
         assert!(matches!(log.borrow()[..], [Said::Chooser(ChooserEvent::Change { continuous: true, .. })]), "{:?}", log.borrow());
+    }
+
+    /// Radiant's Select Entity Color boxes recorded with rdh (rec726h): H S V typed (every box 0..255, the hue too), R G B read.
+    #[test]
+    fn hsv255_matches_the_recorded_radiant_boxes() {
+        let recorded: [([i32; 3], [u8; 3]); 4] = [
+            ([100, 100, 100], [61, 100, 74]),
+            ([10, 200, 30], [30, 12, 6]),
+            ([0, 0, 255], [255, 255, 255]),
+            ([255, 128, 0], [0, 0, 0]),
+        ];
+        for ([h, s, v], rgb) in recorded {
+            assert_eq!(Hsv255 { h, s, v }.to_rgb8(), rgb, "H={h} S={s} V={v}");
+        }
+        assert_eq!(Hsv255 { h: 255, s: 255, v: 255 }.to_rgb8(), [255, 0, 0], "hue 255 is the full circle");
+        assert_eq!(Hsv255::from_rgb8([255, 255, 255]), Hsv255 { h: 0, s: 0, v: 255 }, "the opening boxes of a white light");
+    }
+
+    #[gpui_kit::test]
+    fn hsv255_mode_drives_the_colour_from_boxes_and_sliders_in_0_to_255(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| crate::init(crate::theme::ThemeId::Graphite, cx));
+        let window = cx.add_window(|window, cx| {
+            let mut c = ColorChooser::new("t", [1., 1., 1., 1.], false, window, cx);
+            c.set_hsv255_mode(true, window, cx);
+            c
+        });
+        let chooser = window.root(cx).expect("root");
+        let (log, _subs) = heard(&chooser, cx);
+        window
+            .update(cx, |c, window, cx| {
+                assert_eq!(c.hsv255(), Hsv255 { h: 0, s: 0, v: 255 });
+                c.slid(0, SliderChange::Moved(255.), window, cx);
+                assert_eq!(c.hsv255().h, 255, "the hue slider runs to 255, not 359");
+                c.slid(0, SliderChange::Moved(400.), window, cx);
+                assert_eq!(c.hsv255().h, 255);
+                c.hsv_edited(0, 100, window, cx);
+                c.hsv_edited(1, 100, window, cx);
+                c.hsv_edited(2, 100, window, cx);
+                assert_eq!(c.hsv255(), Hsv255 { h: 100, s: 100, v: 100 });
+                let [r, g, b, _] = c.rgba();
+                assert_eq!([r, g, b].map(channel), [61, 100, 74]);
+            })
+            .expect("window");
+        assert!(log.borrow().iter().all(|e| matches!(e, Said::Chooser(ChooserEvent::Change { .. }))), "{:?}", log.borrow());
+    }
+
+    #[test]
+    fn swatch_events_are_the_three_qt_types_the_radiant_filter_takes() {
+        assert_eq!(SwatchEvent::from_qt_type(2), Some(SwatchEvent::Press));
+        assert_eq!(SwatchEvent::from_qt_type(3), Some(SwatchEvent::Release));
+        assert_eq!(SwatchEvent::from_qt_type(5), Some(SwatchEvent::Move));
+        for other in [0, 1, 4, 6, 10, 110] {
+            assert_eq!(SwatchEvent::from_qt_type(other), None, "type {other}");
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_press_a_drag_over_and_a_release_each_take_the_swatch_colour(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| crate::init(crate::theme::ThemeId::Graphite, cx));
+        let window = cx.add_window(|window, cx| ColorChooser::new("t", [0., 0., 0., 1.], false, window, cx));
+        let chooser = window.root(cx).expect("root");
+        let (log, _subs) = heard(&chooser, cx);
+        let (red, blue) = ([1., 0., 0., 1.], [0., 0., 1., 1.]);
+        window
+            .update(cx, |c, window, cx| {
+                c.swatch_touched(red, SwatchEvent::Move, false, window, cx);
+                assert_eq!(c.rgba(), [0., 0., 0., 1.], "a pointer passing over with no button held does nothing");
+                c.swatch_touched(red, SwatchEvent::Press, true, window, cx);
+                assert_eq!(c.rgba(), red, "a press");
+                c.swatch_touched(blue, SwatchEvent::Move, true, window, cx);
+                assert_eq!(c.rgba(), blue, "a move with the button held, onto another swatch");
+                c.swatch_touched(red, SwatchEvent::Release, false, window, cx);
+                assert_eq!(c.rgba(), red, "a release over a swatch");
+            })
+            .expect("window");
+        assert_eq!(log.borrow().len(), 3, "the press, the move onto blue and the release over red each changed the colour: {:?}", log.borrow());
     }
 
     #[test]

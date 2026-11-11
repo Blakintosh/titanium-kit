@@ -51,6 +51,7 @@ pub mod reorder;
 pub mod thumb_tile;
 pub mod tree;
 pub mod chips;
+pub mod column_header;
 pub mod stories_shell;
 pub mod tabs;
 pub mod props;
@@ -126,7 +127,7 @@ pub mod prelude {
     pub use crate::key_capture::{KeyCapture, KeyCaptureEvent};
     pub use crate::mouse_capture::{MouseButtonKind, MouseCapture, MouseCaptureEvent, MouseChord};
     pub use crate::reorder::{ReorderDrag, ReorderPlacement, ReorderRow, apply_reorder, end_target, outside_end_runs, placement_target};
-    pub use crate::media::{AreaHeight, DropZone, TextArea, TextAreaState, ThumbSize, Thumbnail, pick_files, pick_folder, pick_save_path, text_area};
+    pub use crate::media::{AreaHeight, DropZone, TextArea, TextAreaState, ThumbSize, Thumbnail, SaveType, pick_files, pick_folder, pick_save_path, pick_save_typed, text_area};
     pub use crate::tool_window::ToolShell;
     pub use crate::flyout::FlyoutButton;
     pub use crate::field::{SearchField, TextField, TextInput, TextInputEvent, text_input};
@@ -154,11 +155,12 @@ pub mod prelude {
     pub use crate::dock::{Dock, DockEvent, DockLayout, DockPlacement, DockSnapshot, Home, Pane, PaneHandle, pane};
     pub use crate::theme::Kind;
     pub use crate::splitter::{CollapsedPane, Edge, SizedPane, Splitter};
+    pub use crate::column_header::{ColumnHeader, clamp_width as clamp_column_width};
     pub use crate::slider::{Slider, SliderChange, SliderMark, SliderMarks};
     pub use crate::spinbox::{SpinBox, SpinEvent, SpinRules};
     pub use crate::viewport_ui::{OverlayChip, OverlayGroup, OverlayText, ViewportFrame};
     pub use crate::props::{
-        Browse, Completer, CompleterEvent, CompleterRules, MatchMode, ChoiceEvent, ChoiceField, ChoiceOption, ChooserEvent, ChooserSlider, ColorChooser, HslEvent, ColorEvent, ColorSwatch, Hsl, SwatchRow, Hsv, PathEvent, PathField, Slot, SlotEvent, SlotList, SuggestEvent, SuggestField, SuggestSource, Suggested, KeyMatrix, LabelColumn, LineItem, LineListEditor,
+        Browse, Completer, CompleterEvent, CompleterRules, MatchMode, ChoiceEvent, ChoiceField, ChoiceOption, ChooserEvent, ChooserSlider, ColorChooser, HslEvent, ColorEvent, ColorSwatch, Hsl, Hsv255, SwatchEvent, SwatchRow, Hsv, PathEvent, PathField, Slot, SlotEvent, SlotList, SuggestEvent, SuggestField, SuggestSource, Suggested, KeyMatrix, LabelColumn, LineItem, LineListEditor,
         ItemCheck, ItemChecker, ItemEditor, LineListEvent, LineListOpen, LineSummary, LineSummaryEvent, MatrixCell, MatrixCellState, PropertyRow, SectionHeading, FormSubheading, RailItem, CollapsibleHeader, RecordAction, RecordColumn, RecordKey, RecordRow, RecordTable, RefEvent, RefField, RefQuery, RefSource, RefSuggestion, Ladder, Scrub, ScrubEvent, ScrubNumber, ScrubSpeed, ladder_value,
     };
     pub use gpui_kit::{

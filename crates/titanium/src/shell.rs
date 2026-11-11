@@ -1,6 +1,6 @@
 //! L3 shell pieces: `TitleBar`, `Toolbar`, `StatusBar`, `Card`, and the resizable `VerticalSplit`.
 
-use gpui_kit::base::{ResizableState, resizable_panel};
+use gpui_kit::base::{ElementExt as _, ResizableState, resizable_panel};
 use crate::resize_handle::v_resizable;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, DragMoveEvent, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
@@ -620,6 +620,8 @@ pub struct VerticalSplit {
     range: (f32, f32),
     on_change: Option<SeamChange>,
     track: Option<SeamHandle>,
+    weights: Option<(f32, f32)>,
+    range_set: bool,
 }
 
 type SeamChange = Rc<dyn Fn(f32, &mut Window, &mut App)>;
@@ -640,7 +642,17 @@ impl VerticalSplit {
             range: (160., 900.),
             on_change: None,
             track: None,
+            weights: None,
+            range_set: false,
         }
+    }
+    /// The panes share the split's height in the ratio `top : bottom` (a `QSplitter` with those stretch factors: Radiant's Prefab Browser gives its tree
+    /// 3 and its label 1). The split measures its own height: the seam starts at the top pane's share and follows the split when it grows or shrinks, the
+    /// ratio being whatever the seam last was (a drag sets it). Until the first measure the seam is at `top_height` from [`VerticalSplit::new`]. Without
+    /// [`VerticalSplit::range`] the top pane may take any height from 40 px up, not the default 160 to 900.
+    pub fn weights(mut self, top: f32, bottom: f32) -> Self {
+        self.weights = Some((top, bottom));
+        self
     }
     /// Moves the seam to `height` (the top pane's height) when this differs from what was asked for last time: a
     /// restored layout, or a Reset. Between changes of this value the user's drags stand. The first call places the
@@ -652,6 +664,7 @@ impl VerticalSplit {
     /// The least and most the top pane may be, in px (default 160 to 900).
     pub fn range(mut self, min: f32, max: f32) -> Self {
         self.range = (min, max);
+        self.range_set = true;
         self
     }
     /// Called with the top pane's height each time the seam moves, by a drag or by [`VerticalSplit::seam`]: the app
@@ -684,6 +697,15 @@ impl Render for NoPreview {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
     }
+}
+
+/// What a weighted split remembers between frames: the height it was last measured at (the seam was last placed for it) and the share of that height
+/// the top pane has.
+#[derive(Clone, Copy)]
+struct WeightedSeam {
+    height: f32,
+    placed_for: f32,
+    share: f32,
 }
 
 impl RenderOnce for VerticalSplit {
@@ -754,10 +776,44 @@ impl RenderOnce for VerticalSplit {
             }
         };
         let kit_change = self.on_change.clone();
+        // A weighted split: the seam follows the measured height by the remembered share (the share is where the seam is while the height holds still).
+        let weighted: Option<Entity<WeightedSeam>> = self.weights.map(|(top, bottom)| {
+            let share = if top + bottom > 0. { top / (top + bottom) } else { 0.5 };
+            window.use_keyed_state(ElementId::from(SharedString::from(format!("{key}-weighted"))), cx, move |_, _| WeightedSeam {
+                height: 0.,
+                placed_for: 0.,
+                share,
+            })
+        });
+        if let Some(w) = &weighted {
+            let now = *w.read(cx);
+            if now.height > 0. && (now.height - now.placed_for).abs() <= 0.5 {
+                let at = (f32::from(seam) / now.height).clamp(0., 1.);
+                w.update(cx, |w, _| w.share = at);
+            } else if now.height > 0. {
+                w.update(cx, |w, _| w.placed_for = w.height);
+                let want = now.height * now.share;
+                let (state, on_change) = (state.clone(), self.on_change.clone());
+                window.defer(cx, move |window, cx| {
+                    state.update(cx, |s, cx| s.resize_panel(0, px(want), window, cx));
+                    if let Some(h) = &on_change {
+                        let at = state.read(cx).sizes().first().map_or(want, |h| f32::from(*h));
+                        h(at, window, cx);
+                    }
+                });
+            }
+        }
+        let range = if self.weights.is_some() && !self.range_set { (40., 100_000.) } else { self.range };
         div()
             .id(self.id.clone())
             .relative()
             .size_full()
+            .on_prepaint(move |bounds, _, cx| {
+                if let Some(w) = &weighted {
+                    let now = f32::from(bounds.size.height);
+                    w.update(cx, |w, _| w.height = now);
+                }
+            })
             .on_drag_move(resize)
             .child(
                 v_resizable(self.id)
@@ -770,7 +826,7 @@ impl RenderOnce for VerticalSplit {
                             h(now, window, cx);
                         }
                     })
-                    .child(resizable_panel().size(px(top_height)).size_range(px(self.range.0)..px(self.range.1)).child(self.top))
+                    .child(resizable_panel().size(px(top_height)).size_range(px(range.0)..px(range.1)).child(self.top))
                     .child(resizable_panel().child(self.bottom)),
             )
             .child(band("split-reach-above", -HANDLE_ABOVE - SPLIT_REACH))
