@@ -2,7 +2,7 @@
 
 use gpui_kit::{InteractiveElement as _, IntoElement as _, TestSupportExt as _, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _};
 
-use crate::controls::{Badge, Checkbox, EmptyState, FilterChip, Kbd, Segmented, StatusPill};
+use crate::controls::{Badge, Checkbox, EmptyState, FilterChip, Kbd, Radio, Segmented, StatusPill};
 use crate::logview::{LogSource, LogTone, LogView};
 use crate::primitives::{hstack, panel, vstack};
 use crate::story::{Stories, Story};
@@ -160,6 +160,13 @@ Added the courtyard.")
                             .child(Checkbox::new("c2", "Light", false))
                             .child(Checkbox::new("c3", "zm_mod", true).mono())
                             .child(Checkbox::new("c4", "Link", true).disabled("Dragon is missing")),
+                    )
+                    .child(
+                        hstack()
+                            .gap(Space::S4)
+                            .child(Radio::new("r1", "All", false).on_pick(|_, _| {}))
+                            .child(Radio::new("r2", "All In Use", true).on_pick(|_, _| {}))
+                            .child(Radio::new("r3", "All In Use Top", false).on_pick(|_, _| {})),
                     )
                     .child(
                         hstack()

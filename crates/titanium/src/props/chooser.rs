@@ -288,6 +288,8 @@ pub struct ColorChooser {
     h255: Hsv255,
     /// Swatches take a press, a release and a move ([`ColorChooser::set_swatch_events`]) rather than a click.
     swatch_events: bool,
+    /// Radiant's pane layout ([`ColorChooser::set_pane_layout`]).
+    pane_layout: bool,
     /// HSL slider mode: the sliders are the app's (`pos`: hue, saturation, luminance, alpha slider; `alpha_spin`: the alpha box).
     hsl_mode: bool,
     pos: [i32; 4],
@@ -383,6 +385,7 @@ impl ColorChooser {
             hsv255: false,
             h255: Hsv255::from_rgb8(rgb8(rgba)),
             swatch_events: false,
+            pane_layout: false,
             hsl_mode: false,
             pos: [0, 0, 0, 255],
             alpha_spin: 255,
@@ -428,6 +431,13 @@ impl ColorChooser {
     /// colour to the swatch's ([`SwatchEvent`]), where by default a swatch takes a completed click. Off by default.
     pub fn set_swatch_events(&mut self, on: bool, cx: &mut Context<Self>) {
         self.swatch_events = on;
+        cx.notify();
+    }
+
+    /// Radiant's Vertex Color/Alpha pane layout (`0x140C1D6B0`): only the three sliders, the colour's swatch and the swatch rows. No "was" swatch, no name
+    /// field, no alpha slider (the app draws alpha as its own group), no R G B A or H S V boxes and no Save Custom Color button. Off by default.
+    pub fn set_pane_layout(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.pane_layout = on;
         cx.notify();
     }
 
@@ -680,25 +690,35 @@ impl Render for ColorChooser {
             .into_any_element()
         };
         let id = self.id.clone();
-        let mut col = vstack()
-            .gap(Space::S2)
-            .child(
+        let pane = self.pane_layout;
+        let current = div().w(px(40.)).h(px(40.)).rounded(Radius::Sm.px()).border_1().border_color(p.border_strong.hsla()).bg(fill(self.rgba));
+        let mut col = vstack().gap(Space::S2);
+        if !pane {
+            col = col.child(
                 hstack()
                     .gap(Space::S2)
                     .child(swatch(format!("{id}-was"), self.was, true))
-                    .child(div().w(px(40.)).h(px(40.)).rounded(Radius::Sm.px()).border_1().border_color(p.border_strong.hsla()).bg(fill(self.rgba)))
+                    .child(current)
                     .child(div().flex_1().child(TextField::new(&self.name))),
-            )
+            );
+        }
+        col = col
             .child(if self.hsv255 { slider(0, "Hue", 255., self.h255.h as f32) } else if self.hsl_mode { slider(0, "Hue", 360., self.pos[0] as f32) } else { slider(0, "Hue", 359., self.hsl.h.round()) })
             .child(if self.hsv255 { slider(1, "Saturation", 255., self.h255.s as f32) } else if self.hsl_mode { slider(1, "Saturation", 255., self.pos[1] as f32) } else { slider(1, "Saturation", 255., (self.hsl.s * 255.).round()) })
             .child(if self.hsv255 { slider(2, "Value", 255., self.h255.v as f32) } else if self.hsl_mode { slider(2, "Luminance", 255., self.pos[2] as f32) } else { slider(2, "Luminance", 255., (self.hsl.l * 255.).round()) });
-        if self.show_alpha {
+        if pane {
+            // the colour beside the sliders, as Radiant's swatch sits at their right
+            col = col.child(div().id(SharedString::from(format!("{id}-current"))).w(px(40.)).h(px(40.)).rounded(Radius::Sm.px()).border_1().border_color(p.border_strong.hsla()).bg(fill(self.rgba)));
+        }
+        if self.show_alpha && !pane {
             let alpha = if self.hsl_mode { self.pos[3] as f32 } else { f32::from(channel(self.rgba[3])) };
             col = col.child(slider(3, "Alpha", 255., alpha));
         }
         let shown = if self.show_alpha { 4 } else { 3 };
-        col = col.child(hstack().gap(Space::S1).children(self.numbers.iter().take(shown).cloned()));
-        if self.show_hsv {
+        if !pane {
+            col = col.child(hstack().gap(Space::S1).children(self.numbers.iter().take(shown).cloned()));
+        }
+        if self.show_hsv && !pane {
             col = col.child(hstack().gap(Space::S1).children(self.hsv_numbers.iter().cloned()));
         }
         for (r, row) in self.rows.iter().enumerate() {
@@ -706,7 +726,7 @@ impl Render for ColorChooser {
                 hstack().gap(Space::S1).children(row.colors.iter().enumerate().map(|(i, c)| swatch(format!("{id}-swatch-{r}-{i}"), *c, false))),
             );
         }
-        if self.save_button {
+        if self.save_button && !pane {
             let me = me.clone();
             col = col.child(crate::button::Button::new(SharedString::from(format!("{id}-save")), "Save Custom Color").on_click(move |_, _, cx| {
                 me.update(cx, |this, cx| cx.emit(ChooserEvent::SaveCustom(this.rgba)));
@@ -811,6 +831,20 @@ mod tests {
             .expect("window");
         assert_eq!(*log.borrow(), vec![Said::Hsl(HslEvent::AlphaSpin(255))], "typed alpha is clamped and reported, not folded into a colour");
         window.update(cx, |c, _, _| assert_eq!(c.hsl_positions()[4], 255)).expect("window");
+    }
+
+    #[gpui_kit::test]
+    fn the_pane_layout_is_off_until_asked_for_and_keeps_the_colour(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| crate::init(crate::theme::ThemeId::Graphite, cx));
+        let window = cx.add_window(|window, cx| ColorChooser::new("t", [1., 0., 0., 1.], true, window, cx));
+        window
+            .update(cx, |c, _, cx| {
+                assert!(!c.pane_layout);
+                c.set_pane_layout(true, cx);
+                assert!(c.pane_layout);
+                assert_eq!(c.rgba(), [1., 0., 0., 1.], "a layout choice does not touch the colour");
+            })
+            .expect("window");
     }
 
     #[gpui_kit::test]

@@ -56,6 +56,7 @@ pub struct ThumbTile {
     lines: Vec<(SharedString, TileTone)>,
     selected: bool,
     outlined: bool,
+    solid: bool,
     drag: Option<ItemDrag>,
     menu: Vec<MenuEntry>,
     on_click: Option<Click>,
@@ -64,7 +65,7 @@ pub struct ThumbTile {
 impl ThumbTile {
     /// `size` is the picture's side in px (the browser's Icon Size); `None` draws the empty placeholder square.
     pub fn new(id: impl Into<ElementId>, picture: Option<Arc<RenderImage>>, size: u32) -> Self {
-        ThumbTile { id: id.into(), picture, size, lines: Vec::new(), selected: false, outlined: false, drag: None, menu: Vec::new(), on_click: None }
+        ThumbTile { id: id.into(), picture, size, lines: Vec::new(), selected: false, outlined: false, solid: false, drag: None, menu: Vec::new(), on_click: None }
     }
 
     /// A line under the picture (the first one names the tile for assistive tech).
@@ -75,6 +76,12 @@ impl ThumbTile {
 
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    /// The selected tile is a solid accent fill with the highlight-text colour on its lines (Radiant's thumbnail list), not the 15 percent tint. Off by default.
+    pub fn solid_selection(mut self, solid: bool) -> Self {
+        self.solid = solid;
         self
     }
 
@@ -114,8 +121,16 @@ impl RenderOnce for ThumbTile {
             None => div().size_full().into_any_element(),
         });
         let name = self.lines.first().map(|(t, _)| t.clone()).unwrap_or_default();
+        let solid = self.solid && self.selected;
         let mut labels = div().w(side).flex().flex_col().items_center();
         for (line, tone) in self.lines {
+            if solid && tone != TileTone::Danger {
+                // On the solid fill every line but a danger one is the highlight text colour (`on_accent`), the label's own colours being for the plain ground.
+                let (size, line_h, weight, face) = Text::Caption.metrics();
+                let label = div().text_size(size).line_height(line_h).font_weight(weight).font_family(face.family()).text_color(p.on(Intent::Accent).hsla()).truncate().child(line);
+                labels = labels.child(div().w(side).flex().justify_center().child(label));
+                continue;
+            }
             let mut label = text(Text::Caption, line).truncate();
             match tone {
                 TileTone::Normal => {}
@@ -150,7 +165,7 @@ impl RenderOnce for ThumbTile {
             cell = item_drag(cell, payload);
         }
         if self.selected {
-            cell = cell.bg(p.accent.with_alpha(0.15).hsla());
+            cell = cell.bg(if solid { p.accent.hsla() } else { p.accent.with_alpha(0.15).hsla() });
         }
         if self.outlined {
             cell = cell.border_3().border_color(p.accent.hsla());
@@ -168,5 +183,14 @@ mod tests {
         assert_eq!(tile_cell(150, 1), (180, 198));
         assert_eq!(tile_cell(150, 0), (180, 198), "an empty tile keeps one line");
         assert_eq!(tile_cell(64, 3), (94, 148));
+    }
+
+    /// The solid selection is opt-in: a tile built without it keeps the tint, and only a selected tile goes solid.
+    #[test]
+    fn the_solid_selection_is_off_until_asked_for() {
+        let plain = ThumbTile::new("a", None, 64);
+        assert!(!plain.solid);
+        let solid = ThumbTile::new("a", None, 64).solid_selection(true).selected(true);
+        assert!(solid.solid && solid.selected);
     }
 }

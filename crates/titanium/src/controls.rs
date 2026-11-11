@@ -182,6 +182,80 @@ impl RenderOnce for Checkbox {
     }
 }
 
+/// A labelled radio button: a round mark, filled when it is the group's choice. One per option; the app keeps which is chosen.
+///
+/// # Use when
+/// Radiant's `QRadioButton` groups (the Texture Browser's All / All In Use / All In Use Top), where the options stay visible as a form.
+/// # Don't use when
+/// A compact switch of a view mode: use `Segmented`. A setting that is on or off: use `Checkbox`.
+#[derive(IntoElement)]
+pub struct Radio {
+    id: ElementId,
+    label: SharedString,
+    chosen: bool,
+    on_pick: Option<PickedHandler>,
+}
+
+type PickedHandler = Rc<dyn Fn(&mut Window, &mut App)>;
+
+impl Radio {
+    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, chosen: bool) -> Self {
+        Radio { id: id.into(), label: label.into(), chosen, on_pick: None }
+    }
+    /// Runs when the button is clicked (or Space is pressed on it) while it is not the choice.
+    pub fn on_pick(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_pick = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl RenderOnce for Radio {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focus = crate::focus::handle(&self.id, self.on_pick.is_some(), window, cx);
+        let p = &Theme::get(cx).palette;
+        let (size, line, weight, face) = Text::Body.metrics();
+        let ring = div().size(px(14.)).rounded(px(7.)).flex().items_center().justify_center().border_1().border_color(p.border_strong.hsla()).bg(p.raised.hsla());
+        let ring = if self.chosen { ring.border_color(p.accent.hsla()).child(div().size(px(8.)).rounded(px(4.)).bg(p.accent.hsla())) } else { ring };
+        let chosen = self.chosen;
+        let mut el = div()
+            .id(self.id)
+            .role(Role::RadioButton)
+            .aria_label(self.label.clone())
+            .aria_selected(chosen)
+            .aria_toggled(if chosen { Toggled::True } else { Toggled::False })
+            .test_support()
+            .track_focus(&focus)
+            .focus_ring(cx)
+            .rounded(Radius::Xs.px())
+            .flex()
+            .items_center()
+            .gap(Space::S2.px())
+            .min_h(px(24.))
+            .text_size(size)
+            .line_height(line)
+            .font_weight(weight)
+            .font_family(face.family())
+            .text_color(p.fg.hsla())
+            .child(ring)
+            .child(self.label);
+        if let Some(handler) = self.on_pick {
+            let keyboard = handler.clone();
+            el = el.cursor_pointer().on_click(move |_, window, cx| {
+                if !chosen {
+                    handler(window, cx);
+                }
+            });
+            el = el.on_key_down(move |event, window, cx| {
+                if !chosen && crate::focus::is_press(event, &["space"]) {
+                    cx.stop_propagation();
+                    keyboard(window, cx);
+                }
+            });
+        }
+        el
+    }
+}
+
 /// Mutually exclusive options in one row (Ents / Full, Low / Medium / High).
 #[derive(IntoElement)]
 pub struct Segmented {

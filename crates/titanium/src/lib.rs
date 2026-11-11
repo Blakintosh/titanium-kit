@@ -120,7 +120,7 @@ pub mod overlay {
 
 pub mod prelude {
     pub use crate::button::{Button, ButtonKind, IconButton};
-    pub use crate::controls::{Badge, Checkbox, Dot, EmptyState, FilterChip, Kbd, ProgressLine, Segmented, StatusPill};
+    pub use crate::controls::{Badge, Checkbox, Dot, EmptyState, FilterChip, Kbd, ProgressLine, Radio, Segmented, StatusPill};
     pub use crate::dialog::{DialogSpec, Field, Verb};
     pub use crate::lists::{Banner, CheckRow, CheckStatus, Glyph, ItemDrag, ItemDrop, ListRow, item_drag};
     pub use crate::thumb_tile::{ThumbTile, TileTone, tile_cell};
