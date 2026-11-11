@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext, Window, div, point, px, size};
+use gpui_kit::{AppContext as _, Context, InteractiveElement as _, IntoElement, TestSupportExt as _, ParentElement as _, Render, Styled as _, TestAppContext, Window, div, point, px, size};
 use titanium::prelude::*;
 use titanium::theme::ThemeId;
 
@@ -19,7 +19,7 @@ impl Render for Host {
         div()
             .w(px(500.))
             .child(ColumnHeader::new("hdr", ["Graph", "Curves"], [180., 120.]).range(40., 300.).on_resize(move |i, w, _, _| seen.borrow_mut().push((i, w))))
-            .child(ListRow::new("row", "scale").compact().title_width(180.).trailing(div().id("cell").w(px(50.))))
+            .child(ListRow::new("row", "scale").compact().title_width(180.).trailing(div().id("cell").test_support().w(px(50.))))
     }
 }
 
