@@ -25,6 +25,8 @@ enum Show {
     Choice,
     Reference,
     Colour,
+    /// Tint's picker open, with a history shared across the demo's swatches.
+    ColourOpen,
     Lines,
     Sections,
 }
@@ -163,6 +165,9 @@ impl PropsDemo {
 
         let (model, slow_model) = Self::references(&mut subscriptions, window, cx);
         let (tint, glow) = Self::colours(&mut subscriptions, window, cx);
+        if show == Show::ColourOpen {
+            tint.update(cx, |s, cx| s.open_picker(window, cx));
+        }
         let (tags, overrides) = Self::lists(&mut subscriptions, window, cx);
         let bones = cx.new(|cx| LineListEditor::lines("Bone Stabilizers", "Add a bone", Vec::new(), window, cx));
         PropsDemo {
@@ -221,6 +226,13 @@ impl PropsDemo {
     fn colours(subscriptions: &mut Vec<gpui_kit::Subscription>, window: &mut Window, cx: &mut Context<Self>) -> (Entity<ColorSwatch>, Entity<ColorSwatch>) {
         let tint = cx.new(|cx| ColorSwatch::new("Tint", [0.039, 0.149, 0.706, 0.5], true, window, cx));
         let glow = cx.new(|cx| ColorSwatch::new("Glow", [1., 0.5, 0., 1.], false, window, cx));
+        // One history for the demo's "document", as an app shares it: Tint's, handed to Glow. Seeded with colours an
+        // asset might have had (a translucent one shows its checkerboard; Glow, without alpha, draws it opaque).
+        let recent = tint.read(cx).recent_colors();
+        for rgba in [[0.902, 0.224, 0.275, 1.], [0.18, 0.8, 0.443, 0.6], [1., 0.843, 0., 1.], [1., 1., 1., 1.], [0., 0., 0., 0.25]] {
+            recent.remember(rgba);
+        }
+        glow.update(cx, |s, cx| s.set_recent_colors(recent, cx));
         for swatch in [&tint, &glow] {
             subscriptions.push(cx.subscribe_in(swatch, window, |this: &mut Self, swatch, ColorEvent::Change { rgba, continuous }, window, cx| {
                 this.last = format!(
@@ -369,6 +381,7 @@ impl Render for PropsDemo {
                 .child(vstack().width(Width::FieldMedium).child(self.model.clone()))
                 .child(vstack().width(Width::FieldMedium).child(self.slow_model.clone())),
             Show::Colour => vstack().gap(Space::S3).child(self.tint.clone()).child(self.glow.clone()),
+            Show::ColourOpen => vstack().gap(Space::S3).child(self.tint.clone()),
             Show::Sections => {
                 let names = ["Crosshair Options", "Lock On Options", "Movement, Sprint and Lean", "Aim Assist ( Console )", "Strafe Movement Settings", "WallRun Movement Settings"];
                 let mut rail = vstack().gap(Space::S0_5).pad(Space::S2).width(Width::SectionRail);
@@ -427,6 +440,7 @@ pub fn stories() -> Stories {
         Story { name: "props/choice", render: |window, cx| demo(Show::Choice, "props-choice", window, cx) },
         Story { name: "props/ref-field", render: |window, cx| demo(Show::Reference, "props-ref", window, cx) },
         Story { name: "props/color", render: |window, cx| demo(Show::Colour, "props-color", window, cx) },
+        Story { name: "props/color-open", render: |window, cx| demo(Show::ColourOpen, "props-color-open", window, cx) },
         Story { name: "props/completer", render: completer_story },
         Story { name: "props/line-list", render: |window, cx| demo(Show::Lines, "props-lines", window, cx) },
         Story { name: "props/sections", render: |window, cx| demo(Show::Sections, "props-sections", window, cx) },

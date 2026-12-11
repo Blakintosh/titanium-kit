@@ -1,5 +1,7 @@
 //! `ColorSwatch` and its picker: a colour property.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::base::ElementExt as _;
@@ -15,7 +17,7 @@ use super::scrub::{ScrubEvent, ScrubNumber};
 use crate::textbox::TextBox;
 use crate::field::{TextInput, TextInputEvent};
 use crate::theme::{Palette, Theme};
-use crate::tokens::{Radius, Text};
+use crate::tokens::{Radius, Space, Text};
 
 /// A colour as hue (degrees, 0–360), saturation and value (0–1).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -101,8 +103,59 @@ fn hsla([r, g, b]: [f32; 3], a: f32) -> Hsla {
     Rgba { r: r.clamp(0., 1.), g: g.clamp(0., 1.), b: b.clamp(0., 1.), a: a.clamp(0., 1.) }.into()
 }
 
+/// Two colours are the same entry in a [`RecentColors`] when every component (alpha too) is within this.
+const SAME_COLOUR: f32 = 1e-6;
+
+fn same_colour(a: [f32; 4], b: [f32; 4]) -> bool {
+    a.iter().zip(b.iter()).all(|(x, y)| (x - y).abs() <= SAME_COLOUR)
+}
+
+/// The colours a set of [`ColorSwatch`]es were last set to through their pickers, newest first: the picker's
+/// "Recent" row. A cheap handle: clones share one history.
+///
+/// Every swatch starts with a history of its own, so nothing leaks between properties, documents, windows or apps.
+/// To share one across a document, take the first swatch's ([`ColorSwatch::recent_colors`]) and hand it to the rest
+/// ([`ColorSwatch::set_recent_colors`]); it goes when the document's swatches do. There is no global history.
+///
+/// Colours are kept exactly as the record held them (no rounding to bytes), so taking one back writes the same
+/// components it was set to.
+#[derive(Clone, Default)]
+pub struct RecentColors(Rc<RefCell<Vec<[f32; 4]>>>);
+
+impl RecentColors {
+    /// How many colours the history keeps: one row of 24 px wells across the picker.
+    pub const CAPACITY: usize = 8;
+
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The colours, newest first.
+    pub fn colors(&self) -> Vec<[f32; 4]> {
+        self.0.borrow().clone()
+    }
+
+    /// Puts `rgba` first. A colour already there moves to the front; the oldest falls off past [`Self::CAPACITY`].
+    pub fn remember(&self, rgba: [f32; 4]) {
+        let mut colors = self.0.borrow_mut();
+        colors.retain(|c| !same_colour(*c, rgba));
+        colors.insert(0, rgba);
+        colors.truncate(Self::CAPACITY);
+    }
+
+    pub fn clear(&self) {
+        self.0.borrow_mut().clear();
+    }
+
+    /// Whether `other` is a handle on the same history.
+    pub fn is_shared_with(&self, other: &RecentColors) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// The user moved the colour. `continuous` is true for the square, the strips and their arrow keys (a drag, or a run
-/// of key presses, is one undo step); false for a typed component, the hex field and the "was" swatch.
+/// of key presses, is one undo step); false for a typed component, the hex field, the original swatch and a recent
+/// colour.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ColorEvent {
     Change { rgba: [f32; 4], continuous: bool },
@@ -121,16 +174,26 @@ const REOPEN_GUARD: Duration = Duration::from_millis(300);
 const PICKER_WIDTH: f32 = 232.;
 const SQUARE_HEIGHT: f32 = 148.;
 const STRIP_HEIGHT: f32 = 12.;
+/// A recent colour's well: the 24 × 24 minimum hit area. Eight of them and their 4 px gaps fit the picker's 232 px.
+const RECENT_WELL: f32 = 24.;
 
 /// A colour property: a swatch (the colour over a checkerboard, so alpha shows) that opens a picker.
 ///
 /// The picker is 232 px wide: a saturation × brightness square, a hue strip, an alpha strip when alpha is shown, the
-/// colour as it was when the picker opened beside the colour now (a click on "was" goes back), R, G, B (and A) as
-/// [`ScrubNumber`]s from 0 to 1 in steps of 0.01, and the colour as hex.
+/// original colour (as it was when the picker opened) beside the current one with each one's hex under it (a click on
+/// the original goes back), a row of recent colours once there are any ([`RecentColors`]), R, G, B (and A) as
+/// [`ScrubNumber`]s from 0 to 1 in steps of 0.01, and the colour as hex. Every hex the picker shows (the captions,
+/// the field, the swatch's tooltip and accessible value) is the one spelling of the colour, `#RRGGBB`; the components
+/// themselves are never rounded to it.
 ///
 /// Keys: Enter or Space on the swatch opens the picker with the keyboard on the square; arrows move the square 1%
-/// (Shift 10%) and the strips with ←/→; Tab walks the picker; Esc closes it and returns to the swatch. Hue and
-/// saturation stay where the user put them through greys and black.
+/// (Shift 10%) and the strips with ←/→; Tab walks the picker; the recent row is one tab stop, ←/→ (Home, End) move
+/// along it and Enter or Space takes the colour; Esc closes the picker and returns to the swatch. Hue and saturation
+/// stay where the user put them through greys and black.
+///
+/// Closing a picker that changed the colour remembers the original and then the new colour in the swatch's
+/// [`RecentColors`]. The row is read when the picker opens, so taking a recent colour moves nothing; the swatch
+/// itself stays 36 px wide in any row.
 ///
 /// # Use when
 /// A colour property (`r g b a` floats).
@@ -154,6 +217,12 @@ pub struct ColorSwatch {
     hue_focus: FocusHandle,
     alpha_focus: FocusHandle,
     was_focus: FocusHandle,
+    recent: RecentColors,
+    /// The history as it was when the picker opened: what the row draws.
+    shown_recent: Vec<[f32; 4]>,
+    recent_focus: Vec<FocusHandle>,
+    /// The recent well that is the row's tab stop.
+    recent_at: usize,
     fields: Vec<Entity<ScrubNumber>>,
     hex: Entity<TextInput>,
     hex_invalid: bool,
@@ -230,6 +299,10 @@ impl ColorSwatch {
             hue_focus: part_focus(cx),
             alpha_focus: part_focus(cx),
             was_focus: part_focus(cx),
+            recent: RecentColors::new(),
+            shown_recent: Vec::new(),
+            recent_focus: (0..RecentColors::CAPACITY).map(|_| cx.focus_handle().tab_index(0).tab_stop(false)).collect(),
+            recent_at: 0,
             fields,
             hex,
             hex_invalid: false,
@@ -260,6 +333,17 @@ impl ColorSwatch {
     /// spells those with six significant digits, as a game tool reads them).
     pub fn from_hex(&self) -> bool {
         self.from_hex
+    }
+
+    /// This swatch's history of recent colours. Hand it to the document's other swatches to share one row.
+    pub fn recent_colors(&self) -> RecentColors {
+        self.recent.clone()
+    }
+
+    /// Shares `recent` (a document's history) instead of the swatch's own. An open picker keeps the row it opened with.
+    pub fn set_recent_colors(&mut self, recent: RecentColors, cx: &mut Context<Self>) {
+        self.recent = recent;
+        cx.notify();
     }
 
     pub fn set_disabled(&mut self, reason: Option<SharedString>, cx: &mut Context<Self>) {
@@ -355,6 +439,8 @@ impl ColorSwatch {
         }
         self.open = true;
         self.was = self.rgba;
+        self.shown_recent = self.recent.colors();
+        self.recent_at = self.shown_recent.iter().position(|c| same_colour(*c, self.rgba)).unwrap_or(0);
         self.hsv = Hsv::from_rgb([self.rgba[0], self.rgba[1], self.rgba[2]], self.hsv);
         self.sync_fields(window, cx);
         // The keyboard starts on the square: arrows move the colour, Tab goes on to the strips and the fields.
@@ -362,9 +448,22 @@ impl ColorSwatch {
         cx.notify();
     }
 
+    /// Opens the picker as Enter on the swatch would (the gallery's open story).
+    pub(crate) fn open_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.open {
+            self.closed_at = None;
+            self.toggle(window, cx);
+        }
+    }
+
     fn close(&mut self, cx: &mut Context<Self>) {
         if self.open {
             self.open = false;
+            if !same_colour(self.was, self.rgba) {
+                // The original first, so the new colour ends up newest.
+                self.recent.remember(self.was);
+                self.recent.remember(self.rgba);
+            }
             self.closed_at = Some(Instant::now());
             self.drag = None;
             cx.notify();
@@ -551,6 +650,7 @@ impl ColorSwatch {
         let [r, g, b, _] = self.rgba;
         let was = self.was;
         let shown_alpha = |c: [f32; 4]| if self.show_alpha { c[3] } else { 1. };
+        let (now_hex, was_hex) = (to_hex(self.rgba), to_hex(was));
         let compare = div()
             .flex()
             .h(px(20.))
@@ -563,7 +663,7 @@ impl ColorSwatch {
                 div()
                     .id("was")
                     .role(Role::Button)
-                    .aria_label("Back to the colour before")
+                    .aria_label(SharedString::from(format!("Original colour {was_hex}. Press to go back to it")))
                     .test_support()
                     .track_focus(&self.was_focus)
                     .relative()
@@ -587,7 +687,7 @@ impl ColorSwatch {
                 div()
                     .id("now")
                     .role(Role::Image)
-                    .aria_label("The colour now")
+                    .aria_label(SharedString::from(format!("Current colour {now_hex}")))
                     .test_support()
                     .relative()
                     .flex_1()
@@ -595,7 +695,131 @@ impl ColorSwatch {
                     .child(Self::checker(&p, window).absolute().inset_0())
                     .child(div().absolute().inset_0().bg(hsla([r, g, b], shown_alpha(self.rgba)))),
             );
-        compare.into_any_element()
+        let (caption, caption_line, _, ui) = Text::Caption.metrics();
+        let (mono, mono_line, _, code) = Text::MonoSmall.metrics();
+        // Each half's word and its hex, under its own swatch.
+        let named = |id: &'static str, word: &'static str, hex: String| {
+            div()
+                .id(id)
+                .test_support()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(Space::S1.px())
+                .child(div().text_size(caption).line_height(caption_line).font_family(ui.family()).text_color(p.muted.hsla()).child(word))
+                .child(div().text_size(mono).line_height(mono_line).font_family(code.family()).text_color(p.fg.hsla()).child(hex))
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(Space::S0_5.px())
+            .child(compare)
+            .child(div().flex().child(named("was-hex", "Original", was_hex)).child(named("now-hex", "Current", now_hex)))
+            .into_any_element()
+    }
+
+    /// The recent colours: one tab stop, arrows along it, Enter or Space takes one. `None` while there are none.
+    fn render_recent(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.shown_recent.is_empty() {
+            return None;
+        }
+        let p = Theme::get(cx).palette;
+        let (caption, caption_line, _, ui) = Text::Caption.metrics();
+        let at = self.recent_at.min(self.shown_recent.len() - 1);
+        let mut wells = div().flex().gap(Space::S1.px());
+        for (i, &rgba) in self.shown_recent.iter().enumerate() {
+            let focus = self.recent_focus[i].clone().tab_stop(i == at);
+            let current = same_colour(self.rgba_as_shown(rgba), self.rgba);
+            let alpha = if self.show_alpha { rgba[3] } else { 1. };
+            let hex = to_hex(rgba);
+            let name = if self.show_alpha { format!("Recent colour {hex}, alpha {:.0}%", rgba[3] * 100.) } else { format!("Recent colour {hex}") };
+            let mut well = div()
+                .id(("recent", i))
+                .role(Role::Button)
+                .aria_label(SharedString::from(name))
+                .aria_selected(current)
+                .test_support()
+                .track_focus(&focus)
+                .relative()
+                .size(px(RECENT_WELL))
+                .flex_none()
+                .rounded(Radius::Xs.px())
+                .overflow_hidden()
+                .cursor_pointer()
+                .border_1()
+                .border_color(if current { p.fg.hsla() } else { p.border.hsla() })
+                .focus_visible(move |s| s.border_color(p.accent.hsla()))
+                .tooltip(super::tip(SharedString::from(format!("{hex} · click to use"))))
+                .child(Self::checker(&p, window).absolute().inset_0())
+                .child(div().absolute().inset_0().bg(hsla([rgba[0], rgba[1], rgba[2]], alpha)));
+            if current {
+                // The colour in use: the text colour's edge and a ground-coloured line inside it, so it reads on
+                // any colour and is a shape, not only a hue.
+                well = well.child(div().absolute().inset_0().border_1().border_color(p.base.hsla()));
+            }
+            wells = wells.child(
+                well.on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    this.recent_at = i;
+                    this.recent_focus[i].focus(window, cx);
+                    this.take_recent(i, window, cx);
+                }))
+                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| this.recent_key(i, event, window, cx))),
+            );
+        }
+        Some(
+            div()
+                .id("recent")
+                .role(Role::Group)
+                .aria_label("Recent colours")
+                .test_support()
+                .flex()
+                .flex_col()
+                .gap(Space::S0_5.px())
+                .child(div().text_size(caption).line_height(caption_line).font_family(ui.family()).text_color(p.muted.hsla()).child("Recent"))
+                .child(wells)
+                .into_any_element(),
+        )
+    }
+
+    /// A recent colour as this swatch takes it: a swatch without alpha keeps its own.
+    fn rgba_as_shown(&self, rgba: [f32; 4]) -> [f32; 4] {
+        if self.show_alpha { rgba } else { [rgba[0], rgba[1], rgba[2], self.rgba[3]] }
+    }
+
+    fn take_recent(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(&rgba) = self.shown_recent.get(i) else { return };
+        let rgba = self.rgba_as_shown(rgba);
+        if !same_colour(rgba, self.rgba) {
+            self.hsv = Hsv::from_rgb([rgba[0], rgba[1], rgba[2]], self.hsv);
+            self.write(rgba, false, window, cx);
+        }
+    }
+
+    fn recent_key(&mut self, i: usize, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::focus::is_press(event, &["enter", "space"]) {
+            cx.stop_propagation();
+            self.take_recent(i, window, cx);
+            return;
+        }
+        let k = &event.keystroke;
+        if k.modifiers.control || k.modifiers.alt || k.modifiers.platform || k.modifiers.shift {
+            return;
+        }
+        let last = self.shown_recent.len().saturating_sub(1);
+        let to = match k.key.as_str() {
+            "left" => i.saturating_sub(1),
+            "right" => (i + 1).min(last),
+            "home" => 0,
+            "end" => last,
+            _ => return,
+        };
+        cx.stop_propagation();
+        self.recent_at = to;
+        self.recent_focus[to].focus(window, cx);
+        cx.notify();
     }
 
     /// R, G, B (A) and hex, each with its label.
@@ -656,6 +880,7 @@ impl ColorSwatch {
         let square = self.render_square(window, cx);
         let (hue_strip, alpha_strip) = self.render_strips(window, cx);
         let compare = self.render_compare(window, cx);
+        let recent = self.render_recent(window, cx);
         let values = self.render_values(cx);
         let entity = cx.entity();
         let dragging = self.drag;
@@ -692,6 +917,7 @@ impl ColorSwatch {
             .children(alpha_strip)
             .child(div().h(px(2.)))
             .child(compare)
+            .children(recent)
             .child(div().h(px(2.)))
             .children(values);
         if let Some(part) = dragging {
@@ -840,6 +1066,124 @@ mod tests {
         for bad in ["", "#0A26B", "#0A26B4F", "#GG0000", "0A 26B4"] {
             assert!(parse_hex(bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn recent_colours_are_newest_first_exact_unique_and_capped() {
+        let recent = RecentColors::new();
+        let odd = [0.039, 0.149, 0.706, 0.5];
+        recent.remember(odd);
+        recent.remember([1., 0.5, 0., 1.]);
+        recent.remember(odd);
+        assert_eq!(recent.colors(), vec![odd, [1., 0.5, 0., 1.]], "a colour seen again moves to the front, once");
+        assert_eq!(recent.colors()[0], odd, "kept as the record held it, not rounded to bytes");
+        recent.remember([0.039, 0.149, 0.706, 0.25]);
+        assert_eq!(recent.colors().len(), 3, "the same RGB with another alpha is another colour");
+        #[allow(clippy::cast_precision_loss)]
+        for i in 0..20 {
+            recent.remember([i as f32 / 20., 0., 0., 1.]);
+        }
+        assert_eq!(recent.colors().len(), RecentColors::CAPACITY);
+        assert_eq!(recent.colors()[0], [19. / 20., 0., 0., 1.]);
+        assert!(recent.clone().is_shared_with(&recent), "clones are one history");
+        assert!(!RecentColors::new().is_shared_with(&recent), "a new one is its own");
+        recent.clear();
+        assert!(recent.colors().is_empty());
+    }
+
+    #[test]
+    fn eight_recent_wells_fit_the_picker() {
+        #[allow(clippy::cast_precision_loss)]
+        let row = RecentColors::CAPACITY as f32 * RECENT_WELL + (RecentColors::CAPACITY - 1) as f32 * (Space::S1.px() / px(1.));
+        assert!(row <= PICKER_WIDTH, "{row}");
+        const { assert!(RECENT_WELL >= 24., "the hit area is 24 × 24 at least") };
+    }
+
+    fn open_picker(swatch: &Entity<ColorSwatch>, window: gpui_kit::AnyWindowHandle, cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        cx.update_window(window, |_, window, cx| {
+            swatch.update(cx, |s, _| s.closed_at = None);
+            window.render_frame(cx);
+            swatch.read(cx).focus_handle(cx).focus(window, cx);
+            window.press("enter", cx);
+            window.render_frame(cx);
+            assert!(swatch.read(cx).open, "Enter opens the picker");
+        })
+        .expect("window");
+    }
+
+    #[gpui_kit::test]
+    fn closing_a_changed_picker_remembers_the_original_then_the_new_colour_and_the_row_takes_one_back_exactly(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use gpui_kit::test::TestWindowExt as _;
+        cx.update(|cx| crate::init(crate::theme::ThemeId::Graphite, cx));
+        let original = [0.039, 0.149, 0.706, 0.5];
+        let window = cx.add_window(|window, cx| ColorSwatch::new("Tint", original, true, window, cx));
+        let swatch = window.root(cx).expect("root");
+        let any = window.into();
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let sink = events.clone();
+        let _sub = cx.update(|cx| cx.subscribe(&swatch, move |_, e: &ColorEvent, _| sink.borrow_mut().push(*e)));
+
+        open_picker(&swatch, any, cx);
+        cx.update_window(any, |_, window, cx| {
+            assert!(window.try_find("recent").is_none(), "no row until there is a history: the picker stays compact");
+            assert!(window.try_find("was-hex").is_some() && window.try_find("now-hex").is_some(), "both hexes are shown");
+            window.press("right", cx);
+            window.press("escape", cx);
+            window.render_frame(cx);
+        })
+        .expect("window");
+        let (moved, recent) = swatch.read_with(cx, |s, _| (s.rgba(), s.recent_colors().colors()));
+        assert_ne!(moved, original);
+        assert_eq!(recent, vec![moved, original], "the new colour, then the original, each exactly");
+
+        // Closing without a change remembers nothing new.
+        open_picker(&swatch, any, cx);
+        cx.update_window(any, |_, window, cx| {
+            assert!(window.try_find("recent").is_some(), "the row is there once there is a history");
+            assert_eq!(swatch.read(cx).recent_at, 0, "the row's tab stop starts on the colour in use");
+            // ← stays on the first, → and End walk the row, Enter takes the original back.
+            let first = swatch.read(cx).recent_focus[0].clone();
+            first.focus(window, cx);
+            window.press("left", cx);
+            assert_eq!(swatch.read(cx).recent_at, 0);
+            window.press("end", cx);
+            assert_eq!(swatch.read(cx).recent_at, 1);
+            assert!(swatch.read(cx).recent_focus[1].is_focused(window), "the keyboard moves with the tab stop");
+            window.press("enter", cx);
+        })
+        .expect("window");
+        assert_eq!(swatch.read_with(cx, |s, _| s.rgba()), original, "a recent colour comes back with every digit");
+        assert!(
+            matches!(events.borrow().last(), Some(ColorEvent::Change { rgba, continuous: false }) if *rgba == original),
+            "taking a recent colour is one undo step"
+        );
+        cx.update_window(any, |_, window, cx| {
+            window.press("space", cx);
+            window.render_frame(cx);
+        })
+        .expect("window");
+        let count = events.borrow().len();
+        assert_eq!(count, 2, "Space on the colour already in use changes nothing");
+    }
+
+    #[gpui_kit::test]
+    fn a_swatch_without_alpha_keeps_its_own_and_a_shared_history_is_one_row(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| crate::init(crate::theme::ThemeId::Graphite, cx));
+        let window = cx.add_window(|window, cx| ColorSwatch::new("Glow", [1., 0.5, 0., 1.], false, window, cx));
+        let glow = window.root(cx).expect("root");
+        let any = window.into();
+        let shared = RecentColors::new();
+        shared.remember([0.2, 0.4, 0.6, 0.3]);
+        glow.update(cx, |s, cx| s.set_recent_colors(shared.clone(), cx));
+        assert!(glow.read_with(cx, |s, _| s.recent_colors().is_shared_with(&shared)));
+        open_picker(&glow, any, cx);
+        cx.update_window(any, |_, window, cx| glow.update(cx, |s, cx| s.take_recent(0, window, cx))).expect("window");
+        assert_eq!(glow.read_with(cx, |s, _| s.rgba()), [0.2, 0.4, 0.6, 1.], "RGB taken, its own alpha kept");
+        cx.update_window(any, |_, _, cx| glow.update(cx, |s, cx| s.close(cx))).expect("window");
+        assert_eq!(shared.colors()[0], [0.2, 0.4, 0.6, 1.], "and the shared history learns it");
     }
 
     #[test]

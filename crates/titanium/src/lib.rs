@@ -166,7 +166,7 @@ pub mod prelude {
     pub use crate::viewport_ui::{OverlayChip, OverlayGroup, OverlayStatus, OverlayText, ViewportFrame};
     pub use crate::loader_canvas::{LoaderCanvas, LoaderColors, LoaderMotif};
     pub use crate::props::{
-        Browse, CardRow, FieldGroup, FlagCell, FlagGrid, SectionCard, SectionEdge, SectionSlice, Completer, CompleterEvent, CompleterRules, MatchMode, ChoiceEvent, ChoiceField, ChoiceOption, ChooserEvent, ChooserSlider, ColorChooser, HslEvent, ColorEvent, ColorSwatch, Hsl, Hsv255, SwatchEvent, SwatchRow, Hsv, PathEvent, PathField, Slot, SlotEvent, SlotList, SuggestEvent, SuggestField, SuggestSource, Suggested, KeyMatrix, LabelColumn, LineItem, LineListEditor,
+        Browse, CardRow, FieldGroup, FlagCell, FlagGrid, SectionCard, SectionEdge, SectionSlice, Completer, CompleterEvent, CompleterRules, MatchMode, ChoiceEvent, ChoiceField, ChoiceOption, ChooserEvent, ChooserSlider, ColorChooser, HslEvent, ColorEvent, ColorSwatch, RecentColors, Hsl, Hsv255, SwatchEvent, SwatchRow, Hsv, PathEvent, PathField, Slot, SlotEvent, SlotList, SuggestEvent, SuggestField, SuggestSource, Suggested, KeyMatrix, LabelColumn, LineItem, LineListEditor,
         ItemCheck, ItemChecker, ItemEditor, LineListEvent, LineListOpen, LineSummary, LineSummaryEvent, MatrixCell, MatrixCellState, PropertyRow, SectionHeading, FormSubheading, RailItem, CollapsibleHeader, RecordAction, RecordColumn, RecordKey, RecordRow, RecordTable, RefEvent, RefField, RefQuery, RefSource, RefSuggestion, Ladder, Scrub, ScrubEvent, ScrubNumber, ScrubSpeed, ladder_value,
     };
     pub use gpui_kit::{

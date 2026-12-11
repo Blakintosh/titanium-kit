@@ -27,7 +27,7 @@ mod suggest;
 pub use card::{CardRow, FieldGroup, FlagCell, FlagGrid, SectionCard, SectionEdge, SectionSlice};
 pub use choice::{ChoiceEvent, ChoiceField, ChoiceOption};
 pub use chooser::{ChooserEvent, ChooserSlider, ColorChooser, HslEvent, Hsl, Hsv255, SwatchEvent, SwatchRow, channel};
-pub use color::{ColorEvent, ColorSwatch, Hsv};
+pub use color::{ColorEvent, ColorSwatch, RecentColors, Hsv};
 pub use completer::{Completer, CompleterEvent, CompleterRules, MatchMode};
 pub use line_list::{ItemCheck, ItemChecker, ItemEditor, LineItem, LineListEditor, LineListEvent, LineListOpen};
 pub use line_summary::{LineSummary, LineSummaryEvent};
