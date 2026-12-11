@@ -8,12 +8,15 @@ use std::rc::Rc;
 
 use gpui_kit::base::{Button as BaseButton, Selectable, StyledExt as _};
 use gpui_kit::{
-    App, ClickEvent, ElementId, Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
+    App, BoxShadow, ClickEvent, ElementId, Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
     Pixels, RenderOnce, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div, px, relative,
 };
 
+use crate::button::{fill_highlight, notch, pressed_fill};
+use crate::color::Oklch;
 use crate::icon::{Icon, IconView};
 use crate::theme::{Palette, Theme};
+use crate::tokens::Radius;
 
 /// How big a control is: the heights the composite controls use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -199,11 +202,6 @@ fn alpha(c: Hsla, a: f32) -> Hsla {
     Hsla { a: c.a * a, ..c }
 }
 
-/// The danger red Kit's themes carry (Titanium's palette has its own `danger`, which these controls never used).
-fn danger_red(dark: bool) -> Hsla {
-    if dark { Hsla { h: 0., s: 0.906, l: 0.708, a: 1. } } else { Hsla { h: 0., s: 0.842, l: 0.602, a: 1. } }
-}
-
 struct Looks {
     normal: Look,
     hover: Look,
@@ -211,64 +209,83 @@ struct Looks {
     selected: Look,
     disabled: Look,
     bordered: bool,
+    /// What the button wears at rest: the raised control's specular edge or contact shadow, a filled button's top
+    /// highlight. A press and a disabled button drop it.
+    wear: Vec<BoxShadow>,
 }
 
-fn looks(variant: Variant, p: &Palette, dark: bool) -> Looks {
+impl Looks {
+    /// A caller's own colours keep the border the caller gave (a viewport chip's rim) under the pointer and pressed.
+    fn keeping(mut self, variant: Variant, border: Option<Hsla>) -> Self {
+        if let (Variant::Custom(_), Some(edge)) = (variant, border) {
+            self.hover.border = edge;
+            self.active.border = edge;
+            self.selected.border = edge;
+        }
+        self
+    }
+}
+
+/// The same grammar as `button::Button`: a raised outline over the raised fill with a quiet hairline, a notch lighter
+/// under the pointer and a notch deeper while pressed; a ghost a whisper of fill; a filled kind its own colour a notch
+/// either way. Disabled is flat with subtle text.
+fn looks(variant: Variant, p: &Palette, dark: bool, cx: &App) -> Looks {
     let clear = Hsla::transparent_black();
-    let (fg, hover, edge) = (p.fg.hsla(), p.hover.hsla(), p.border_strong.hsla());
-    let muted_off = alpha(p.muted.hsla(), 0.5);
+    let fg = p.fg.hsla();
+    let subtle = p.subtle.hsla();
     match variant {
         Variant::Outline => {
-            let rest = if dark { alpha(edge, 0.3) } else { p.card.hsla() };
-            let active = Look { bg: alpha(edge, 0.7), border: edge, fg };
+            let active = Look { bg: pressed_fill(p, dark).hsla(), border: p.border_strong.hsla(), fg };
             Looks {
-                normal: Look { bg: rest, border: edge, fg },
-                hover: Look { bg: alpha(edge, 0.5), border: edge, fg },
+                normal: Look { bg: p.raised.hsla(), border: p.border.hsla(), fg },
+                hover: Look { bg: p.hover.hsla(), border: p.border_strong.hsla(), fg },
                 active,
                 selected: active,
-                disabled: Look { bg: alpha(rest, 0.5), border: alpha(edge, 0.5), fg: muted_off },
+                disabled: Look { bg: p.raised.hsla(), border: p.border.hsla(), fg: subtle },
                 bordered: true,
+                wear: crate::elevation::control(cx),
             }
         }
-        Variant::Ghost => Looks {
-            normal: Look { bg: clear, border: clear, fg },
-            hover: Look { bg: if dark { alpha(hover, 0.5) } else { hover }, border: clear, fg },
-            active: Look { bg: hover, border: clear, fg },
-            selected: Look { bg: hover, border: clear, fg },
-            disabled: Look { bg: clear, border: clear, fg: muted_off },
-            bordered: false,
-        },
-        Variant::Primary => {
-            let (accent, on) = (p.accent.hsla(), p.on_accent.hsla());
+        Variant::Ghost => {
             Looks {
-                normal: Look { bg: accent, border: accent, fg: on },
-                hover: Look { bg: alpha(accent, 0.88), border: accent, fg: on },
-                active: Look { bg: alpha(accent, 0.8), border: accent, fg: on },
-                selected: Look { bg: alpha(accent, 0.8), border: accent, fg: on },
-                disabled: Look { bg: alpha(accent, 0.15), border: alpha(accent, 0.15), fg: muted_off },
+                normal: Look { bg: clear, border: clear, fg },
+                hover: Look { bg: crate::primitives::whisper(cx), border: clear, fg },
+                active: Look { bg: crate::primitives::neutral_wash(cx), border: clear, fg },
+                selected: Look { bg: p.hover.hsla(), border: clear, fg },
+                disabled: Look { bg: clear, border: clear, fg: subtle },
                 bordered: false,
+                wear: Vec::new(),
             }
         }
-        Variant::Danger => {
-            let red = danger_red(dark);
-            let edge = alpha(red, 0.2);
-            Looks {
-                normal: Look { bg: alpha(red, 0.2), border: edge, fg: red },
-                hover: Look { bg: alpha(red, 0.3), border: edge, fg: red },
-                active: Look { bg: alpha(red, 0.4), border: edge, fg: red },
-                selected: Look { bg: alpha(red, 0.4), border: edge, fg: red },
-                disabled: Look { bg: alpha(edge, 0.15), border: alpha(edge, 0.15), fg: muted_off },
-                bordered: false,
-            }
-        }
+        Variant::Primary => filled(p.accent, p.on_accent, p, dark, cx),
+        Variant::Danger => filled(p.danger, p.on_intent, p, dark, cx),
         Variant::Custom(c) => Looks {
             normal: Look { bg: alpha(c.color, 0.2), border: c.color, fg: c.foreground },
             hover: Look { bg: c.hover, border: c.color, fg: c.foreground },
             active: Look { bg: c.active, border: c.color, fg: c.foreground },
             selected: Look { bg: c.active, border: c.color, fg: c.foreground },
-            disabled: Look { bg: alpha(c.color, 0.15), border: alpha(c.color, 0.15), fg: muted_off },
+            disabled: Look { bg: alpha(c.color, 0.15), border: alpha(c.color, 0.15), fg: subtle },
             bordered: false,
+            wear: Vec::new(),
         },
+    }
+}
+
+/// A filled kind (the accent, danger): its own colour, a notch lighter under the pointer and a notch deeper pressed,
+/// with the top highlight. Matches `button::Button`'s filled kinds, so a split button's caret is the same button.
+fn filled(fill: Oklch, on: Oklch, p: &Palette, dark: bool, cx: &App) -> Looks {
+    let look = |bg: Oklch| Look { bg: bg.hsla(), border: bg.hsla(), fg: on.hsla() };
+    let mut wear: Vec<BoxShadow> = if dark { Vec::new() } else { crate::elevation::control(cx) };
+    wear.extend(fill_highlight(cx));
+    Looks {
+        normal: look(fill),
+        hover: look(notch(fill, 1.)),
+        active: look(notch(fill, -1.)),
+        selected: look(notch(fill, -1.)),
+        disabled: Look { bg: p.hover.hsla(), border: p.hover.hsla(), fg: p.subtle.hsla() },
+        // Bordered in its own fill, so the highlight shows one pixel below the border, as on `Button`.
+        bordered: true,
+        wear,
     }
 }
 
@@ -276,7 +293,7 @@ impl RenderOnce for ChromeButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::get(cx);
         let (p, dark) = (theme.palette, theme.id.is_dark());
-        let l = looks(self.variant, &p, dark);
+        let l = looks(self.variant, &p, dark, cx).keeping(self.variant, self.style.border_color);
         let (disabled, selected) = (self.disabled, self.selected);
         let has_text = self.label.is_some();
         let focus = window.use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle()).read(cx).clone();
@@ -299,16 +316,22 @@ impl RenderOnce for ChromeButton {
                 Size::Medium | Size::Large => root.size_8(),
             }
         };
-        root = root.rounded(self.radius.unwrap_or(px(6.)));
+        root = root.rounded(self.radius.unwrap_or(Radius::Sm.px()));
         if l.bordered {
             root = root.border_1();
         }
         if !disabled && !selected {
-            let (hover, active) = (l.hover, l.active);
+            let hover = l.hover;
             root = root.border_color(l.normal.border).bg(l.normal.bg).text_color(l.normal.fg);
-            root = root
-                .hover(move |s| s.bg(hover.bg).border_color(hover.border).text_color(hover.fg))
-                .active(move |s| s.bg(active.bg).border_color(active.border).text_color(active.fg));
+            if !l.wear.is_empty() {
+                root = root.shadow(l.wear.clone());
+            }
+            root = root.hover(move |s| s.bg(hover.bg).border_color(hover.border).text_color(hover.fg));
+        }
+        if !disabled {
+            // Pressed, selected or not: a notch deeper while held, the specular edge gone. Instant, and nothing moves.
+            let active = l.active;
+            root = root.active(move |s| s.bg(active.bg).border_color(active.border).text_color(active.fg).shadow(Vec::new()));
         }
         root = root.line_height(relative(1.25));
         let root = root.refine_style(&instance);
@@ -329,7 +352,9 @@ impl RenderOnce for ChromeButton {
             .items_center()
             .justify_center()
             .gap(gap);
-        content = if self.size == Size::Large { content.text_base() } else if self.size == Size::XSmall { content.text_xs() } else { content.text_sm() };
+        // The scale's sizes, never rem steps: a title bar button reads at the same size as the labels around it.
+        let (size, line, _, _) = if self.size == Size::XSmall { crate::tokens::Text::Caption } else { crate::tokens::Text::Body }.metrics();
+        content = content.text_size(size).line_height(line);
         let has_content = self.icon.is_some() || has_text;
         if let Some(icon) = self.icon {
             content = content.child(icon.sized(icon_size));
@@ -385,7 +410,7 @@ impl RenderOnce for ChromeButton {
             // The focus ring: the edge in the accent and a 3 px half-strength band just outside it.
             let ring = p.accent.hsla();
             let border = if l.bordered { px(1.) } else { px(0.) };
-            let radius = self.radius.unwrap_or(px(6.)) + px(3.);
+            let radius = self.radius.unwrap_or(Radius::Sm.px()) + px(3.);
             root = root.border_color(ring).child(
                 div()
                     .flex_none()

@@ -8,6 +8,8 @@ use gpui_kit::{
     AppContext as _, Context, Render, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
+use gpui_kit::prelude::FluentBuilder as _;
+
 use crate::button::Button;
 use crate::icon::Icon;
 use crate::menu::MenuEntry;
@@ -46,18 +48,16 @@ impl ItemDrag {
     }
 }
 
-/// The text under the pointer while an item is dragged.
+/// The text under the pointer while an item is dragged, on a small chip lifted off the bench.
 struct ItemGhost(SharedString);
 
 impl Render for ItemGhost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = &Theme::get(cx).palette;
+        use crate::elevation::Elevate as _;
         div()
             .px(Space::S2.px())
-            .rounded(Radius::Sm.px())
-            .border_1()
-            .border_color(p.accent.hsla())
-            .bg(p.card.hsla())
+            .py(Space::S0_5.px())
+            .elevated(crate::elevation::Elevation::Popover, cx)
             .child(crate::primitives::text(Text::Caption, self.0.clone()))
     }
 }
@@ -134,14 +134,27 @@ impl RenderOnce for ItemDrop {
 #[derive(IntoElement)]
 pub struct Glyph {
     icon: Icon,
+    code: Option<SharedString>,
     intent: Option<Intent>,
+    kind: Option<Kind>,
     label: SharedString,
 }
 
 impl Glyph {
     /// An icon in an intent colour; `label` ("" for none) is its tooltip and accessible name.
     pub fn new(icon: Icon, intent: Option<Intent>, label: impl Into<SharedString>) -> Self {
-        Glyph { icon, intent, label: label.into() }
+        Glyph { icon, code: None, intent, kind: None, label: label.into() }
+    }
+
+    /// A 2-character micro-code tile tinted by an asset family (`Kind`); `label` is its tooltip and accessible name.
+    pub fn code(code: impl Into<SharedString>, kind: Option<Kind>, label: impl Into<SharedString>) -> Self {
+        Glyph { icon: Icon::Tag, code: Some(code.into()), intent: None, kind, label: label.into() }
+    }
+
+    /// Tint the glyph with an asset family's hue (`Kind`) instead of an intent or neutral grey.
+    pub fn kind(mut self, kind: Option<Kind>) -> Self {
+        self.kind = kind;
+        self
     }
 
     /// A check's outcome: each status has one glyph and one colour.
@@ -181,19 +194,25 @@ pub enum CheckStatus {
 impl RenderOnce for Glyph {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = &Theme::get(cx).palette;
-        let color = self.intent.map_or(p.subtle, |i| p.intent(i));
+        let forced = crate::theme::forced_colors(cx);
+        let color = self.kind.map(|k| p.kind(k)).or_else(|| self.intent.map(|i| p.intent(i))).unwrap_or(p.subtle);
         let label = self.label.clone();
+        let (body, width) = match self.code {
+            Some(code) => (crate::icon::code_badge(code, color, forced), 16.),
+            None => (self.icon.small().into_any_element(), 14.),
+        };
         let el = div()
             .id(SharedString::from(format!("glyph-{}", self.label)))
             .role(Role::Image)
             .aria_label(self.label.clone())
             .flex_none()
-            .size(px(18.))
+            .w(px(width))
+            .h(px(18.))
             .flex()
             .items_center()
             .justify_center()
             .text_color(color.hsla())
-            .child(self.icon.small());
+            .child(body);
         if label.is_empty() {
             el
         } else {
@@ -202,8 +221,8 @@ impl RenderOnce for Glyph {
     }
 }
 
-/// One row of a list: a leading glyph, a title, a dim detail line, and trailing cells or buttons. Selected rows
-/// take the accent tint.
+/// One row of a list: a leading glyph, a title, a dim detail line, and trailing cells or buttons. A selected row
+/// takes the accent wash and a bar at its left edge; a row under the pointer, a faint neutral.
 ///
 /// # Use when
 /// A list of items the user picks or acts on (export queue, findings, gallery images).
@@ -340,7 +359,7 @@ impl RenderOnce for ListRow {
         let p = &Theme::get(cx).palette;
         let title_style = if self.mono { Text::Mono } else { Text::Body };
         let has_detail = self.detail.is_some();
-        let hover = p.hover.hsla();
+        let hover = crate::primitives::whisper(cx);
         let mut row = div()
             .id(self.id)
             .role(Role::ListItem)
@@ -379,7 +398,12 @@ impl RenderOnce for ListRow {
             .children(self.trailing);
         row = if self.compact { row.flex_none().h(px(if has_detail { 38. } else { 24. })) } else { row.h_full() };
         if self.selected {
-            row = row.bg(p.accent.with_alpha(0.16).hsla());
+            // The bar is what reaches 3:1 against the pane in every theme; the wash only says it softly. Laid over the
+            // row's padding, so selecting moves nothing.
+            row = row
+                .relative()
+                .bg(crate::primitives::selection_wash(cx))
+                .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).rounded_l(Radius::Sm.px()).bg(p.accent.hsla()));
         } else {
             row = row.hover(move |s| s.bg(hover));
         }
@@ -506,11 +530,12 @@ pub struct Banner {
     show_rows: bool,
     toggle: Option<(bool, RowClick)>,
     tooltip: Option<SharedString>,
+    trailing: Vec<AnyElement>,
 }
 
 impl Banner {
     pub fn new(id: impl Into<ElementId>, intent: Intent, icon: Icon, summary: impl Into<SharedString>) -> Self {
-        Banner { id: id.into(), intent, icon, summary: summary.into(), message: None, rows: Vec::new(), show_rows: true, toggle: None, tooltip: None }
+        Banner { id: id.into(), intent, icon, summary: summary.into(), message: None, rows: Vec::new(), show_rows: true, toggle: None, tooltip: None, trailing: Vec::new() }
     }
     /// The reason under the summary ("Dragon isn't installed…").
     pub fn message(mut self, message: impl Into<SharedString>) -> Self {
@@ -525,6 +550,12 @@ impl Banner {
     pub fn rows(mut self, rows: Vec<AnyElement>, show: bool) -> Self {
         self.rows = rows;
         self.show_rows = show;
+        self
+    }
+    /// Controls at the end of the summary's line (a message's action and its dismiss button), so a one-line message
+    /// is one line high.
+    pub fn trailing(mut self, child: impl IntoElement) -> Self {
+        self.trailing.push(child.into_any_element());
         self
     }
     /// A Show/Hide details toggle; `expanded` says which way it points.
@@ -550,12 +581,14 @@ impl RenderOnce for Banner {
             Some(tip) => base.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx)),
             None => base,
         };
+        // A quiet tint and edge in the intent: the icon and the words carry it. Under a contrast theme, the edge alone.
+        let forced = crate::theme::forced_colors(cx);
         base.flex()
             .flex_col()
-            .rounded(Radius::Md.px())
+            .rounded(Radius::Sm.px())
             .border_1()
-            .border_color(color.with_alpha(0.45).hsla())
-            .bg(color.with_alpha(0.08).hsla())
+            .border_color(if forced { color.hsla() } else { color.with_alpha(0.32).hsla() })
+            .when(!forced, |d| d.bg(color.with_alpha(0.07).hsla()))
             .child(
                 div()
                     .flex()
@@ -568,6 +601,8 @@ impl RenderOnce for Banner {
                     .child(
                         div()
                             .flex_1()
+                            // The text gives way (and wraps) before the controls after it are pushed out of the box.
+                            .min_w_0()
                             .py(Space::S2.px())
                             .flex()
                             .flex_col()
@@ -575,7 +610,8 @@ impl RenderOnce for Banner {
                             .child(crate::primitives::text(Text::BodyStrong, self.summary))
                             .children(self.message.map(|m| crate::primitives::text(Text::Caption, m).fg(Fg::Muted))),
                     )
-                    .children(toggle),
+                    .children(toggle)
+                    .children((!self.trailing.is_empty()).then(|| div().flex().flex_none().items_center().gap(Space::S1.px()).children(self.trailing))),
             )
             .children(
                 (self.show_rows && !self.rows.is_empty())

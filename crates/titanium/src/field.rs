@@ -3,7 +3,7 @@
 
 pub use gpui_kit::base::input::{InputEvent as TextInputEvent, InputState as TextInput};
 use gpui_kit::{
-    App, Entity, Focusable as _, InteractiveElement as _, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Styled,
+    AnyElement, App, Entity, Focusable as _, InteractiveElement as _, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Styled,
     Window, div, px,
 };
 
@@ -47,14 +47,34 @@ pub struct TextField {
     mono: bool,
     locked: bool,
     selectable: bool,
+    quiet: bool,
+    dimmed: bool,
     name: Option<SharedString>,
     style: Option<crate::tokens::Text>,
     fg: Option<crate::theme::Fg>,
+    trailing: Option<AnyElement>,
 }
 
 impl TextField {
     pub fn new(state: &Entity<TextInput>) -> Self {
-        TextField { state: state.clone(), mono: false, locked: false, selectable: false, name: None, style: None, fg: None }
+        TextField { state: state.clone(), mono: false, locked: false, selectable: false, quiet: false, dimmed: false, name: None, style: None, fg: None, trailing: None }
+    }
+    /// Ghost at rest inside a `PropertyRow`: no box until the pointer enters the row or the field takes focus.
+    pub fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
+    }
+    /// Quietens an inactive but editable field (such as a switched-off filter row) until it takes keyboard focus.
+    pub fn dimmed(mut self, dimmed: bool) -> Self {
+        self.dimmed = dimmed;
+        self
+    }
+    /// A slot inside the field's right edge, behind a hairline and flush with its height and corners, so a picker's
+    /// button (a chevron `FlyoutButton`) reads as part of the field, one combo box, instead of a button beside it.
+    /// A press on it never puts the caret in the text, and it stays its own tab stop.
+    pub fn trailing(mut self, element: impl IntoElement) -> Self {
+        self.trailing = Some(element.into_any_element());
+        self
     }
     /// The type style: its size, line height, weight and face, in a box one line (plus 6 px for the selection) high.
     pub fn style(mut self, style: crate::tokens::Text) -> Self {
@@ -88,8 +108,13 @@ impl TextField {
 }
 
 impl RenderOnce for TextField {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let mut input = TextBox::new(&self.state).disabled(self.locked);
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let mut input = TextBox::new(&self.state).disabled(self.locked).ghost(self.quiet && !self.selectable);
+        if let Some(trailing) = self.trailing
+            && !self.selectable
+        {
+            input = input.trailing(trailing);
+        }
         if let Some(name) = self.name {
             input = input.aria_label(name);
         }
@@ -110,7 +135,9 @@ impl RenderOnce for TextField {
         if self.locked || self.selectable {
             return div().child(input);
         }
-        whole_box_focuses(&self.state, input)
+        let focused = self.state.read(cx).focus_handle(cx).is_focused(window);
+        let wrap = whole_box_focuses(&self.state, input);
+        if self.dimmed && !focused { wrap.opacity(0.62) } else { wrap }
     }
 }
 
@@ -121,11 +148,17 @@ pub struct SearchField {
     shortcut: Option<SharedString>,
     width: Option<f32>,
     clear_on_escape: bool,
+    trailing: Option<AnyElement>,
 }
 
 impl SearchField {
     pub fn new(state: &Entity<TextInput>) -> Self {
-        SearchField { state: state.clone(), shortcut: None, width: None, clear_on_escape: false }
+        SearchField { state: state.clone(), shortcut: None, width: None, clear_on_escape: false, trailing: None }
+    }
+    /// A slot inside the box's right edge, behind a hairline (a scope or options button), as [`TextField::trailing`].
+    pub fn trailing(mut self, element: impl IntoElement) -> Self {
+        self.trailing = Some(element.into_any_element());
+        self
     }
     /// Escape clears the text, as in any Windows search box (BB-WIN-14). Once it's empty, Escape goes on to close
     /// whatever is open. Off when the app gives Escape a wider meaning here (the log's find also resets filters).
@@ -160,7 +193,10 @@ impl RenderOnce for SearchField {
             .prefix(div().text_color(p.subtle.hsla()).child(Icon::Search.small()))
             .cleanable(true);
         if empty && let Some(keys) = self.shortcut {
-            input = input.suffix(Kbd::new(keys));
+            input = input.suffix(Kbd::chord(keys));
+        }
+        if let Some(trailing) = self.trailing {
+            input = input.trailing(trailing);
         }
         let mut wrap = div().flex_none();
         if let Some(w) = self.width {

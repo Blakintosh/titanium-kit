@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::base::input::{Enter, Escape, MoveDown, MoveUp};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, Role, SharedString,
@@ -86,6 +87,10 @@ pub struct SuggestField {
     /// Enter that closes no list also reaches the field's parent.
     enter_through: bool,
     bounds: Bounds<Pixels>,
+    /// Drawn boxed at rest instead of the quiet property-row look (`set_boxed`).
+    boxed: bool,
+    /// The pointer is over the field: its buttons show, as they do while the pointer is anywhere on its row.
+    hovered: bool,
     opened_at: Option<gpui_kit::Point<Pixels>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -156,6 +161,8 @@ impl SuggestField {
             height: None,
             enter_through: false,
             bounds: Bounds::default(),
+            boxed: false,
+            hovered: false,
             opened_at: None,
             _subscriptions: subscriptions,
         }
@@ -230,6 +237,17 @@ impl SuggestField {
     /// Whether the suggestion list (or its "Loading…") is open.
     pub fn is_list_open(&self) -> bool {
         self.is_open()
+    }
+
+    /// Draws the field boxed at rest: the full well, its hairline and its suggestions button always showing. Off (the default)
+    /// it is quiet in a property row, the value on a whisper of a recess, and the well, its edge and its suggestions button come
+    /// up while the pointer is on the row or the field, or the field has focus. Turn it on for a field that sits
+    /// outside a `PropertyRow`.
+    pub fn set_boxed(&mut self, boxed: bool, cx: &mut Context<Self>) {
+        if self.boxed != boxed {
+            self.boxed = boxed;
+            cx.notify();
+        }
     }
 
     pub fn set_inherited(&mut self, inherited: bool, cx: &mut Context<Self>) {
@@ -449,7 +467,7 @@ impl SuggestField {
             .aria_label("Suggestions")
             .test_support()
             .w(width)
-            .text_size(px(12.5))
+            .text_size(px(crate::tokens::Text::Mono.size_px()))
             .text_color(p.fg.hsla())
             .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
                 // The field's own ▾ toggles the list itself.
@@ -486,7 +504,7 @@ impl SuggestField {
                     .items_center()
                     .px(px(8.))
                     .mx(px(4.))
-                    .rounded(crate::tokens::Radius::Sm.px())
+                    .rounded(crate::tokens::Radius::Xs.px())
                     .cursor_pointer()
                     .child(div().flex_1().min_w_0().truncate().font_family(mono.family()).child(item))
                     .on_mouse_down(
@@ -514,12 +532,13 @@ impl SuggestField {
 }
 
 impl Render for SuggestField {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Theme::get(cx).palette;
         let entity = cx.entity();
         let hover = cx.entity();
         let wide = f32::from(self.bounds.size.width) >= BUTTON_MIN_WIDTH || self.bounds.size.width == px(0.);
-        let mut input = TextBox::new(&self.input).aria_label(self.label.clone()).disabled(self.disabled.is_some());
+        let shown = self.boxed || self.hovered || self.is_open() || self.input.read(cx).focus_handle(cx).is_focused(window);
+        let mut input = TextBox::new(&self.input).aria_label(self.label.clone()).disabled(self.disabled.is_some()).ghost(!self.boxed);
         if wide && self.offers() {
             let all = div()
                 .id("all")
@@ -536,6 +555,8 @@ impl Render for SuggestField {
                 .text_color(p.muted.hsla())
                 .hover(move |s| s.bg(p.hover.hsla()).text_color(p.fg.hsla()))
                 .tooltip(super::tip("Suggestions (Alt+↓)"))
+                // The chevron stays, quietly, so the field reads as one that offers names.
+                .when(!shown, |d| d.text_color(p.subtle.hsla()).group_hover(super::ROW_GROUP, move |s| s.text_color(p.muted.hsla())))
                 .child(Icon::ChevronDown.xsmall())
                 .on_mouse_down(
                     MouseButton::Left,
@@ -561,9 +582,15 @@ impl Render for SuggestField {
             .w_full()
             .on_key_down(cx.listener(Self::key_down))
             .on_hover(move |hovered, window, cx| {
-                if *hovered {
-                    hover.update(cx, |this, cx| this.prefetch(window, cx));
-                }
+                hover.update(cx, |this, cx| {
+                    if this.hovered != *hovered {
+                        this.hovered = *hovered;
+                        cx.notify();
+                    }
+                    if *hovered {
+                        this.prefetch(window, cx);
+                    }
+                });
             })
             .on_action(cx.listener(|this, _: &MoveDown, window, cx| {
                 if this.list.as_ref().is_some_and(|l| !l.items.is_empty()) {

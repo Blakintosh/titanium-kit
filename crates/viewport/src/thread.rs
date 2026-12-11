@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-use crate::compose::{Compositor, FORMAT, ViewChain, WindowTarget, refresh_hz};
+use crate::compose::{Compositor, HDR_FORMAT, ViewChain, WindowTarget, hdr_display, refresh_hz};
+use crate::renderer::{HdrDisplay, Output};
 use crate::device::{Gpu, GpuOptions};
 use crate::host::{AnyRenderer, Factory, Job, Placement, Shared, Update};
 use crate::renderer::Frame;
@@ -33,7 +34,13 @@ struct Slot {
     continuous: bool,
     /// When `Renderer::poll` is due (asked for by a frame, or by the last poll).
     poll_at: Option<Instant>,
+    /// The window's display as last asked (for a renderer that wants HDR), and when: asked again after
+    /// [`HDR_CHECK`], so turning HDR on or off in Windows, or moving the window to another display, is followed.
+    display: Option<(isize, Instant, Option<HdrDisplay>)>,
 }
+
+/// How long a display's HDR answer is kept.
+const HDR_CHECK: Duration = Duration::from_secs(1);
 
 /// What one pass of the loop works on, taken from the shared state under the lock.
 struct Work {
@@ -189,6 +196,7 @@ impl RenderThread {
                     since: Instant::now(),
                     continuous: false,
                     poll_at: None,
+                    display: None,
                 },
             );
         }
@@ -364,8 +372,32 @@ impl RenderThread {
             return Ok(());
         };
         let wanted = (p.rect.w.max(1), p.rect.h.max(1));
+        // HDR buffers only for a renderer that asks, on a display that has HDR on.
+        let hdr = if slot.renderer.renderer().output() == Output::Hdr {
+            let fresh = slot
+                .display
+                .is_some_and(|(hwnd, at, _)| hwnd == p.hwnd && now.duration_since(at) < HDR_CHECK);
+            if !fresh {
+                slot.display = Some((p.hwnd, now, hdr_display(&dev.gpu, p.hwnd)));
+            }
+            slot.display.and_then(|(_, _, d)| d)
+        } else {
+            None
+        };
+        // The other kind of buffers: the view is made again (its visual with it).
+        if let Some(view) = &mut slot.view
+            && (view.chain.format == HDR_FORMAT) != hdr.is_some()
+        {
+            if let Some(hwnd) = view.attached.take()
+                && let Some(t) = self.targets.get(&hwnd)
+            {
+                t.detach(&view.visual);
+            }
+            slot.view = None;
+            *commit = true;
+        }
         if slot.view.is_none() {
-            slot.view = Some(ViewChain::new(&dev.gpu, &dev.comp, wanted)?);
+            slot.view = Some(ViewChain::new(&dev.gpu, &dev.comp, wanted, hdr.is_some())?);
             slot.settling = None;
         }
         let Some(view) = slot.view.as_mut() else {
@@ -429,11 +461,12 @@ impl RenderThread {
         let mut frame = Frame::new(
             &rtv,
             &back,
-            FORMAT,
+            view.chain.format,
             view.chain.size,
             p.scale,
             self.start.elapsed(),
         );
+        frame.hdr = hdr;
         slot.renderer.renderer().render(&dev.gpu, &mut frame)?;
         out.cpu_ms = t0.elapsed().as_secs_f32() * 1000.0;
         let (asked_continuous, redraw) = frame.requests();
@@ -741,6 +774,7 @@ mod tests {
             since: Instant::now(),
             continuous: false,
             poll_at,
+            display: None,
         }
     }
 

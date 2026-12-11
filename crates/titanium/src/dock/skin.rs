@@ -101,7 +101,18 @@ impl TabGroupRenderer for TabSkin {
             .id(SharedString::from(format!("{}-group-{}", self.id, group.node().as_u64())))
             .role(gpui_kit::Role::Group)
             .aria_label(shown)
-            .when(!self.holes, |f| f.bg(p.card.hsla()))
+            // A docked pane is a plate like the work area's card: chamfered, with a zero-layout inset rim so panels
+            // keep their exact pixel widths beside split handles. In a hole window the group stays square and unframed.
+            .when(!self.holes, |f| {
+                let rim = gpui_kit::BoxShadow {
+                    color: crate::elevation::pane_rim(cx),
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(0.),
+                    spread_radius: px(1.),
+                    inset: true,
+                };
+                f.bg(p.card.hsla()).rounded(Radius::Md.px()).shadow(vec![rim]).overflow_hidden()
+            })
     }
 
     fn content_frame(&self, group: &TabGroupContext, _: &mut Window, _: &mut App) -> Stateful<Div> {

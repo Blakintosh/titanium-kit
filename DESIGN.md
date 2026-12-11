@@ -1,9 +1,9 @@
 # Titanium
 
-Titanium is the design system of the Rust/GPUI apps (Apex, Blackbird, Lidar): a kit of components over GPUI, four
-OKLCH themes (graphite, slate, midnight, light), and the lints that hold an app to them. Its look is a dense Windows
-tool: a Mica window, square panes that meet at hairlines, one teal accent, Barlow for text and Lilex for
-data.
+Titanium is the design system of the Rust/GPUI apps (Apex, Blackbird, Lidar): a kit of components over GPUI, five
+OKLCH themes (graphite, slate, midnight, treyarch, light), and the lints that hold an app to them. Its look is a dense Windows
+tool: a Mica window, square panes that meet at hairlines, one accent (aqua; orange in Treyarch), Public Sans for
+text and Source Code Pro for data.
 
 This file is the index and the rules that apply to every line of UI. The long form is [docs/titanium.md](docs/titanium.md)
 (identity, component contract, catalogue, lints) and [docs/kit-notes.md](docs/kit-notes.md) (what GPUI does that costs
@@ -23,7 +23,7 @@ they are the truth when prose disagrees.
 4. **Roles by meaning, not by look.** `Fg::Muted` for secondary text, `Intent::Danger` for errors and destruction,
    `Kind::A..D` only as a 6 px dot or bar. Colour never carries meaning alone: status and errors also carry a word or
    a shape.
-5. **Every theme.** Check each change in graphite, slate, midnight and light. A role pair that fails its APCA floor
+5. **Every theme.** Check each change in graphite, slate, midnight, treyarch and light. A role pair that fails its APCA floor
    (body Lc 75, muted 60, subtle 45, intents 60) fails `cargo test -p titanium`.
 6. **Meaning is a constructor argument.** An `id`, and an accessible label wherever there is no visible text
    (`IconButton::new(id, Icon::Close, "Close")`). A disabled control gives its reason (`.disabled(reason)`), shown as a
@@ -68,12 +68,12 @@ rustdoc sections and a story.
 From `crates/titanium/src/tokens.rs`. Only these values exist; a screen names a token, never a number.
 
 - **ControlSize** (px): `Compact` 24, `Default` 28, `Large` 32
-- **Radius** (px): `Xs` 2, `Sm` 2, `Md` 0, `Lg` 0, `Xl` 0, `Full` 9999
+- **Radius** (px): `Xs` 3, `Sm` 4, `Md` 6, `Lg` 8, `Xl` 0, `Full` 9999
 - **Space** (px): `S0` 0, `S0_5` 2, `S1` 4, `S1_5` 6, `S2` 8, `S2_5` 10, `S3` 12, `S4` 16, `S5` 20, `S6` 24, `S8` 32, `S10` 40
-- **Text** (size/line height, px): `Micro` 12/16, `Caption` 13/18, `Body` 14/20, `BodyStrong` 14/20, `Subhead` 15/20, `SectionHeading` 14.5/20, `Overline` 10.5/14, `Title` 19/26, `Display` 22/30, `Mono` 12.5/20, `MonoSmall` 12/16
+- **Text** (size/line height, px): `Micro` 11/14, `Caption` 12/16, `Body` 13/18, `BodyStrong` 13/18, `Subhead` 15/20, `SectionHeading` 15/20, `Overline` 11/14, `Title` 18/24, `Display` 22/28, `Mono` 13/18, `MonoSmall` 12/16
 - **Width** (px): `FieldShort` 160, `FieldMedium` 260, `Picker380` 380, `Picker430` 430, `Dialog430` 430, `Dialog480` 480, `Dialog560` 560, `Wide` 960, `StepsColumn` 300, `IconSlot` 28, `Aside` 320, `Sidebar` 300, `Column72` 72, `Column96` 96, `Column56` 56, `Column128` 128, `Column120` 120, `SectionRail` 212
 
-### Components (112): the closed list
+### Components (122): the closed list
 
 Every public struct that renders. If a screen needs one that isn't here, it is added to the kit (rustdoc with `# Use when`, `# Don't use when` and `# Example`, and a story), never built in the app.
 
@@ -90,6 +90,7 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `key_capture`: `KeyCapture`
 - `list`: `VirtualList`
 - `lists`: `Banner`, `CheckRow`, `Glyph`, `ItemDrop`, `ListRow`
+- `loader_canvas`: `LoaderCanvas`
 - `logview`: `LogView`
 - `media`: `DropZone`, `TextArea`, `Thumbnail`
 - `menu`: `MenuBar`, `MenuButton`, `SplitButton`
@@ -101,7 +102,8 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `picklist`: `PickList`
 - `plot`: `Plot`
 - `preview_parts`: `ActiveSpacer`, `ChannelPills`, `CheckerImage`, `CornerGrip`, `HoldButton`, `HoldScope`, `ImageTile`, `ImageTiles`, `KeepRoom`, `SprayOverlay`
-- `primitives`: `Divider`, `KeyScope`, `Label`, `Measured`, `Spacer`, `Stack`
+- `primitives`: `Divider`, `KeyScope`, `Label`, `Measured`, `Spacer`, `Stack`, `VerticalDivider`
+- `props::card`: `CardRow`, `FieldGroup`, `FlagCell`, `FlagGrid`, `SectionCard`, `SectionSlice`
 - `props::choice`: `ChoiceField`
 - `props::chooser`: `ColorChooser`
 - `props::color`: `ColorSwatch`
@@ -125,13 +127,13 @@ Every public struct that renders. If a screen needs one that isn't here, it is a
 - `suggest_popup`: `SuggestPopup`
 - `tabs`: `TabStrip`
 - `thumb_tile`: `ThumbTile`
-- `titlebar_parts`: `DropOverlay`, `ToolButton`, `UpdateChip`
+- `titlebar_parts`: `DropOverlay`, `SearchTrigger`, `ToolButton`, `UpdateChip`
 - `tool_window`: `ToolShell`
 - `tree`: `TreeTable`
-- `viewport_ui`: `OverlayChip`, `OverlayGroup`, `OverlayText`, `ViewportFrame`
+- `viewport_ui`: `OverlayChip`, `OverlayGroup`, `OverlayStatus`, `OverlayText`, `ViewportFrame`
 - `workspace`: `Column`, `TopRow`, `WorkArea`
 
-### Variants (69 public enums): the closed lists
+### Variants (72 public enums): the closed lists
 
 The complete unions from the code. An unlisted variant, size or option is a bug, not an option.
 
@@ -157,17 +159,19 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `Edge` | `splitter` | `Leading`, `Trailing` | Which pane the handle sizes. |
 | `Fg` | `theme` | `Default`, `Muted`, `Subtle`, `OnIntent` | Text colours. |
 | `HslEvent` | `props::chooser` | `Slider`, `AlphaSpin` | What a [`ColorChooser`] in HSL slider mode ([`ColorChooser::set_hsl_mode`]) tells the app besides [`ChooserEvent`]. The chooser's colour does not |
-| `Icon` | `icon` | `Build`, `Check`, `ChevronDown`, `ChevronUp`, `ChevronRight`, `ChevronsRight`, `Close`, `Folder`, `Logo`, `Link`, `Upload`, `Star`, `Filter`, `Sun`, `Error`, `Info`, `Minus`, `Square`, `More`, `Play`, `Plus`, `Search`, `Warning`, `Download`, `CircleCheck`, `CircleDashed`, `AppWindow`, `Undo`, `Redo`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Ban`, `Pause`, `StepBack`, `StepForward`, `Lock`, `Unlock`, `Maximize`, `Restore`, `PopOut`, `EyeOff`, `Material`, `Dot`, `PanelOpen`, `Save`, `Copy`, `Cut`, `Paste` |  |
+| `Icon` | `icon` | `Build`, `Check`, `ChevronDown`, `ChevronUp`, `ChevronRight`, `ChevronsRight`, `Close`, `Folder`, `Logo`, `Link`, `Upload`, `Star`, `Filter`, `Sun`, `Error`, `Info`, `Minus`, `Square`, `More`, `Play`, `Plus`, `Search`, `Warning`, `Download`, `CircleCheck`, `CircleDashed`, `AppWindow`, `Undo`, `Redo`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Ban`, `Pause`, `StepBack`, `StepForward`, `Lock`, `Unlock`, `Maximize`, `Restore`, `PopOut`, `EyeOff`, `Material`, `Dot`, `PanelOpen`, `Save`, `Copy`, `Cut`, `Paste`, `Weapon`, `Model`, `Layers`, `Image`, `Anim`, `Fx`, `Sound`, `Gdt`, `Property`, `Action`, `Command`, `File`, `Settings`, `History`, `Eye`, `Pin`, `Refresh`, `Character`, `Vehicle`, `Tag`, `Attachment`, `Camo`, `Barrier`, `Compare`, `Pencil`, `Projectile`, `Grenade`, `Gas`, `Melee`, `Turret`, `DualWield`, `Cybercom`, `AttachmentUnique`, `Killstreak`, `ModelAlias`, `Door`, `Glass`, `Destructible`, `Container`, `Physics`, `ScriptBundle`, `Light`, `Fog`, `LensFlare`, `PostFx`, `SAnim`, `Camera`, `Beam`, `Laser`, `Tracer`, `Dialog`, `Rumble`, `Shellshock`, `AiType`, `MapGrid`, `Objective`, `Medal`, `Emblem` |  |
 | `Intent` | `theme` | `Accent`, `Caution`, `Danger`, `Positive` | The coloured meanings. One hue, one meaning. |
 | `ItemEditor` | `props::line_list` | `Text`, `Reference`, `Suggest` | How one column of items is edited. |
 | `Justify` | `primitives` | `Start`, `Center`, `End`, `Between` |  |
 | `KeyCaptureEvent` | `key_capture` | `Captured`, `Cleared` | What a [`KeyCapture`] tells the app. It never changes its own value: the app checks the shortcut and calls [`KeyCapture::set_value`]. |
-| `Kind` | `theme` | `A`, `B`, `C`, `D` | Four category hues, for telling an app's kinds of thing apart (Apex's asset kinds). They are only ever drawn |
+| `Kind` | `theme` | `A`, `B`, `C`, `D`, `E`, `F` | Six category hues, for telling an app's kinds of thing apart (Apex's asset families). Drawn only as small marks |
 | `LanesPointer` | `notes` | `Down`, `Move`, `Up`, `Context` | Pointer input on the lanes, in their own coordinates. |
 | `LineListEvent` | `props::line_list` | `Change` | The list changed: an item was edited, added or removed. Each is one edit; the whole list comes with it. |
 | `LineSummaryEvent` | `props::line_summary` | `Opened`, `Closed` | The popup opened or closed. |
 | `ListHeight` | `list` | `Fill`, `Short`, `Medium`, `Tall` | How tall a list inside a dialog is. Lists in panels fill their parent instead. |
+| `LoaderMotif` | `loader_canvas` | `Constellation`, `Texels` | What a [`LoaderCanvas`] draws. |
 | `LogTone` | `logview` | `Danger`, `Positive`, `Caution`, `Blue`, `Accent`, `Magenta`, `Bright` | The log colours BO3 output uses (`^1`–`^7`), mapped onto the theme's roles. |
+| `MarkArt` | `mark` | `Png`, `Svg` | The art of the mark for one theme (`set_app_mark_themed`). |
 | `MarkSize` | `mark` | `Small`, `Large` | Where a mark is drawn, which picks the PNG drawn there. |
 | `MatchMode` | `props::completer` | `Prefix`, `Contains` | How typed text is compared with a name. |
 | `MatrixCellState` | `props::matrix` | `Value`, `Changed`, `Problem`, `None` | What a square holds. |
@@ -180,7 +184,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `PickListEvent` | `picklist` | `Query`, `Picked` | What a [`PickList`] tells the app. |
 | `PlotMouseKind` | `plot` | `Down`, `Drag`, `Up` | What the pointer did. |
 | `PlotTone` | `plot` | `Accent`, `Strong`, `Muted` | Which palette colour a line takes. |
-| `Radius` | `tokens` | `Xs`, `Sm`, `Md`, `Lg`, `Xl`, `Full` | Corner radii by role: square panes, cards, menus and dialogs; 2 px on the controls a hand presses. |
+| `Radius` | `tokens` | `Xs`, `Sm`, `Md`, `Lg`, `Xl`, `Full` | Corner radii by plane: docked panes are square, controls are chamfered, and what floats is rounded. |
 | `RecordAction` | `props::record_table` | `Up`, `Down`, `Remove`, `Add` | A press on the table's own buttons. |
 | `RecordKey` | `props::record_table` | `Up`, `Down`, `MarkUp`, `MarkDown`, `MoveUp`, `MoveDown`, `Remove`, `InsertBelow`, `Copy`, `Paste`, `Escape` | A key the table gives the app, with the row and column the keyboard was in. |
 | `RefEvent` | `props::reference` | `Commit`, `Follow` | What a [`RefField`] asks the app to do. |
@@ -189,6 +193,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `RowHeight` | `list` | `Single`, `Double` | A fixed height for every row, when rows shouldn't take the first row's. |
 | `ScrubEvent` | `props::scrub` | `Step`, `Commit`, `Cancel` | What a [`ScrubNumber`] asks the app to do. It never changes its own value: the app applies these (stepping in |
 | `ScrubSpeed` | `props::scrub` | `Normal`, `Coarse`, `Fine` | How far a step goes, from the modifiers held: Shift ×10, Alt ×0.1. |
+| `SectionEdge` | `props::card` | `Solo`, `Head`, `Body`, `Tail` | Where one row of a boxed section sits in its box, for [`SectionSlice`]: the whole box (a folded heading, a lone |
 | `SliderChange` | `slider` | `Moved`, `Released` | What the user did to a slider. |
 | `SlotEvent` | `props::slots` | `Set`, `Open` | What a [`SlotList`] asks the app to do. |
 | `Space` | `tokens` | `S0`, `S0_5`, `S1`, `S1_5`, `S2`, `S2_5`, `S3`, `S4`, `S5`, `S6`, `S8`, `S10` | Spacing on a 4 px rhythm. Use for gaps and padding. |
@@ -200,7 +205,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `SwatchEvent` | `props::chooser` | `Press`, `Release`, `Move` | What a mouse does to a swatch: Radiant's swatch event filter (`0x140C1F010`) sets the colour on a press, a release and a move (Qt event types 2, 3 and 5). |
 | `TabEvent` | `tabs` | `Select`, `Close`, `Keep`, `Menu` | What the user did on the strip. The index is into the tabs the app passed. |
 | `Text` | `tokens` | `Micro`, `Caption`, `Body`, `BodyStrong`, `Subhead`, `SectionHeading`, `Overline`, `Title`, `Display`, `Mono`, `MonoSmall` | Text styles: size / line height / weight, and the face they use. |
-| `ThemeId` | `theme` | `Graphite`, `Slate`, `Midnight`, `Light` | The fixed themes. There is no theme editor and no fifth theme. |
+| `ThemeId` | `theme` | `Graphite`, `Slate`, `Midnight`, `Treyarch`, `Light` | The fixed themes. There is no theme editor. Treyarch is graphite's steps with no hue and the original tools' orange |
 | `ThumbSize` | `media` | `Large`, `Small` | How big a `Thumbnail` is. |
 | `TileTone` | `thumb_tile` | `Normal`, `Danger`, `Dim` | The look of one line under the picture. |
 | `TreeEvent` | `tree` | `Select`, `Activate`, `ToggleGroup`, `Check`, `Context` |  |

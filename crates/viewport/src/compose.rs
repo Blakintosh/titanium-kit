@@ -11,13 +11,15 @@ use windows::Win32::Graphics::DirectComposition::{
     IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_ALPHA_MODE_IGNORE, DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN,
-    DXGI_SAMPLE_DESC,
+    DXGI_ALPHA_MODE_IGNORE, DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709,
+    DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020, DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM,
+    DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
     DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG,
     DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
-    DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIDevice, IDXGISwapChain1, IDXGISwapChain2,
+    DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIDevice, IDXGIOutput6, IDXGISwapChain1, IDXGISwapChain2,
+    IDXGISwapChain3,
 };
 use windows::Win32::System::Threading::WaitForSingleObjectEx;
 use windows::core::Interface;
@@ -27,7 +29,57 @@ use crate::device::Gpu;
 use crate::host::{Placement, Rect};
 
 pub(crate) const FORMAT: DXGI_FORMAT = DXGI_FORMAT_B8G8R8A8_UNORM;
+/// An HDR viewport's buffers: scRGB (linear Rec. 709, 1.0 = 80 nits), which the compositor maps to the display.
+pub(crate) const HDR_FORMAT: DXGI_FORMAT = DXGI_FORMAT_R16G16B16A16_FLOAT;
 const BUFFERS: u32 = 2;
+
+/// The HDR display the window `hwnd` is (mostly) on, when that display has HDR on: the output whose desktop
+/// rectangle holds the middle of the window's frame. `None` for an SDR display, or when anything can't be asked.
+pub(crate) fn hdr_display(gpu: &Gpu, hwnd: isize) -> Option<crate::renderer::HdrDisplay> {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+    let mut frame = RECT::default();
+    // SAFETY: a valid out-parameter of the size given; a window that is gone fails.
+    unsafe {
+        DwmGetWindowAttribute(
+            HWND(hwnd as *mut c_void),
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&raw mut frame).cast(),
+            size_of::<RECT>() as u32,
+        )
+    }
+    .ok()?;
+    let (x, y) = ((frame.left + frame.right) / 2, (frame.top + frame.bottom) / 2);
+    // Every adapter's outputs: the display may hang off another one than the device's (a laptop's panel).
+    for a in 0.. {
+        // SAFETY: a live factory; the loop ends at DXGI_ERROR_NOT_FOUND.
+        let Ok(adapter) = (unsafe { gpu.factory().EnumAdapters1(a) }) else {
+            break;
+        };
+        for o in 0.. {
+            // SAFETY: a live adapter; as above.
+            let Ok(output) = (unsafe { adapter.EnumOutputs(o) }) else {
+                break;
+            };
+            let Ok(output) = output.cast::<IDXGIOutput6>() else {
+                continue;
+            };
+            // SAFETY: a live output.
+            let Ok(desc) = (unsafe { output.GetDesc1() }) else {
+                continue;
+            };
+            let r = desc.DesktopCoordinates;
+            if x >= r.left && x < r.right && y >= r.top && y < r.bottom {
+                let on = desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+                return on.then(|| crate::renderer::HdrDisplay {
+                    max_nits: desc.MaxLuminance,
+                    sdr_white_nits: sdr_white::of_display(&desc.DeviceName),
+                });
+            }
+        }
+    }
+    None
+}
 
 /// The DirectComposition device of one D3D device.
 pub(crate) struct Compositor {
@@ -49,6 +101,108 @@ impl Compositor {
     }
 }
 
+/// Windows' "SDR content brightness" of a display, through the display configuration API. Called straight from
+/// user32 rather than through the `windows` crate: its `Win32_Devices_Display` feature would be one more for every
+/// crate that shares the `windows` build.
+mod sdr_white {
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Luid {
+        low: u32,
+        high: i32,
+    }
+
+    /// `DISPLAYCONFIG_PATH_INFO` (72 bytes): only the source's adapter and id, and the target's, are read.
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Path {
+        source_adapter: Luid,
+        source_id: u32,
+        source_mode: u32,
+        source_status: u32,
+        target_adapter: Luid,
+        target_id: u32,
+        target_rest: [u32; 9],
+        flags: u32,
+    }
+
+    /// `DISPLAYCONFIG_MODE_INFO` (64 bytes, 8-byte aligned): never read, only made room for.
+    #[repr(C, align(8))]
+    #[derive(Clone, Copy)]
+    struct Mode([u8; 64]);
+
+    /// `DISPLAYCONFIG_DEVICE_INFO_HEADER`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Header {
+        kind: u32,
+        size: u32,
+        adapter: Luid,
+        id: u32,
+    }
+
+    /// `DISPLAYCONFIG_SOURCE_DEVICE_NAME`.
+    #[repr(C)]
+    struct SourceName {
+        header: Header,
+        gdi_name: [u16; 32],
+    }
+
+    /// `DISPLAYCONFIG_SDR_WHITE_LEVEL`: the level is in thousandths of 80 nits.
+    #[repr(C)]
+    struct WhiteLevel {
+        header: Header,
+        level: u32,
+    }
+
+    const QDC_ONLY_ACTIVE_PATHS: u32 = 2;
+    const GET_SOURCE_NAME: u32 = 1;
+    const GET_SDR_WHITE_LEVEL: u32 = 11;
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetDisplayConfigBufferSizes(flags: u32, paths: *mut u32, modes: *mut u32) -> i32;
+        fn QueryDisplayConfig(flags: u32, paths: *mut u32, path: *mut Path, modes: *mut u32, mode: *mut Mode, topology: *mut c_void) -> i32;
+        fn DisplayConfigGetDeviceInfo(packet: *mut Header) -> i32;
+    }
+
+    /// The SDR white level, in nits, of the display GDI calls `gdi_name` (`\\.\DISPLAY1`, as DXGI names an output).
+    pub(super) fn of_display(gdi_name: &[u16; 32]) -> Option<f32> {
+        const _: () = assert!(size_of::<Path>() == 72 && size_of::<Mode>() == 64 && size_of::<Header>() == 20);
+        let (mut paths, mut modes) = (0u32, 0u32);
+        // SAFETY: valid out-parameters.
+        if unsafe { GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut paths, &mut modes) } != 0 {
+            return None;
+        }
+        let mut path = vec![Path::default(); paths as usize];
+        let mut mode = vec![Mode([0; 64]); modes as usize];
+        // SAFETY: the buffers hold the counts passed, of the layouts the call writes.
+        if unsafe { QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut paths, path.as_mut_ptr(), &mut modes, mode.as_mut_ptr(), std::ptr::null_mut()) } != 0 {
+            return None;
+        }
+        let name_of = |n: &[u16; 32]| n.iter().take_while(|c| **c != 0).copied().collect::<Vec<u16>>();
+        let wanted = name_of(gdi_name);
+        for p in path.iter().take(paths as usize) {
+            let header = Header { kind: GET_SOURCE_NAME, size: size_of::<SourceName>() as u32, adapter: p.source_adapter, id: p.source_id };
+            let mut source = SourceName { header, gdi_name: [0; 32] };
+            // SAFETY: a packet of the size and kind its header says.
+            if unsafe { DisplayConfigGetDeviceInfo(&mut source.header) } != 0 || name_of(&source.gdi_name) != wanted {
+                continue;
+            }
+            let header = Header { kind: GET_SDR_WHITE_LEVEL, size: size_of::<WhiteLevel>() as u32, adapter: p.target_adapter, id: p.target_id };
+            let mut white = WhiteLevel { header, level: 0 };
+            // SAFETY: as above.
+            if unsafe { DisplayConfigGetDeviceInfo(&mut white.header) } != 0 || white.level == 0 {
+                return None;
+            }
+            return Some(white.level as f32 / 1000.0 * 80.0);
+        }
+        None
+    }
+}
+
 /// A swap chain for composition and the view of its back buffer.
 pub(crate) struct Chain {
     pub swap: IDXGISwapChain2,
@@ -56,10 +210,13 @@ pub(crate) struct Chain {
     pub rtv: Option<ID3D11RenderTargetView>,
     pub back: Option<ID3D11Texture2D>,
     pub size: (u32, u32),
+    /// [`FORMAT`], or [`HDR_FORMAT`] for an HDR viewport.
+    pub format: DXGI_FORMAT,
 }
 
 impl Chain {
-    fn new(gpu: &Gpu, size: (u32, u32), waitable: bool) -> Result<Chain> {
+    fn new(gpu: &Gpu, size: (u32, u32), waitable: bool, hdr: bool) -> Result<Chain> {
+        let format = if hdr { HDR_FORMAT } else { FORMAT };
         let flags = if waitable {
             DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32
         } else {
@@ -68,7 +225,7 @@ impl Chain {
         let desc = DXGI_SWAP_CHAIN_DESC1 {
             Width: size.0.max(1),
             Height: size.1.max(1),
-            Format: FORMAT,
+            Format: format,
             SampleDesc: DXGI_SAMPLE_DESC {
                 Count: 1,
                 Quality: 0,
@@ -88,6 +245,14 @@ impl Chain {
         }
         .context("CreateSwapChainForComposition")?;
         let swap: IDXGISwapChain2 = swap.cast()?;
+        if hdr {
+            // SAFETY: a live swap chain of a float format, which takes scRGB.
+            unsafe {
+                swap.cast::<IDXGISwapChain3>()?
+                    .SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709)
+            }
+            .context("SetColorSpace1 (scRGB)")?;
+        }
         let mut handle = HANDLE::default();
         if waitable {
             // SAFETY: a live swap chain made with the waitable flag.
@@ -101,6 +266,7 @@ impl Chain {
             rtv: None,
             back: None,
             size: (desc.Width, desc.Height),
+            format,
         };
         chain.views(gpu)?;
         Ok(chain)
@@ -200,7 +366,7 @@ impl WindowTarget {
             .context("CreateTargetForHwnd")?;
         // SAFETY: plain object creation on a live device; the visuals are ours.
         let (root, backstop) = unsafe { (comp.dcomp.CreateVisual()?, comp.dcomp.CreateVisual()?) };
-        let backstop_chain = Chain::new(gpu, (BACKSTOP, BACKSTOP), false)?;
+        let backstop_chain = Chain::new(gpu, (BACKSTOP, BACKSTOP), false, false)?;
         // SAFETY: live visuals and swap chain of this device.
         unsafe {
             target.SetRoot(&root)?;
@@ -284,8 +450,9 @@ pub(crate) struct ViewChain {
 }
 
 impl ViewChain {
-    pub fn new(gpu: &Gpu, comp: &Compositor, size: (u32, u32)) -> Result<ViewChain> {
-        let chain = Chain::new(gpu, size, true)?;
+    /// `hdr`: 16-bit float scRGB buffers ([`HDR_FORMAT`]) rather than 8-bit ones.
+    pub fn new(gpu: &Gpu, comp: &Compositor, size: (u32, u32), hdr: bool) -> Result<ViewChain> {
+        let chain = Chain::new(gpu, size, true, hdr)?;
         // SAFETY: plain creation; the content is our live swap chain.
         let visual = unsafe { comp.dcomp.CreateVisual()? };
         // SAFETY: as above.

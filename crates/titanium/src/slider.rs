@@ -195,7 +195,7 @@ impl SliderMarks {
 impl RenderOnce for SliderMarks {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = crate::theme::Theme::get(cx).palette;
-        let track = div().relative().flex_1().h(gpui_kit::px(8.)).mx(gpui_kit::px(8.)).children(self.marks.iter().map(|m| {
+        let track = div().relative().flex_1().h(gpui_kit::px(8.)).mx(gpui_kit::px(6.)).children(self.marks.iter().map(|m| {
             let color = m.intent.map_or(p.muted, |i| p.intent(i));
             div()
                 .absolute()
@@ -216,8 +216,10 @@ impl RenderOnce for SliderMarks {
     }
 }
 
-/// The track, the filled part and the thumb. Base owns the pointer, the keys and the value; this is the drawing: a 6 px
-/// track, a 16 px thumb, and a ring in the accent that grows round the thumb under the pointer or a press.
+/// The track, the filled part and the thumb. Base owns the pointer, the keys and the value; this is the drawing: a 4 px
+/// recessed groove filled in the accent up to the value, a 12 px knob (light metal on a dark theme, white with its
+/// contact shadow on a light one) that sinks while pressed, and a ring in the accent that grows round it under the
+/// pointer or a press.
 #[derive(IntoElement)]
 struct SliderView {
     state: Entity<SliderState>,
@@ -233,19 +235,16 @@ struct ThumbPointer {
 impl RenderOnce for SliderView {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         use gpui_kit::base::{Slider as BaseSlider, SliderIndicator, SliderThumb, SliderTrack, Spring, spring};
-        use gpui_kit::{Hsla, MouseButton, px, relative};
+        use gpui_kit::{MouseButton, px, relative};
         let percentage = self.state.read(cx).percentage();
-        // Kit's neutral slider colours, as they were: a light bar and a dark thumb on dark themes, the reverse on light.
-        let dark = crate::theme::Theme::get(cx).id.is_dark();
-        let (bar, thumb_bg) = if dark {
-            (Hsla { h: 0., s: 0., l: 0.98, a: 1. }, Hsla { h: 0., s: 0., l: 0.039_215_688, a: 1. })
-        } else {
-            (Hsla { h: 0., s: 0., l: 0.09, a: 1. }, Hsla { h: 0., s: 0., l: 1., a: 1. })
-        };
-        let ring_color = crate::theme::Theme::get(cx).palette.accent.hsla();
+        let theme = crate::theme::Theme::get(cx);
+        let (p, dark) = (theme.palette, theme.id.is_dark());
+        let wear = crate::elevation::control(cx);
+        let (rim, forced) = (crate::elevation::pane_rim(cx), crate::theme::forced_colors(cx));
+        let ring_color = p.accent.hsla();
         let id = self.state.entity_id();
         let pointer = window.use_keyed_state(("slider-thumb-ring", id), cx, |_, _| ThumbPointer::default());
-        let active = { let p = pointer.read(cx); p.hovered || p.pressed };
+        let (active, pressed) = { let p = pointer.read(cx); (p.hovered || p.pressed, p.pressed) };
         let grow = spring((("slider-thumb-ring", id), "end"), if active { 1. } else { 0. }, Spring::new(std::time::Duration::from_millis(180)), window, cx);
         let ring_width = px(3.) * grow;
         let ring = ring_color.alpha(0.5 * grow);
@@ -253,17 +252,17 @@ impl RenderOnce for SliderView {
         if !self.disabled {
             thumb = thumb
                 .absolute()
-                .top(px(-5.))
+                // A 12 px knob centred on the 4 px groove.
+                .top(px(-4.))
                 .left(relative(percentage.end))
-                .ml(-px(8.))
+                .ml(px(-6.))
                 .flex()
                 .items_center()
                 .justify_center()
                 .flex_shrink_0()
                 .rounded(px(9999.))
-                .bg(bar.opacity(0.5))
-                .size_4()
-                .p(px(1.))
+                .size(px(12.))
+                .cursor_pointer()
                 .on_hover({
                     let pointer = pointer.clone();
                     move |entered, _, cx| {
@@ -292,7 +291,28 @@ impl RenderOnce for SliderView {
                         .border(ring_width)
                         .border_color(ring),
                 )
-                .child(div().flex_shrink_0().size_full().rounded(px(9999.)).bg(thumb_bg));
+                .child({
+                    // The knob: pressed, it sinks a notch and loses its contact shadow; it never moves or grows. On a dark
+                    // theme a raised-grey knob would read as a hole in the track, so it is a light metal there. A
+                    // contrast theme gets the text colour whole.
+                    let (rest, sunk) = if forced {
+                        (p.fg, p.fg)
+                    } else if dark {
+                        (p.fg.with_alpha(0.88), crate::button::notch(p.fg, -3.).with_alpha(0.88))
+                    } else {
+                        (p.raised, crate::button::pressed_fill(&p, dark))
+                    };
+                    let knob = div().flex_shrink_0().size_full().rounded(px(9999.)).border_1().border_color(rim);
+                    if pressed {
+                        knob.bg(sunk.hsla())
+                    } else {
+                        knob.bg(rest.hsla()).shadow(wear)
+                    }
+                });
+        }
+        let mut track = SliderTrack::new(&self.state).disabled(self.disabled).flex().items_center().h_6().w_full().flex_shrink_0();
+        if !self.disabled {
+            track = track.cursor_pointer();
         }
         BaseSlider::new(&self.state)
             .disabled(self.disabled)
@@ -304,15 +324,35 @@ impl RenderOnce for SliderView {
             .bg(gpui_kit::transparent_black())
             .text_color(crate::theme::Theme::get(cx).palette.fg.hsla())
             .child(
-                SliderTrack::new(&self.state).disabled(self.disabled).flex().items_center().h_6().w_full().flex_shrink_0().child(
+                track.child(
                     SliderIndicator::new(&self.state)
                         .relative()
                         .w_full()
-                        .h_1p5()
-                        .bg(bar.opacity(0.2))
-                        .active(move |s| s.bg(bar.opacity(0.4)))
-                        .rounded(px(9999.))
-                        .child(div().absolute().h_full().left(relative(percentage.start)).right(relative(1. - percentage.end)).bg(bar).rounded(px(9999.)))
+                        .h(px(4.))
+                        // The groove is its own layer under the fill and the knob: a border on the indicator itself
+                        // would be painted over the knob. It is a recessed well, milled into the surface.
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size_full()
+                                .rounded(px(9999.))
+                                .bg(p.sunken.hsla())
+                                .border_1()
+                                .border_color(rim)
+                                .shadow(crate::elevation::recessed(cx)),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .left(relative(percentage.start))
+                                .right(relative(1. - percentage.end))
+                                .bg(if self.disabled { p.border_strong.hsla() } else { p.accent.hsla() })
+                                .rounded(px(9999.)),
+                        )
                         .child(thumb),
                 ),
             )

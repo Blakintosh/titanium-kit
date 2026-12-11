@@ -424,7 +424,8 @@ impl RenderOnce for RecordTable {
             if row.inherited {
                 line = line.opacity(0.7);
             }
-            body = body.child(line);
+            // The row is already its strip buttons' group; the quiet editors in its cells answer the property-row group.
+            body = body.child(div().group(super::ROW_GROUP).child(line));
         }
 
         let mut add = Button::new(("add-row", 0usize), "Add row")

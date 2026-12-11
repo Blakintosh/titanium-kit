@@ -2,6 +2,7 @@
 //!
 //! App code imports `titanium::prelude::*` and nothing from GPUI or GPUI Kit directly.
 
+mod assets;
 mod chase_hints;
 mod tooltip;
 pub mod button;
@@ -28,6 +29,7 @@ pub mod menu;
 pub mod overflow_toolbar;
 pub(crate) mod chrome_button;
 pub(crate) mod dialog_layer;
+pub(crate) mod elevation;
 pub(crate) mod menu_view;
 pub(crate) mod resize_handle;
 pub(crate) mod textbox;
@@ -56,6 +58,7 @@ pub mod stories_shell;
 pub mod tabs;
 pub mod props;
 pub mod preview_parts;
+pub mod loader_canvas;
 pub mod holes;
 pub mod slider;
 pub mod spinbox;
@@ -74,16 +77,18 @@ pub fn init(theme: theme::ThemeId, cx: &mut App) {
     // Titanium's own window root: its text face and colours on every window, then the dialog layer above them.
     theme::register_root(cx);
     dialog_layer::init(cx);
-    // Barlow (UI text, the four weights the kit sets) and Lilex (data) are bundled (OFL), so text is identical on
-    // every machine. Display text is the system's Segoe UI Variable Display until Sora's TTF is bundled.
+    // Public Sans (UI text, the four weights the kit sets) and Source Code Pro (data) are bundled (OFL), so text is
+    // identical on every machine.
     let fonts = vec![
-        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-Regular.ttf").as_slice()),
-        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-Medium.ttf").as_slice()),
-        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-SemiBold.ttf").as_slice()),
-        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-Bold.ttf").as_slice()),
-        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Lilex-Regular.ttf").as_slice()),
-        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Lilex-Medium.ttf").as_slice()),
-        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Lilex-SemiBold.ttf").as_slice()),
+        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/PublicSans-Regular.ttf").as_slice()),
+        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/PublicSans-Medium.ttf").as_slice()),
+        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/PublicSans-SemiBold.ttf").as_slice()),
+        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/PublicSans-Bold.ttf").as_slice()),
+        // Italic marks a preview tab and a stock asset: bundled, so it is the face's own italic and measures as drawn.
+        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/PublicSans-Italic.ttf").as_slice()),
+        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/SourceCodePro-Regular.ttf").as_slice()),
+        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/SourceCodePro-Medium.ttf").as_slice()),
+        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/SourceCodePro-SemiBold.ttf").as_slice()),
     ];
     cx.text_system().add_fonts(fonts).ok();
     theme::Theme::set(theme, cx);
@@ -139,13 +144,13 @@ pub mod prelude {
     pub use crate::list::{ListHeight, RowHeight, VirtualList, rows_per_page};
     pub use crate::logview::{LogSource, LogTone, LogView};
     pub use crate::menu::{MenuBar, MenuBarState, MenuButton, MenuEntry, MenuKeys, MenuPoint, SplitButton};
-    pub use crate::palette::{PaletteItem, PaletteSource};
+    pub use crate::palette::{PaletteItem, PaletteMode, PaletteSource};
     pub use crate::plot::{Plot, PlotDot, PlotLine, PlotMouse, PlotMouseKind, PlotTone};
     pub use crate::overflow_toolbar::OverflowToolbar;
     pub use crate::picklist::{PickItem, PickList, PickListEvent};
-    pub use crate::primitives::{Align, Justify, KeyScope, Measured, Stack, measured, cached_grow, cached_view, divider, hstack, key_scope, panel, spacer, text, vstack};
+    pub use crate::primitives::{Align, Justify, KeyScope, Measured, Stack, VerticalDivider, measured, cached_grow, cached_view, divider, divider_vertical, hstack, key_scope, pane_header, panel, spacer, text, vstack};
     pub use crate::shell::{Borders, Card, SeamHandle, StatusBar, StatusField, TitleBar, Toolbar, VerticalSplit, WindowPlacement, placement, window_options};
-    pub use crate::titlebar_parts::{DropOverlay, ToolButton, UpdateChip};
+    pub use crate::titlebar_parts::{DropOverlay, SearchTrigger, ToolButton, UpdateChip};
     pub use crate::theme::{Border, Fg, Intent, Surface, Theme, ThemeId};
     pub use crate::tokens::{ControlSize, Radius, Space, Text, Width};
     pub use crate::tree::{Cell, Columns, INDENT, TreeEvent, TreeGroup, TreeNode, TreeRow, TreeSource, TreeTable, focus_tree};
@@ -158,9 +163,10 @@ pub mod prelude {
     pub use crate::column_header::{ColumnHeader, clamp_width as clamp_column_width};
     pub use crate::slider::{Slider, SliderChange, SliderMark, SliderMarks};
     pub use crate::spinbox::{SpinBox, SpinEvent, SpinRules};
-    pub use crate::viewport_ui::{OverlayChip, OverlayGroup, OverlayText, ViewportFrame};
+    pub use crate::viewport_ui::{OverlayChip, OverlayGroup, OverlayStatus, OverlayText, ViewportFrame};
+    pub use crate::loader_canvas::{LoaderCanvas, LoaderColors, LoaderMotif};
     pub use crate::props::{
-        Browse, Completer, CompleterEvent, CompleterRules, MatchMode, ChoiceEvent, ChoiceField, ChoiceOption, ChooserEvent, ChooserSlider, ColorChooser, HslEvent, ColorEvent, ColorSwatch, Hsl, Hsv255, SwatchEvent, SwatchRow, Hsv, PathEvent, PathField, Slot, SlotEvent, SlotList, SuggestEvent, SuggestField, SuggestSource, Suggested, KeyMatrix, LabelColumn, LineItem, LineListEditor,
+        Browse, CardRow, FieldGroup, FlagCell, FlagGrid, SectionCard, SectionEdge, SectionSlice, Completer, CompleterEvent, CompleterRules, MatchMode, ChoiceEvent, ChoiceField, ChoiceOption, ChooserEvent, ChooserSlider, ColorChooser, HslEvent, ColorEvent, ColorSwatch, Hsl, Hsv255, SwatchEvent, SwatchRow, Hsv, PathEvent, PathField, Slot, SlotEvent, SlotList, SuggestEvent, SuggestField, SuggestSource, Suggested, KeyMatrix, LabelColumn, LineItem, LineListEditor,
         ItemCheck, ItemChecker, ItemEditor, LineListEvent, LineListOpen, LineSummary, LineSummaryEvent, MatrixCell, MatrixCellState, PropertyRow, SectionHeading, FormSubheading, RailItem, CollapsibleHeader, RecordAction, RecordColumn, RecordKey, RecordRow, RecordTable, RefEvent, RefField, RefQuery, RefSource, RefSuggestion, Ladder, Scrub, ScrubEvent, ScrubNumber, ScrubSpeed, ladder_value,
     };
     pub use gpui_kit::{
@@ -172,7 +178,7 @@ pub mod prelude {
 
 /// Re-exports the app shell needs to start GPUI. Kept separate from the prelude on purpose.
 pub mod app {
-    pub use crate::mark::{MarkSize, has_app_mark, mark as app_mark, set_app_mark};
+    pub use crate::mark::{MarkArt, MarkSize, has_app_mark, mark as app_mark, mark_at as app_mark_at, set_app_mark, set_app_mark_themed};
     pub use gpui_kit::open_window;
 
     /// Asks Windows for one folder (the native picker). Resolves to `None` when the user cancels; an error when
@@ -196,9 +202,9 @@ pub mod app {
         }
     }
 
-    /// The GPUI application with Titanium's assets (icons now; Sora once bundled).
+    /// The GPUI application with Titanium's assets (icons).
     pub fn application() -> gpui_kit::Application {
-        gpui_kit::application().with_assets(gpui_kit::assets::AllAssets)
+        gpui_kit::application().with_assets(crate::assets::Assets)
     }
 
     /// The native file picker for one file. Resolves to None when the user cancels or the picker fails.

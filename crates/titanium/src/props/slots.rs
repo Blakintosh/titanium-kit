@@ -326,7 +326,7 @@ impl SlotList {
         let name_text = div()
             .truncate()
             .font_family(mono.family())
-            .text_size(px(12.5))
+            .text_size(px(crate::tokens::Text::Mono.size_px()))
             .text_color(if hidden { p.subtle.hsla() } else if slot.exists { p.fg.hsla() } else { p.danger.hsla() })
             // The name is part of the link: hovering the swatch or the name underlines it in the accent colour.
             .when(can_open && !choosing_here, |d| d.group_hover(SharedString::from(format!("slot-link-{i}")), move |s| s.text_color(p.accent.hsla()).underline()))
@@ -336,7 +336,7 @@ impl SlotList {
             div()
                 .truncate()
                 .font_family(mono.family())
-                .text_size(px(11.))
+                .text_size(px(crate::tokens::Text::Micro.size_px()))
                 .text_color(p.subtle.hsla())
                 .line_through()
                 .child(SharedString::from(fit_front(&slot.surface, width, 11.)))
@@ -424,14 +424,18 @@ impl SlotList {
                 .items_center()
                 .gap(px(4.))
                 .rounded(Radius::Sm.px())
-                // A button: a raised fill and a stronger border, lighter on hover, darker while pressed.
+                // A button: a raised fill and a quiet hairline, firmer and lighter on hover, darker while pressed.
                 .bg(p.raised.hsla())
                 .border_1()
-                .border_color(if focused_button { p.accent.hsla() } else { p.border_strong.hsla() })
-                .text_size(px(12.))
+                .border_color(if focused_button { p.accent.hsla() } else { p.border.hsla() })
+                .when(!crate::theme::forced_colors(cx), |d| d.shadow(crate::elevation::control(cx)))
+                .text_size(px(crate::tokens::Text::Caption.size_px()))
                 .text_color(p.fg.hsla())
                 .cursor_pointer()
-                .hover(move |s| s.bg(p.hover.hsla()))
+                .hover(move |s| {
+                    let s = s.bg(p.hover.hsla());
+                    if focused_button { s } else { s.border_color(p.border_strong.hsla()) }
+                })
                 .active(move |s| s.bg(p.sunken.hsla()))
                 .tooltip(super::tip("Choose, hide or reset this material (Delete resets it)"))
                 .on_prepaint(move |b, _, _| seen.set(Some(b)))
@@ -462,7 +466,7 @@ impl SlotList {
             .gap(px(8.))
             .px(px(4.))
             .pr(room)
-            .rounded(Radius::Sm.px())
+            .rounded(Radius::Xs.px())
             .hover(move |s| s.bg(p.hover.with_alpha(0.5).hsla()))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| this.slot_key(i, event, window, cx)))
             .on_mouse_down(

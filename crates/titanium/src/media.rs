@@ -127,7 +127,8 @@ impl RenderOnce for Thumbnail {
             .border_1()
             .border_color(p.border.hsla());
         frame = match self.size {
-            ThumbSize::Large => frame.w_full().h(px(180.)).p(Space::S2.px()).rounded(Radius::Md.px()),
+            // A frame in a pane, not a floating surface: a control's corners.
+            ThumbSize::Large => frame.w_full().h(px(180.)).p(Space::S2.px()).rounded(Radius::Sm.px()),
             ThumbSize::Small => frame.flex_none().w(px(48.)).h(px(36.)).rounded(Radius::Sm.px()),
         };
         let placeholder = self.placeholder.clone();

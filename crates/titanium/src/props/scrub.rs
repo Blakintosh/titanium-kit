@@ -11,7 +11,7 @@ use gpui_kit::{
     anchored, canvas, deferred, div, point, px,
 };
 
-use crate::textbox::TextBox;
+use crate::textbox::{TextBox, Well, WellExt as _};
 use crate::field::{TextInput, TextInputEvent};
 use crate::icon::Icon;
 use crate::theme::Theme;
@@ -266,6 +266,10 @@ pub struct ScrubNumber {
     /// The open ladder: its state, its top-left in the window, and the value it has written so far.
     ladder: Option<(Ladder, gpui_kit::Point<Pixels>, SharedString)>,
     integer: bool,
+    /// Drawn as a boxed well at rest instead of the quiet property-row look (`set_boxed`).
+    boxed: bool,
+    /// The pointer is over the field: its steppers show, as they do while the pointer is anywhere on its row.
+    hovered: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -288,7 +292,15 @@ fn at_limit(value: &str, limit: Option<f64>, down: bool) -> bool {
     if down { v <= limit } else { v >= limit }
 }
 
-const HINT: &str = "Drag to scrub (Shift ×10, Alt ×0.1) · click to type · Ctrl+↑↓ step";
+/// Where `value` (as the record spells it) sits between `min` and `max`, 0 to 1, clamped. `None` without both limits,
+/// with limits that span nothing, or for a value that isn't a finite number.
+fn fill_share(value: &str, min: Option<f64>, max: Option<f64>) -> Option<f32> {
+    let (lo, hi) = (min?, max?);
+    let v = value.replace(',', "").trim().parse::<f64>().ok().filter(|v| v.is_finite())?;
+    (hi > lo).then(|| ((v - lo) / (hi - lo)).clamp(0., 1.) as f32)
+}
+
+const HINT: &str ="Drag to scrub (Shift ×10, Alt ×0.1) · click to type · Ctrl+↑↓ step";
 
 impl ScrubNumber {
     /// `label` is the field's accessible name (the property's label).
@@ -329,6 +341,8 @@ impl ScrubNumber {
             ladder_steps: None,
             ladder: None,
             integer: false,
+            boxed: false,
+            hovered: false,
             _subscriptions: vec![subscription],
         }
     }
@@ -398,6 +412,17 @@ impl ScrubNumber {
         }
     }
 
+    /// Draws the field boxed at rest: the full well, its hairline and its − + always showing. Off (the default) it is
+    /// quiet in a property row, the value on a whisper of a recess, and the well, its edge and its − + come up while
+    /// the pointer is on the row or the field, or the field has focus. Turn it on for a field that sits outside a
+    /// `PropertyRow`.
+    pub fn set_boxed(&mut self, boxed: bool, cx: &mut Context<Self>) {
+        if self.boxed != boxed {
+            self.boxed = boxed;
+            cx.notify();
+        }
+    }
+
     /// Integers scrub in whole steps even with Alt.
     pub fn set_integer(&mut self, integer: bool) {
         self.scrub = Scrub::new(integer);
@@ -413,6 +438,11 @@ impl ScrubNumber {
     /// Whether the ladder is open.
     pub fn is_laddering(&self) -> bool {
         self.ladder.is_some()
+    }
+
+    /// The ladder as it draws while open, `row` picked: for the gallery, which can't hold a middle button down.
+    pub(crate) fn ladder_preview(steps: &[f64], row: Option<usize>, cx: &App) -> gpui_kit::Div {
+        ladder_pill(steps, row, cx)
     }
 
     fn ladder_press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -459,42 +489,7 @@ impl ScrubNumber {
 
     fn render_ladder(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let (ladder, origin, _) = self.ladder.as_ref()?;
-        let p = Theme::get(cx).palette;
-        let rows: Vec<_> = ladder
-            .steps()
-            .iter()
-            .enumerate()
-            .map(|(i, s)| {
-                let on = Some(i) == ladder.row();
-                let label = if *s >= 1. { format!("{s}") } else { format!("{s}").trim_start_matches('0').to_owned() };
-                div()
-                    .h(px(Ladder::ROW))
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .border_b_1()
-                    .border_color(p.border.hsla())
-                    .when(on, |d| d.bg(p.accent.hsla()).text_color(p.raised.hsla()))
-                    .child(label)
-            })
-            .collect();
-        Some(
-            deferred(
-                anchored().position(*origin).child(
-                    div()
-                        .w(px(Ladder::WIDTH))
-                        .bg(p.raised.hsla())
-                        .border_1()
-                        .border_color(p.border_strong.hsla())
-                        .rounded(Radius::Sm.px())
-                        .text_color(p.fg.hsla())
-                        .children(rows),
-                ),
-            )
-            .with_priority(1)
-            .into_any_element(),
-        )
+        Some(deferred(anchored().position(*origin).child(ladder_pill(ladder.steps(), ladder.row(), cx))).with_priority(1).into_any_element())
     }
 
     /// The range, for the tooltip's second line ("Range 0 – 100"), already formatted by the app.
@@ -638,7 +633,23 @@ impl ScrubNumber {
     /// Each button is a cell of its own, 24 px wide with a divider on the side facing the value, a hover fill and a
     /// darker fill while pressed. `enabled` is false at the field's limit: the button dims, shows the plain cursor and
     /// ignores the press.
-    fn step_button(id: &'static str, icon: Icon, label: &'static str, direction: f64, enabled: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    ///
+    /// `shown`: the cell is drawn (boxed, hovered, focused or scrubbing); otherwise it keeps its room and its
+    /// accessibility node and shows while the pointer is on the property row.
+    ///
+    /// `leads`: the cell sits before the value (a boxed field's −), so its divider is on its right; every other cell
+    /// trails the value and has it on its left.
+    #[allow(clippy::too_many_arguments, reason = "one private call site per cell; a struct would only rename the arguments")]
+    fn step_button(
+        id: &'static str,
+        icon: Icon,
+        label: &'static str,
+        direction: f64,
+        enabled: bool,
+        shown: bool,
+        leads: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let p = Theme::get(cx).palette;
         let cell = div()
             .id(id)
@@ -651,9 +662,11 @@ impl ScrubNumber {
             .flex()
             .items_center()
             .justify_center()
-            .border_color(p.border.hsla())
-            .child(icon.xsmall());
-        let cell = if direction < 0. { cell.border_r_1() } else { cell.border_l_1() };
+            // The divider comes up with the icon; the cell itself is always there.
+            .border_color(if shown { p.border.hsla() } else { p.border.hsla().alpha(0.) })
+            .when(!shown, |d| d.group_hover(super::ROW_GROUP, move |s| s.border_color(p.border.hsla())))
+            .child(crate::textbox::reveal(icon.xsmall(), shown));
+        let cell = if leads { cell.border_r_1() } else { cell.border_l_1() };
         if !enabled {
             return cell.text_color(p.border_strong.hsla()).cursor_default().into_any_element();
         }
@@ -673,6 +686,46 @@ impl ScrubNumber {
                 }),
             )
             .into_any_element()
+    }
+
+    /// The thin accent bar along the bottom edge while a scrub or the ladder is moving the value: with both limits set
+    /// it fills to the value's place between them, else it runs the field's width. It overlays the field, so nothing
+    /// moves.
+    fn scrub_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let p = Theme::get(cx).palette;
+        let share = self.fill_share().unwrap_or(1.);
+        // Inset from the rounded corners (GPUI clips to the rectangle, not the radius).
+        div()
+            .absolute()
+            .left(px(2.))
+            .right(px(2.))
+            .bottom(px(0.))
+            .h(px(2.))
+            .child(div().h_full().w(gpui_kit::relative(share)).bg(p.accent.hsla()))
+    }
+
+    /// The value's place between the field's limits, 0 to 1 (the ladder's value while it is open). `None` for a field
+    /// without both limits or a value that isn't a number: there is nothing to fill against.
+    fn fill_share(&self) -> Option<f32> {
+        let value = self.ladder.as_ref().map_or(&self.value, |(_, _, value)| value);
+        fill_share(value.as_ref(), self.min, self.max)
+    }
+
+    /// The proportional fill of a bounded field: a tint of the accent from the left edge to the value's place between
+    /// the limits, behind the value and the − +. Calm at rest, brighter under the pointer, with focus or while the
+    /// value is moving. It takes no pointer events and no room.
+    fn fill_bar(share: f32, lit: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let p = Theme::get(cx).palette;
+        // Inset a pixel from the well's edge, with its own radius (GPUI clips to the rectangle, not the radius).
+        div()
+            .absolute()
+            .top(px(1.))
+            .bottom(px(1.))
+            .left(px(1.))
+            .right(px(1.))
+            .rounded(Radius::Xs.px())
+            .overflow_hidden()
+            .child(div().h_full().w(gpui_kit::relative(share)).bg(p.accent.with_alpha(if lit { 0.20 } else { 0.11 }).hsla()))
     }
 
     /// Whether the value is at the minimum (`down`) or maximum (`!down`), so that button has nowhere to go.
@@ -741,6 +794,51 @@ pub(crate) fn is_number(text: &str) -> bool {
     !digits.is_empty() && digits.parse::<f64>().is_ok_and(f64::is_finite) && !digits.contains(|c: char| c.is_ascii_alphabetic() && c != 'e' && c != 'E')
 }
 
+/// A ladder step as its row reads: `1000`, `10`, `1`, `.1`, `.01`.
+fn step_label(step: f64) -> SharedString {
+    let text = format!("{step}");
+    if step >= 1. { text.into() } else { text.trim_start_matches('0').to_owned().into() }
+}
+
+/// The ladder as an instrument: a pill on the floating plane, one row per step in tabular mono, the row under the
+/// pointer in the accent. Its outer size is the ladder's geometry exactly ([`Ladder::WIDTH`] by [`Ladder::ROW`] a
+/// row, plus its 1 px rim as before), which the pointer's hit test relies on.
+pub(crate) fn ladder_pill(steps: &[f64], row: Option<usize>, cx: &App) -> gpui_kit::Div {
+    use crate::elevation::{Elevate as _, Elevation};
+    let p = Theme::get(cx).palette;
+    let (size, line, _, face) = Text::MonoSmall.metrics();
+    let last = steps.len().saturating_sub(1);
+    let rows = steps.iter().enumerate().map(|(i, step)| {
+        let on = Some(i) == row;
+        // The highlight sits inside the row, clear of the pill's rounded corners.
+        let mark = div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(Radius::Xs.px())
+            .when(on, |d| d.bg(p.accent.hsla()).text_color(p.on_accent.hsla()).font_weight(gpui_kit::FontWeight::SEMIBOLD))
+            .child(step_label(*step));
+        div()
+            .h(px(Ladder::ROW))
+            .w_full()
+            .flex_none()
+            .p(px(3.))
+            .when(i < last, |d| d.border_b_1().border_color(p.border.hsla()))
+            .child(mark)
+    });
+    div()
+        .w(px(Ladder::WIDTH))
+        .elevated(Elevation::Popover, cx)
+        .flex()
+        .flex_col()
+        .text_size(size)
+        .line_height(line)
+        .font_family(face.family())
+        .text_color(p.fg.hsla())
+        .children(rows)
+}
+
 /// `^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$`
 fn thousands(text: &str) -> bool {
     let body = text.strip_prefix(['+', '-']).unwrap_or(text);
@@ -774,6 +872,19 @@ impl Render for ScrubNumber {
         };
         let entity = cx.entity();
         let scrubbing = self.scrub.is_pressed();
+        let focused = enabled && self.focus.is_focused(window);
+        let ring = focused && window.last_input_was_keyboard();
+        let shown = self.boxed || self.hovered || focused || scrubbing || self.ladder.is_some();
+        let well = Well { ghost: !self.boxed, ring, live: enabled, dim: false };
+        // Only draw the proportional range fill while actively scrubbing or using the value ladder: at rest a partial
+        // tinted bar inside a numeric box reads like a stray selection rather than a range.
+        let active_scrub = self.scrub.is_dragging() || self.ladder.is_some();
+        let fill = if crate::theme::forced_colors(cx) || !active_scrub {
+            None
+        } else {
+            self.fill_share().filter(|&s| s > 0.)
+        };
+        let lit = active_scrub;
         let mut field = div()
             .id(self.label.clone())
             .role(Role::SpinButton)
@@ -799,11 +910,8 @@ impl Render for ScrubNumber {
             .flex()
             .items_center()
             .overflow_hidden()
-            .rounded(Radius::Sm.px())
-            .border_1()
-            .border_color(p.border_strong.hsla())
+            .well(well, cx)
             .focus_visible(move |s| s.border_color(p.accent.hsla()))
-            .bg(p.raised.hsla())
             .text_size(size)
             .line_height(line)
             .font_family(face.family())
@@ -820,11 +928,23 @@ impl Render for ScrubNumber {
                     })
                 }
             })
-            .children(show_steps.then(|| Self::step_button("step-down", Icon::Minus, "Step down", -1., !self.at_limit(true), cx)))
+            // The fill goes in first, so the value, the − + and the scrub bar all draw over it.
+            .children(fill.map(|share| Self::fill_bar(share, lit, cx)))
+            // Boxed, − and + flank the value, as a spin box's do. Quiet in a property row, both trail it: the value
+            // starts at the field's left edge, in one column with the text, path and reference values around it.
+            .children((show_steps && self.boxed).then(|| Self::step_button("step-down", Icon::Minus, "Step down", -1., !self.at_limit(true), shown, true, cx)))
             .child(div().flex_1().min_w_0().px(px(8.)).truncate().child(self.value.clone()))
-            .children(show_steps.then(|| Self::step_button("step-up", Icon::Plus, "Step up", 1., !self.at_limit(false), cx)));
+            .children((show_steps && !self.boxed).then(|| Self::step_button("step-down", Icon::Minus, "Step down", -1., !self.at_limit(true), shown, false, cx)))
+            .children(show_steps.then(|| Self::step_button("step-up", Icon::Plus, "Step up", 1., !self.at_limit(false), shown, false, cx)))
+            .children((self.scrub.is_dragging() || self.ladder.is_some()).then(|| self.scrub_bar(cx)));
         if enabled {
             field = field
+                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                    if this.hovered != *hovered {
+                        this.hovered = *hovered;
+                        cx.notify();
+                    }
+                }))
                 .cursor(CursorStyle::ResizeLeftRight)
                 .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
                 // A quick click can go down and up within one frame, before the window-wide release listener below
@@ -885,7 +1005,6 @@ impl Render for ScrubNumber {
                 .size_full(),
             );
         }
-        let _ = window;
         let ladder = self.render_ladder(cx);
         div().w_full().child(field).children(ladder).into_any_element()
     }
@@ -933,6 +1052,19 @@ mod tests {
         assert!(!super::at_limit("0.3", Some(1.), false));
         assert!(!super::at_limit("abc", Some(0.), true));
         assert!(!super::at_limit("5", None, true));
+    }
+
+    #[test]
+    fn the_fill_is_the_values_share_of_a_bounded_range_clamped() {
+        assert_eq!(super::fill_share("50", Some(0.), Some(100.)), Some(0.5));
+        assert_eq!(super::fill_share(" 1,000 ", Some(0.), Some(4000.)), Some(0.25));
+        assert_eq!(super::fill_share("-5", Some(0.), Some(100.)), Some(0.));
+        assert_eq!(super::fill_share("250", Some(0.), Some(100.)), Some(1.));
+        assert_eq!(super::fill_share("50", None, Some(100.)), None, "no minimum");
+        assert_eq!(super::fill_share("50", Some(0.), None), None, "no maximum");
+        assert_eq!(super::fill_share("50", Some(10.), Some(10.)), None, "limits that span nothing");
+        assert_eq!(super::fill_share("abc", Some(0.), Some(100.)), None);
+        assert_eq!(super::fill_share("nan", Some(0.), Some(100.)), None);
     }
 
     #[test]

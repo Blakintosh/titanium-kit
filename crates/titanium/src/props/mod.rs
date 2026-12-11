@@ -6,6 +6,7 @@
 //! frames (typing, a scrub in progress, an open list). They never write a value themselves: they emit events, the
 //! app applies them to the record (undo, validation, formatting) and sets the result back.
 
+mod card;
 mod choice;
 mod chooser;
 mod color;
@@ -23,6 +24,7 @@ mod section;
 mod slots;
 mod suggest;
 
+pub use card::{CardRow, FieldGroup, FlagCell, FlagGrid, SectionCard, SectionEdge, SectionSlice};
 pub use choice::{ChoiceEvent, ChoiceField, ChoiceOption};
 pub use chooser::{ChooserEvent, ChooserSlider, ColorChooser, HslEvent, Hsl, Hsv255, SwatchEvent, SwatchRow, channel};
 pub use color::{ColorEvent, ColorSwatch, Hsv};
@@ -34,6 +36,7 @@ pub use path::{Browse, PathEvent, PathField, collapse_separators, trim_front};
 pub use record_table::{RecordAction, RecordColumn, RecordKey, RecordRow, RecordTable};
 pub use reference::{RefEvent, RefField, RefQuery, RefSource, RefSuggestion};
 pub use row::{LabelColumn, PropertyRow};
+pub(crate) use section::stories as form_stories;
 pub use section::{CollapsibleHeader, FormSubheading, RAIL_ITEM_WIDTH, RailItem, SectionHeading};
 pub use scrub::{Ladder, Scrub, ScrubEvent, ScrubNumber, ScrubSpeed, ladder_value};
 pub use slots::{Slot, SlotEvent, SlotList};
@@ -46,6 +49,11 @@ pub(crate) fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut Ap
     let text = text.into();
     move |window, cx| crate::tooltip::view(text.clone(), window, cx)
 }
+
+/// The hover group a [`PropertyRow`] names itself. An editor in the row's slot styles itself with
+/// `.group_hover(ROW_GROUP, …)`, so its quiet chrome (a field's hairline, a number's steppers) comes up when the
+/// pointer is anywhere on the row, not only on the field.
+pub(crate) const ROW_GROUP: &str = "titanium-property-row";
 
 /// Below this width a field drops its buttons (− +, ▾ →): the value needs the room, and the keys still work.
 pub(crate) const BUTTONS_MIN_WIDTH: f32 = 120.;

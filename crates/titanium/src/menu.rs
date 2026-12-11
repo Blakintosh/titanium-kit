@@ -586,3 +586,106 @@ fn kit_size(size: ControlSize) -> Size {
         ControlSize::Large => Size::Large,
     }
 }
+
+/// Shortcuts for the gallery's menu, so its lines show real bindings as an app's do.
+mod story_actions {
+    gpui_kit::actions!(titanium_float_story, [Duplicate, Rename]);
+}
+
+/// The floating plane at rest: a menu, a drop-down card, tooltips and a dialog's sheet, drawn in place so a sweep
+/// shows them without any input.
+pub fn stories() -> crate::story::Stories {
+    use crate::story::Story;
+    use gpui_kit::px;
+
+    /// Room round a surface for its shadow to fall into.
+    fn stage(child: impl IntoElement) -> AnyElement {
+        div().p(px(32.)).pb(px(56.)).flex().items_start().gap(px(32.)).child(child).into_any_element()
+    }
+
+    vec![
+        Story {
+            name: "float/menu",
+            render: |window, cx| {
+                let menu = window.use_keyed_state("float-menu", cx, |window, cx| {
+                    cx.bind_keys([
+                        gpui_kit::KeyBinding::new("ctrl-d", story_actions::Duplicate, None),
+                        gpui_kit::KeyBinding::new("f2", story_actions::Rename, None),
+                    ]);
+                    let entries = vec![
+                        MenuEntry::Header("Asset".into()),
+                        MenuEntry::item("Duplicate", |_, _| {}).keys(Some(Box::new(story_actions::Duplicate))),
+                        MenuEntry::item("Rename", |_, _| {}).keys(Some(Box::new(story_actions::Rename))),
+                        MenuEntry::item("Show in Explorer", |_, _| {}).checked(true),
+                        MenuEntry::item("Publish…", |_, _| {}).disabled(Some("Fix 1 blocker first")),
+                        MenuEntry::Separator,
+                        MenuEntry::submenu("Convert to", vec![MenuEntry::item("xmodel", |_, _| {})]),
+                        MenuEntry::item("Copy name", |_, _| {}).detail("ar_standard_mp"),
+                    ];
+                    MenuView::new(Rc::new(entries), None, window, cx).highlighted(2)
+                });
+                stage(menu)
+            },
+        },
+        Story {
+            name: "float/popover",
+            render: |_, cx| {
+                use crate::props::popup;
+                let p = crate::theme::Theme::get(cx).palette;
+                let names = ["t7_ar_standard", "t7_ar_accurate", "t7_smg_standard", "t7_shotgun_pump", "t7_sniper_powerbolt"];
+                let mut rows = Vec::new();
+                for (i, name) in names.iter().enumerate() {
+                    let mut row = div()
+                        .id(("float-row", i))
+                        .h(px(popup::LINE))
+                        .flex()
+                        .items_center()
+                        .px(px(8.))
+                        .rounded(popup::row_radius())
+                        .font_family(crate::tokens::Text::MonoSmall.family())
+                        .text_size(px(crate::tokens::Text::MonoSmall.size_px()))
+                        .text_color(p.fg.hsla())
+                        .child(*name);
+                    // The second line is the keyboard's highlight, the fourth the current value.
+                    if i == 1 {
+                        row = row.bg(p.hover.hsla());
+                    } else if i == 3 {
+                        row = row.bg(p.accent.with_alpha(0.15).hsla());
+                    }
+                    rows.push(row.into_any_element());
+                }
+                let len = rows.len();
+                stage(popup::card(cx).w(px(260.)).child(popup::window(rows, 0., len)))
+            },
+        },
+        Story {
+            name: "float/tooltip",
+            render: |_, cx| {
+                div()
+                    .p(px(32.))
+                    .pb(px(48.))
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(px(24.))
+                    .child(crate::tooltip::preview("Close", cx))
+                    .child(crate::tooltip::preview("Fix 1 blocker first: the zone has no name.", cx))
+                    .into_any_element()
+            },
+        },
+        Story {
+            name: "float/dialog",
+            render: |window, cx| {
+                use crate::dialog::{DialogSpec, Field, Verb};
+                let input = window.use_keyed_state("float-dialog-name", cx, |window, cx| {
+                    crate::field::TextInput::new(window, cx).default_value("ar standard")
+                });
+                let body = Field::new("Name", crate::field::TextField::new(&input)).error(Some("Names can't contain spaces."));
+                let spec = DialogSpec::new("Rename asset", body, Verb::new("Rename"), |_, _| {})
+                    .subtitle("weapon · ar_standard_mp")
+                    .blocked(Some("Fix the name first".into()));
+                stage(crate::dialog::preview(spec, cx))
+            },
+        },
+    ]
+}

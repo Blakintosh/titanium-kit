@@ -334,7 +334,7 @@ impl NotePicker {
             .role(Role::ListBox)
             .aria_label("Actions")
             .w(width)
-            .text_size(px(12.))
+            .text_size(px(crate::tokens::Text::Caption.size_px()))
             .text_color(p.fg.hsla())
             .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
                 if !this.bounds.contains(&event.position) {
@@ -359,7 +359,7 @@ impl NotePicker {
                     .items_end()
                     .pb(px(3.))
                     .px(px(12.))
-                    .text_size(px(11.))
+                    .text_size(px(crate::tokens::Text::Micro.size_px()))
                     .text_color(p.subtle.hsla())
                     .child(g.clone())
                     .into_any_element(),
@@ -378,7 +378,7 @@ impl NotePicker {
                         .items_center()
                         .px(px(8.))
                         .mx(px(4.))
-                        .rounded(crate::tokens::Radius::Sm.px())
+                        .rounded(crate::tokens::Radius::Xs.px())
                         .cursor_pointer()
                         .child(div().truncate().child(self.labels[a].clone()))
                         .on_mouse_down(

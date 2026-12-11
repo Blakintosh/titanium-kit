@@ -18,11 +18,21 @@ use gpui_kit::{
     EventEmitter, FocusHandle, Focusable, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, InteractiveElement,
     IntoElement, KeyBinding, Keystroke, LayoutId, MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Position, Render,
     Role, SharedString, StatefulInteractiveElement, Style, StyleRefinement, Styled, Subscription, WeakEntity, Window, anchored,
-    deferred, div, hsla, point, px, BoxShadow,
+    deferred, div, px,
 };
 
+use crate::elevation::{Elevate as _, Elevation};
 use crate::menu::MenuEntry;
 use crate::theme::Theme;
+use crate::tokens::{Radius, Text};
+
+/// A line's height. Headers are a little shorter and sit their label on the bottom, close to what they head.
+const LINE: f32 = 26.;
+const HEADER: f32 = 24.;
+/// How far the lines sit in from the surface's rim, all round, so a highlight never meets the rounded corner.
+pub(crate) const INSET: f32 = 4.;
+/// The submenu's first line lines up with the line it hangs from: back by the rim and the inset.
+const SUB_SHIFT: f32 = 1. + INSET;
 
 const CONTEXT: &str = "TiMenu";
 
@@ -105,6 +115,12 @@ impl MenuView {
 
     pub(crate) fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    /// Draws line `ix` highlighted without opening anything, for the gallery's menu at rest.
+    pub(crate) fn highlighted(mut self, ix: usize) -> Self {
+        self.selected = Some(ix);
+        self
     }
 
     fn clickable(entry: &MenuEntry) -> bool {
@@ -341,19 +357,14 @@ impl Render for MenuView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.submenu_side(window);
         let p = Theme::get(cx).palette;
-        let (fg, muted, hover, border, overlay) = (
-            Theme::hsla(p.fg),
-            Theme::hsla(p.muted),
-            Theme::hsla(p.hover),
-            Theme::hsla(p.border),
-            Theme::hsla(p.overlay),
-        );
+        let (fg, muted, subtle, hover, border) =
+            (Theme::hsla(p.fg), Theme::hsla(p.muted), Theme::hsla(p.subtle), Theme::hsla(p.hover), Theme::hsla(p.border));
         let view = cx.entity();
         let has_icon_column = self.entries.iter().any(|e| matches!(e, MenuEntry::Item { checked: true, .. } | MenuEntry::Item { icon: Some(_), .. }));
         let last = self.entries.len().saturating_sub(1);
         let entries = self.entries.clone();
 
-        let mut items = div().id("items").flex().flex_col().p_1().gap_y_0p5().min_w(px(128.)).max_w(px(500.));
+        let mut items = div().id("items").flex().flex_col().p(px(INSET)).gap_y(px(1.)).min_w(px(160.)).max_w(px(500.));
         for (ix, entry) in entries.iter().enumerate() {
             // The last line is dropped if it is a separator.
             if ix == last && matches!(entry, MenuEntry::Separator) {
@@ -368,11 +379,12 @@ impl Render for MenuView {
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap_x_1()
+                .gap_x_2()
                 .px(px(8.))
                 .py_0()
-                .text_sm()
-                .rounded(crate::tokens::Radius::Sm.px())
+                .text_size(px(Text::Body.size_px()))
+                .line_height(px(Text::Body.line_px()))
+                .rounded(Radius::Xs.px())
                 .text_color(fg);
             let hoverable = Self::clickable(entry);
             let row = if hoverable {
@@ -404,27 +416,33 @@ impl Render for MenuView {
                 row
             };
             let icon_slot = |icon: Option<AnyElement>| -> Option<AnyElement> {
-                has_icon_column.then(|| icon.unwrap_or_else(|| div().size(px(12.)).flex_none().into_any_element()))
+                // One column for ticks, dots and glyphs, the same width on every line, so labels start together.
+                has_icon_column.then(|| div().size(px(14.)).flex_none().flex().items_center().justify_center().children(icon).into_any_element())
             };
             let row = match entry {
+                // A quiet hairline across the lines' own width: inset like the highlights, never touching the rim.
                 MenuEntry::Separator => div()
                     .id(("menu-sep", ix))
-                    .h_auto()
-                    .p_0()
-                    .my_0p5()
-                    .mx(px(-4.))
-                    .border_b(px(2.))
-                    .border_color(border)
+                    .flex_none()
+                    .py(px(3.))
+                    .px(px(4.))
+                    .child(div().h(px(1.)).bg(border))
                     .into_any_element(),
                 MenuEntry::Header(label) => row
-                    .text_color(muted)
+                    .h(px(HEADER))
+                    .items_end()
+                    .pb(px(3.))
+                    .text_color(subtle)
+                    .text_size(px(Text::Micro.size_px()))
+                    .line_height(px(Text::Micro.line_px()))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .cursor_default()
                     .aria_label(label.clone())
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap_x_1()
+                            .gap_x_2()
                             .children(icon_slot(None))
                             .child(div().flex_1().child(label.clone())),
                     )
@@ -450,7 +468,7 @@ impl Render for MenuView {
                         None
                     };
                     let key = keys.as_ref().and_then(|a| self.binding(a.as_ref(), window, cx));
-                    let mono = crate::tokens::Text::MonoSmall.metrics().3;
+                    let mono = Text::MonoSmall.metrics().3;
                     let text = match detail {
                         Some(detail) => div()
                             .flex()
@@ -461,17 +479,19 @@ impl Render for MenuView {
                             .into_any_element(),
                         None => div().child(name.clone()).into_any_element(),
                     };
-                    row.h(px(26.))
-                        .when_disabled(disabled.is_some(), muted)
+                    // Shortcuts sit right-aligned in the column the submenu chevrons use, quiet and in the data face.
+                    row.h(px(LINE))
+                        .when_disabled(disabled.is_some(), subtle)
                         .aria_label(name)
                         .child(
                             div()
                                 .flex()
+                                .flex_1()
                                 .items_center()
-                                .gap_x_1()
+                                .gap_x_2()
                                 .children(icon_slot(mark))
-                                .child(div().flex().w_full().gap_3().items_center().justify_between().child(text).children(key.map(|k| {
-                                    div().text_color(muted).text_size(px(10.5)).font_family(mono.family()).child(k)
+                                .child(div().flex().flex_1().gap_6().items_center().justify_between().child(text).children(key.map(|k| {
+                                    div().flex_none().text_color(subtle).text_size(px(Text::Micro.size_px())).font_family(mono.family()).child(k)
                                 }))),
                         )
                         .into_any_element()
@@ -482,20 +502,20 @@ impl Render for MenuView {
                         // The row's own click would close the menu after the line's handler ran: stop it here.
                         line = div().w_full().child(line).on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation()).into_any_element();
                     }
-                    row.child(div().flex().flex_1().min_h(px(26.)).items_center().gap_x_1().children(icon_slot(None)).child(line))
+                    row.child(div().flex().flex_1().min_h(px(LINE)).items_center().gap_x_2().children(icon_slot(None)).child(line))
                         .into_any_element()
                 }
                 MenuEntry::Submenu { label, .. } => {
                     let mut row = row.aria_label(label.clone()).items_start().child(
-                        div().flex().min_h(px(26.)).size_full().items_center().gap_x_1().children(icon_slot(None)).child(
+                        div().flex().min_h(px(LINE)).size_full().items_center().gap_x_2().children(icon_slot(None)).child(
                             div()
                                 .flex()
                                 .flex_1()
-                                .gap_2()
+                                .gap_6()
                                 .items_center()
                                 .justify_between()
                                 .child(label.clone())
-                                .child(crate::icon::Icon::ChevronRight.xsmall().text_color(muted)),
+                                .child(crate::icon::Icon::ChevronRight.xsmall().text_color(if selected { fg } else { subtle })),
                         ),
                     );
                     if let Some((open, child)) = &self.submenu
@@ -539,30 +559,18 @@ impl Render for MenuView {
             .on_action(cx.listener(Self::confirm))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| this.dismiss(&Cancel, window, cx)))
             .on_mouse_down_out(cx.listener(Self::mouse_down_out))
-            .bg(overlay)
+            .elevated(Elevation::Popover, cx)
             .text_color(fg)
-            .shadow(surface_shadow(Theme::hsla(p.fg).opacity(0.1)))
-            .rounded(crate::tokens::Radius::Md.px())
             .relative()
             .occlude()
             .child(items.on_prepaint(move |bounds, _, cx| view.update(cx, |menu, _| menu.bounds = bounds)))
     }
 }
 
-/// The hairline ring plus the two soft layers every popup surface wears (Kit's `popover_style`, which this replaces).
-pub(crate) fn surface_shadow(ring: gpui_kit::Hsla) -> Vec<BoxShadow> {
-    let ink = hsla(0., 0., 0., 0.1);
-    vec![
-        BoxShadow { color: ring, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(1.), inset: false },
-        BoxShadow { color: ink, offset: point(px(0.), px(4.)), blur_radius: px(3.), spread_radius: px(-1.), inset: false },
-        BoxShadow { color: ink, offset: point(px(0.), px(2.)), blur_radius: px(2.), spread_radius: px(-2.), inset: false },
-    ]
-}
-
 /// Small conditional styling the menu's rows share.
 trait RowStyle: Sized {
     fn when_selected(self, selected: bool, bg: gpui_kit::Hsla, fg: gpui_kit::Hsla) -> Self;
-    fn when_disabled(self, disabled: bool, muted: gpui_kit::Hsla) -> Self;
+    fn when_disabled(self, disabled: bool, subtle: gpui_kit::Hsla) -> Self;
     fn when_bottom(self, bottom: bool) -> Self;
 }
 
@@ -572,12 +580,12 @@ impl<T: Styled + InteractiveElement + Sized> RowStyle for T {
         if selected { this.bg(bg).text_color(fg) } else { this }
     }
 
-    fn when_disabled(self, disabled: bool, muted: gpui_kit::Hsla) -> Self {
-        if disabled { self.text_color(muted) } else { self }
+    fn when_disabled(self, disabled: bool, subtle: gpui_kit::Hsla) -> Self {
+        if disabled { self.text_color(subtle).cursor_default() } else { self }
     }
 
     fn when_bottom(self, bottom: bool) -> Self {
-        if bottom { self.bottom_0() } else { self.top_neg_1() }
+        if bottom { self.bottom(px(-SUB_SHIFT)) } else { self.top(px(-SUB_SHIFT)) }
     }
 }
 
@@ -678,7 +686,7 @@ pub(crate) trait ContextMenuExt: InteractiveElement + ParentElement + Styled + S
             .clone()
             .map(|id| ElementId::Name(format!("context-menu-{id:?}").into()))
             .unwrap_or_else(|| ElementId::CodeLocation(*caller));
-        ContextMenu { id, element: Some(self), entries, ignore_style: StyleRefinement::default(), fallback: false }
+        ContextMenu { id, element: Some(self), entries, ignore_style: StyleRefinement::default(), fallback: false, except: None }
     }
 }
 
@@ -715,6 +723,20 @@ pub(crate) struct ContextMenu<E> {
     entries: MenuSource,
     ignore_style: StyleRefinement,
     fallback: bool,
+    except: Option<MenuExcept>,
+}
+
+/// A part of an element its right-click menu leaves alone (see [`ContextMenu::except`]): the part's bounds, set as it
+/// is drawn.
+pub(crate) type MenuExcept = Rc<Cell<Option<Bounds<Pixels>>>>;
+
+impl<E> ContextMenu<E> {
+    /// A right press inside `zone` doesn't open this menu: what is drawn there has a menu of its own (a text box's
+    /// Cut, Copy and Paste).
+    pub(crate) fn except(mut self, zone: MenuExcept) -> Self {
+        self.except = Some(zone);
+        self
+    }
 }
 
 #[derive(Default)]
@@ -858,12 +880,16 @@ impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<
         let shared = state.shared.clone();
         let entries = self.entries.clone();
         let fallback = self.fallback;
+        let except = self.except.clone();
         if let Some(element) = &mut state.element {
             element.paint(window, cx);
         }
         let hitbox = hitbox.clone();
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
             if phase.bubble() && event.button == MouseButton::Right && hitbox.is_hovered(window) {
+                if except.as_ref().and_then(|zone| zone.get()).is_some_and(|zone| zone.contains(&event.position)) {
+                    return;
+                }
                 if fallback {
                     // Row menus register after this one; decide once the press has reached them all.
                     let (shared, entries, position) = (shared.clone(), entries.clone(), event.position);

@@ -173,6 +173,7 @@ mod placement_tests {
 pub struct TitleBar {
     left: Vec<AnyElement>,
     right: Vec<AnyElement>,
+    center: Option<AnyElement>,
     caption: Option<f32>,
 }
 
@@ -187,6 +188,13 @@ impl TitleBar {
     /// A control at the right end, before the caption buttons. A press on it is a click, never a window drag.
     pub fn right(mut self, child: impl IntoElement) -> Self {
         self.right.push(child.into_any_element());
+        self
+    }
+    /// One control centred on the window's width (a [`crate::titlebar_parts::SearchTrigger`]), not on the room left
+    /// between the left and right slots. A press on it is a click, never a window drag; the bar either side of it still
+    /// drags. When the window is too narrow for it to sit clear of the left and right slots, it narrows, then gives way.
+    pub fn center(mut self, child: impl IntoElement) -> Self {
+        self.center = Some(child.into_any_element());
         self
     }
     /// A bar `size` px high with its own `size` x `size` caption buttons, whose tooltips and names follow the window's
@@ -299,7 +307,7 @@ impl RenderOnce for TitleBar {
                         .window_control_area(gpui_kit::WindowControlArea::Drag)
                         .child(div().ml(px(6.)).mr(px(8.)).text_color(p.fg.hsla()).child(crate::mark::mark(crate::mark::MarkSize::Small, cx)))
                         .children(self.left)
-                        .child(div().flex_1())
+                        .child(gap_with_center(self.center, window, cx))
                         .children(self.right.into_iter().map(occlude)),
                 )
                 .children(buttons)
@@ -314,10 +322,60 @@ impl RenderOnce for TitleBar {
             .pl(px(2.))
             .child(div().ml(px(6.)).mr(px(8.)).text_color(p.fg.hsla()).child(crate::mark::mark(crate::mark::MarkSize::Small, cx)))
             .children(self.left)
-            .child(div().flex_1())
+            .child(gap_with_center(self.center, window, cx))
             .children(self.right.into_iter().map(occlude));
         classic_bar(p, content, window, cx)
     }
+}
+
+/// The narrowest the centre slot gets before its control gives way, and the room kept clear each side of it.
+const CENTER_MIN: f32 = 120.;
+const CENTER_CLEAR: f32 = 12.;
+
+/// The room the centre slot has: centred on the window's middle `mid`, inside the free gap `from`..`to` between the left
+/// and right slots, less `CENTER_CLEAR` each side. `None` when that is under `CENTER_MIN`.
+pub(crate) fn center_room(mid: f32, from: f32, to: f32) -> Option<(f32, f32)> {
+    let half = (mid - from).min(to - mid) - CENTER_CLEAR;
+    (half * 2. >= CENTER_MIN).then_some((mid - half, half * 2.))
+}
+
+/// The free gap between the bar's left and right slots, and the centre control in it. The gap reports where it was
+/// drawn; the control is laid over it centred on the window, from where the gap was last frame, so it never moves the
+/// slots either side of it.
+fn gap_with_center(center: Option<AnyElement>, window: &mut Window, cx: &mut App) -> AnyElement {
+    let Some(center) = center else { return div().flex_1().into_any_element() };
+    let gap: Entity<Option<(f32, f32)>> = window.use_keyed_state("title-bar-center", cx, |_, _| None);
+    let mid = f32::from(window.viewport_size().width) / 2.;
+    let slot = (*gap.read(cx)).and_then(|(from, to)| center_room(mid, from, to).map(|room| (from, room)));
+    let record = gap.clone();
+    div()
+        .relative()
+        .flex_1()
+        .h_full()
+        .min_w_0()
+        .on_prepaint(move |bounds, _, cx| {
+            let now = Some((f32::from(bounds.left()), f32::from(bounds.right())));
+            record.update(cx, |g, cx| {
+                if *g != now {
+                    *g = now;
+                    cx.notify();
+                }
+            });
+        })
+        .children(slot.map(|(from, (left, width))| {
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(px(left - from))
+                .w(px(width))
+                .flex()
+                .items_center()
+                .justify_center()
+                .overflow_hidden()
+                .child(div().flex().min_w_0().occlude().child(center))
+        }))
+        .into_any_element()
 }
 
 /// The caption buttons' names: "Minimize", "Maximize" (or "Restore"), "Close", in the order they are drawn.
@@ -477,7 +535,8 @@ impl Toolbar {
 impl RenderOnce for Toolbar {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = &Theme::get(cx).palette;
-        let border = p.border_strong.hsla();
+        // A hairline between groups, quiet as the panes' own seams.
+        let border = p.border.hsla();
         let mut row = div().flex().flex_none().items_center().h(px(38.)).px(px(8.)).gap(px(2.));
         for (i, group) in self.groups.into_iter().enumerate() {
             if i > 0 {
@@ -489,7 +548,7 @@ impl RenderOnce for Toolbar {
     }
 }
 
-/// A raised content region with a hairline border (`Surface::Card`, `Radius::Xl`).
+/// A raised content region with the pane rim (`Surface::Card`; with all four borders, `Radius::Md` and the pane sheen).
 #[derive(IntoElement)]
 pub struct Card {
     children: Vec<AnyElement>,
@@ -581,14 +640,24 @@ impl RenderOnce for Card {
         let p = &Theme::get(cx).palette;
         let mut d = div().relative().flex().flex_col().min_w_0().min_h_0().overflow_hidden();
         if !self.flat {
+            // A framed pane is a plate on the chassis: the pane rim on every edge it draws, and with all four a
+            // `Radius::Md` chamfer and the pane's sheen (none under a contrast theme, where the rim is the system's edge).
+            let framed = self.borders == Borders::All;
             d = match self.borders {
-                Borders::All => d.border_1().rounded(Radius::Xl.px()),
+                Borders::All => d.border_1().rounded(Radius::Md.px()),
                 Borders::TopBottom => d.border_t_1().border_b_1(),
                 Borders::Sides => d.border_l_1().border_r_1(),
                 Borders::None => d,
             }
-            .border_color(p.border.hsla());
-            d = if self.holed { d.child(crate::holes::surface_around(crate::theme::Surface::Card, Radius::Xl)) } else { d.bg(p.card.hsla()) };
+            .border_color(crate::elevation::pane_rim(cx));
+            d = if self.holed {
+                // The surface is painted around the viewport's hole, so there is nothing for a sheen to sit on.
+                d.child(crate::holes::surface_around(crate::theme::Surface::Card, if framed { Radius::Md } else { Radius::Xl }))
+            } else if framed {
+                d.bg(p.card.hsla()).shadow(crate::elevation::pane_sheen(cx))
+            } else {
+                d.bg(p.card.hsla())
+            };
         }
         if self.grow {
             d = d.flex_1();
@@ -960,7 +1029,7 @@ impl RenderOnce for StatusBar {
             .flex_col()
             .flex_none()
             .border_t_1()
-            .border_color(p.border.hsla())
+            .border_color(crate::elevation::pane_rim(cx))
             .child(line)
             .child({
                 let wrap = self.wrap;
@@ -975,7 +1044,7 @@ impl RenderOnce for StatusBar {
                         .text_ellipsis()
                         .child(crate::primitives::text(crate::tokens::Text::Caption, m).fg(crate::theme::Fg::Subtle))
                         .into_any_element(),
-                    None => crate::primitives::text(crate::tokens::Text::Body, m).into_any_element(),
+                    None => crate::primitives::text(crate::tokens::Text::Body, m).fg(crate::theme::Fg::Muted).into_any_element(),
                 });
                 let right = self.right.map(|r| {
                     let el = div().id("status-right").flex_none().text_color(p.muted.hsla()).child(r);
@@ -1149,23 +1218,30 @@ impl RenderOnce for HoldRegion {
     }
 }
 
-/// A column of content with banners floating over its foot: centred, at most `max_width` wide, `margin` in from the
-/// edges and the bottom. Over the content, never in a row of its own that would shove the panes under the pointer.
+/// A column of content with banners floating over its foot (centred, at most `max_width` wide, `margin` in from the
+/// edges and the bottom) and an optional transient status toast at the bottom-right corner. Over the content, never in
+/// a row of its own that would shove the panes under the pointer.
 #[derive(IntoElement)]
 pub struct BannerHost {
     content: AnyElement,
     banners: Vec<AnyElement>,
+    toast: Option<SharedString>,
     max_width: f32,
     margin: f32,
 }
 
 impl BannerHost {
     pub fn new(content: impl IntoElement) -> Self {
-        BannerHost { content: content.into_any_element(), banners: Vec::new(), max_width: 760., margin: 16. }
+        BannerHost { content: content.into_any_element(), banners: Vec::new(), toast: None, max_width: 760., margin: 16. }
     }
-    /// The banners, newest first, each drawn on a solid card with a shadow.
+    /// The banners, newest first, each on the floating plane: a solid surface with a rim and a shadow.
     pub fn banners(mut self, banners: impl IntoIterator<Item = AnyElement>) -> Self {
         self.banners = banners.into_iter().collect();
+        self
+    }
+    /// A transient status pill floating at the bottom-right corner; `None` or empty draws nothing.
+    pub fn toast(mut self, message: Option<SharedString>) -> Self {
+        self.toast = message.filter(|m| !m.is_empty());
         self
     }
     pub fn max_width(mut self, width: f32) -> Self {
@@ -1180,17 +1256,39 @@ impl BannerHost {
 
 impl RenderOnce for BannerHost {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = Theme::get(cx).palette;
-        let host = div().relative().flex().flex_col().flex_1().min_w_0().min_h_0().child(self.content);
-        if self.banners.is_empty() {
-            return host;
+        use crate::elevation::{Elevate as _, Elevation};
+        let mut host = div().relative().flex().flex_col().flex_1().min_w_0().min_h_0().child(self.content);
+        let has_banners = !self.banners.is_empty();
+        if has_banners {
+            // Each banner floats: a solid overlay under its own tint and the floating plane's shadow. The banner's own
+            // edge, in its intent, is the rim.
+            let (fill, shadow) = (Theme::get(cx).palette.overlay.hsla(), crate::elevation::shadows(Elevation::Popover, cx));
+            let stack = div().flex().flex_col().gap(px(6.)).w_full().max_w(px(self.max_width)).children(
+                self.banners.into_iter().map(|b| div().bg(fill).rounded(Radius::Sm.px()).shadow(shadow.clone()).child(b)),
+            );
+            host = host.child(
+                div().absolute().bottom(px(self.margin)).left(px(self.margin)).right(px(self.margin)).flex().justify_center().child(stack),
+            );
         }
-        let stack = div().flex().flex_col().gap(px(6.)).w_full().max_w(px(self.max_width)).children(
-            self.banners.into_iter().map(|b| div().bg(p.card.hsla()).rounded(Radius::Md.px()).shadow_md().child(b)),
-        );
-        host.child(
-            div().absolute().bottom(px(self.margin)).left(px(self.margin)).right(px(self.margin)).flex().justify_center().child(stack),
-        )
+        if let Some(msg) = self.toast {
+            let bottom = if has_banners { self.margin + 52. } else { self.margin };
+            let pill = div()
+                .id("status-bar")
+                .role(Role::Status)
+                .aria_label("Status")
+                .aria_value(msg.clone())
+                .test_support()
+                .absolute()
+                .bottom(px(bottom))
+                .right(px(self.margin))
+                .max_w(px(420.))
+                .px(px(10.))
+                .py(px(5.))
+                .elevated(Elevation::Popover, cx)
+                .child(crate::primitives::text(crate::tokens::Text::Caption, msg).fg(crate::theme::Fg::Default).truncate());
+            host = host.child(pill);
+        }
+        host
     }
 }
 
@@ -1223,7 +1321,7 @@ impl Popup {
 
 impl RenderOnce for Popup {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = Theme::get(cx).palette;
+        use crate::elevation::{Elevate as _, Elevation};
         let dismiss = self.on_dismiss;
         let (left, right) = (dismiss.clone(), dismiss);
         let named = div()
@@ -1237,11 +1335,8 @@ impl RenderOnce for Popup {
             .top(px(self.at.1))
             .w(px(self.width))
             .p(px(14.))
-            .bg(p.card.hsla())
-            .border_1()
-            .border_color(p.border.hsla())
-            .rounded(Radius::Lg.px())
-            .shadow_md()
+            // A popover on the floating plane: rounded, rimmed and lifted off the panes under it.
+            .elevated(Elevation::Popover, cx)
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())

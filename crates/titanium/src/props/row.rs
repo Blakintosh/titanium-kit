@@ -10,8 +10,12 @@ use gpui_kit::{
 
 use crate::button::IconButton;
 use crate::icon::Icon;
+use crate::menu::MenuEntry;
+use crate::menu_view::ContextMenuExt as _;
+use gpui_kit::base::ElementExt as _;
 use crate::theme::Theme;
-use crate::tokens::{ControlSize, Space, Text, Width};
+use crate::tokens::{ControlSize, Radius, Space, Text, Width};
+use gpui_kit::AnimationExt as _;
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 type FocusOf = Rc<dyn Fn(&App) -> FocusHandle>;
@@ -117,9 +121,18 @@ pub struct PropertyRow {
     wide: bool,
     bare: bool,
     own_hover: bool,
+    menu: Vec<MenuEntry>,
+    flash: Option<u64>,
 }
 
 impl PropertyRow {
+    /// A one-line row's height, which a virtual list of rows counts on. A `tall` row is at least this.
+    pub const HEIGHT: f32 = 32.;
+    /// The readable measure: the most a row's highlight and content take, however wide the pane. A form in a pane
+    /// wider than this paints no stripe across the empty space at the right; a narrower one uses its whole width.
+    /// The section heading's hairline stops here too.
+    pub const MEASURE: f32 = 960.;
+
     /// `label_width` is the label column's width, the same for every row of a form (a `Width`, or a fitted
     /// [`LabelColumn`]).
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, label_width: impl Into<LabelColumn>) -> Self {
@@ -145,6 +158,8 @@ impl PropertyRow {
             wide: false,
             bare: false,
             own_hover: false,
+            menu: Vec::new(),
+            flash: None,
         }
     }
 
@@ -283,6 +298,26 @@ impl PropertyRow {
         self
     }
 
+    /// The row's right-click menu; no entries, no menu. The right press selects the row too (see [`Self::on_select`]).
+    /// The value editor keeps its own menu (a text box's Cut, Copy and Paste): this one opens from the rest of the
+    /// row.
+    pub fn menu(mut self, entries: Vec<MenuEntry>) -> Self {
+        self.menu = entries;
+        self
+    }
+
+    /// Flash the row once for `pulse`: an accent wash that fades out over 800 ms, to show where a jump landed ("go to
+    /// property"). Keep a counter, bump it on each jump and pass it to the row jumped to; the flash plays the first
+    /// time the row is drawn with a new value and never again for that value, so passing it on every frame is right.
+    ///
+    /// The flash never moves anything (it is a layer behind the row). A row a virtual list drops and draws again
+    /// before the flash ends picks up partway through its fade; one that comes back after it ended stays plain. With
+    /// "Animation effects" off, or under a contrast theme, there is no flash.
+    pub fn flash(mut self, pulse: u64) -> Self {
+        self.flash = Some(pulse);
+        self
+    }
+
     /// A press anywhere on the row selects it.
     pub fn on_select(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_select = Some(Rc::new(handler));
@@ -290,17 +325,10 @@ impl PropertyRow {
     }
 }
 
-impl RenderOnce for PropertyRow {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = Theme::get(cx).palette;
-        let changed = self.was.is_some();
-        let bar = match (&self.problem, changed) {
-            (Some(_), _) => Some(p.danger),
-            (None, true) => Some(p.caution),
-            (None, false) => None,
-        };
-        let (size, line, _, face) = Text::Body.metrics();
-
+impl PropertyRow {
+    /// The label column: the label in its ink, the tooltip, and a click that selects the row and puts the keyboard in
+    /// the editor.
+    fn label_column(&self, ink: crate::color::Oklch) -> impl IntoElement + use<> {
         let focus_editor = self.editor.as_ref().and_then(|(_, f)| f.clone());
         let select = self.on_select.clone();
         let mut label = div()
@@ -312,12 +340,12 @@ impl RenderOnce for PropertyRow {
             .w(px(self.label_width.px()))
             .max_w(gpui_kit::relative(LabelColumn::NARROW_SHARE))
             .min_w(px(LabelColumn::NARROW_MIN))
-            .h(px(32.))
+            .h(px(PropertyRow::HEIGHT))
             .flex()
             .items_center()
             .pl(Space::S3.px())
             .pr(Space::S2.px())
-            .text_color(if self.disabled.is_some() { p.muted.hsla() } else { p.fg.hsla() })
+            .text_color(ink.hsla())
             .child(div().truncate().child(self.label.clone()))
             .on_click(move |_, window, cx| {
                 if let Some(select) = &select {
@@ -335,7 +363,24 @@ impl RenderOnce for PropertyRow {
         if let Some(tip) = tip {
             label = label.tooltip(super::tip(tip));
         }
+        label
+    }
+}
 
+impl RenderOnce for PropertyRow {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = Theme::get(cx).palette;
+        let forced = crate::theme::forced_colors(cx);
+        let changed = self.was.is_some();
+        let look = Look::of(self.problem.is_some(), changed, self.selected, self.disabled.is_some(), self.inherited);
+        let bar = look.bar.map(|role| role.of(&p));
+        let (size, line, _, face) = Text::Body.metrics();
+
+        let label = self.label_column(look.label.of(&p));
+
+        // Where the editor is drawn: the row's own menu leaves a right press there to the editor.
+        let editor_zone: crate::menu_view::MenuExcept = Rc::default();
+        let zone = editor_zone.clone();
         let was = self.was.clone().filter(|_| self.strike).map(|was| struck(was, cx));
         let value = div()
             .flex_1()
@@ -345,7 +390,8 @@ impl RenderOnce for PropertyRow {
             .items_center()
             .gap(Space::S2.px())
             .children(self.editor.map(|(editor, _)| {
-                let slot = div().id("value").flex_1().min_w_0().child(editor);
+                let zone = zone.clone();
+                let slot = div().id("value").flex_1().min_w_0().on_prepaint(move |bounds, _, _| zone.set(Some(bounds))).child(editor);
                 match self.disabled.clone().filter(|_| self.read_only) {
                     Some(reason) => slot.tooltip(super::tip(reason)).into_any_element(),
                     None => slot.into_any_element(),
@@ -372,7 +418,31 @@ impl RenderOnce for PropertyRow {
                 .size(ControlSize::Compact)
                 .on_click(move |_, window, cx| use_parent(window, cx))
         });
-        let slot = |button: Option<IconButton>| div().flex_none().w(px(24.)).h(px(32.)).flex().items_center().justify_center().children(button);
+        let slot = |button: Option<IconButton>| {
+            div().flex_none().w(px(24.)).h(px(PropertyRow::HEIGHT)).flex().items_center().justify_center().children(button)
+        };
+
+        // With "Animation effects" off, or under a contrast theme, a jump lands without a flash.
+        let flash = self.flash.filter(|_| !forced && !cx.reduce_motion());
+        let flash = flash.map(|pulse| (pulse, cx.default_global::<Flashes>().start(&self.id, pulse)));
+        let plate = plate(look, self.selected, self.own_hover, flash, forced, cx);
+        // The state bar sits on the highlight's left edge, square and crisp.
+        let bar = div().absolute().left(Space::S1.px()).top(px(4.)).bottom(px(4.)).w(px(3.)).when_some_bg(bar);
+
+        // The content keeps to the measure too, so the label column and the editor slot line up with the highlight.
+        let mut content = div()
+            .flex_1()
+            .min_w_0()
+            .max_w(px(PropertyRow::MEASURE))
+            .flex()
+            .pr(Space::S1.px())
+            .gap(Space::S1.px())
+            .children((!self.bare).then_some(label))
+            .child(value)
+            .child(mark_slot)
+            .child(slot(undo))
+            .child(slot(use_parent));
+        content = if self.tall { content.items_start().py(px(2.)) } else { content.h(px(PropertyRow::HEIGHT)).items_center() };
 
         let select = self.on_select;
         let mut row = div()
@@ -381,39 +451,186 @@ impl RenderOnce for PropertyRow {
             .aria_label(self.label)
             .aria_selected(self.selected)
             .test_support()
+            .group(super::ROW_GROUP)
             .relative()
             .w_full()
-            .min_h(px(32.))
+            .min_h(px(PropertyRow::HEIGHT))
             .flex()
-            .pr(Space::S1.px())
-            .gap(Space::S1.px())
             .text_size(size)
             .line_height(line)
             .font_family(face.family())
-            .child(div().absolute().left_0().top(px(4.)).bottom(px(4.)).w(px(3.)).when_some_bg(bar))
-            .children((!self.bare).then_some(label))
-            .child(value)
-            .child(mark_slot)
-            .child(slot(undo))
-            .child(slot(use_parent));
-        row = if self.tall { row.items_start().py(px(2.)) } else { row.h(px(32.)).items_center() };
-        row = if self.selected {
-            row.bg(p.accent.with_alpha(0.15).hsla())
-        } else if self.own_hover {
-            row
-        } else {
-            row.hover(move |s| s.bg(p.hover.with_alpha(0.5).hsla()))
-        };
+            // Values read in full ink against the quieter labels; an editor that draws its own text keeps its colour.
+            .text_color(p.fg.hsla())
+            .child(plate)
+            .child(bar)
+            .child(content);
+        if !self.tall {
+            row = row.h(px(PropertyRow::HEIGHT));
+        }
         if let Some(select) = select {
+            if !self.menu.is_empty() {
+                let select = select.clone();
+                row = row.on_mouse_down(MouseButton::Right, move |_, window, cx| select(window, cx));
+            }
             row = row.on_mouse_down(MouseButton::Left, move |_, window, cx| select(window, cx));
         }
-        row
+        if self.menu.is_empty() { row.into_any_element() } else { row.context_menu(Rc::new(self.menu)).except(editor_zone).into_any_element() }
     }
 }
 
 /// The value column's width: 360 px, 640 for a compound row (AP-PROP-02).
 const VALUE_WIDTH: f32 = 360.;
 const VALUE_WIDE: f32 = 640.;
+
+/// How strongly a hovered row lifts: a whisper of the hover surface.
+const HOVER_ALPHA: f32 = 0.5;
+/// The selected row's wash. With the accent bar it reads as selected without a box.
+const SELECTED_WASH: f32 = 0.10;
+/// A changed row's warm tint, under its caution bar.
+const CHANGED_WASH: f32 = 0.05;
+/// A row with a problem: a touch stronger than changed, which it wins over.
+const PROBLEM_WASH: f32 = 0.06;
+
+/// How long an arrival flash takes to fade out.
+const FLASH: std::time::Duration = std::time::Duration::from_millis(800);
+/// The flash's opening strength: the accent at this alpha, fading to nothing.
+const FLASH_PEAK: f32 = 0.28;
+
+/// One colour role a row's state paints with, at an alpha for a wash.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Paint {
+    Fg,
+    Muted,
+    Subtle,
+    Accent(f32),
+    Caution(f32),
+    Danger(f32),
+}
+
+impl Paint {
+    fn of(self, p: &crate::theme::Palette) -> crate::color::Oklch {
+        match self {
+            Paint::Fg => p.fg,
+            Paint::Muted => p.muted,
+            Paint::Subtle => p.subtle,
+            Paint::Accent(a) => p.accent.with_alpha(a),
+            Paint::Caution(a) => p.caution.with_alpha(a),
+            Paint::Danger(a) => p.danger.with_alpha(a),
+        }
+    }
+}
+
+/// How a row's state reads: its label's ink, its left bar and its wash.
+///
+/// Labels recede so values carry the row: `muted`, lifted to `fg` when the row is selected, changed or has a problem
+/// (the rows that want a look). A value inherited from the parent chain is quieter than one the asset sets itself: its
+/// label is `subtle` (the editor shows the value quietly too), so an asset's own overrides stand out among the rows it
+/// inherits. A disabled row is `subtle` whatever else it is. `subtle` holds WCAG AA on the card, the sunken well and a
+/// hovered row in every theme (the tests below check it).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Look {
+    label: Paint,
+    bar: Option<Paint>,
+    wash: Option<Paint>,
+}
+
+impl Look {
+    fn of(problem: bool, changed: bool, selected: bool, disabled: bool, inherited: bool) -> Look {
+        let label = if disabled {
+            Paint::Subtle
+        } else if selected || changed || problem {
+            Paint::Fg
+        } else if inherited {
+            Paint::Subtle
+        } else {
+            Paint::Muted
+        };
+        let bar = if problem {
+            Some(Paint::Danger(1.))
+        } else if changed {
+            Some(Paint::Caution(1.))
+        } else if selected {
+            Some(Paint::Accent(1.))
+        } else {
+            None
+        };
+        let wash = if selected {
+            Some(Paint::Accent(SELECTED_WASH))
+        } else if problem {
+            Some(Paint::Danger(PROBLEM_WASH))
+        } else if changed {
+            Some(Paint::Caution(CHANGED_WASH))
+        } else {
+            None
+        };
+        Look { label, bar, wash }
+    }
+}
+
+/// What a row paints behind itself, inset and capped at the measure so a wide pane shows no ribbon: its state's wash,
+/// the hover whisper and the arrival flash. Painted first, so the content sits over it; none of it takes part in
+/// layout.
+fn plate(look: Look, selected: bool, own_hover: bool, flash: Option<(u64, std::time::Instant)>, forced: bool, cx: &App) -> gpui_kit::Div {
+    let p = Theme::get(cx).palette;
+    let mut plate = div().absolute().left_0().top_0().bottom_0().w_full().max_w(px(PropertyRow::MEASURE));
+    if !forced {
+        if let Some(wash) = look.wash {
+            plate = plate.child(highlight().bg(wash.of(&p).hsla()));
+        }
+        if !selected && !own_hover {
+            let hover = p.hover.with_alpha(HOVER_ALPHA).hsla();
+            plate = plate.child(highlight().group_hover(super::ROW_GROUP, move |s| s.bg(hover)));
+        }
+        if let Some((pulse, start)) = flash.filter(|(_, start)| start.elapsed() < FLASH) {
+            let accent = p.accent;
+            plate = plate.child(highlight().with_animation(("flash", pulse), gpui_kit::Animation::new(FLASH), move |layer, _| {
+                // The fade is read off the clock the flash started on, not the animation's own, so a row the list
+                // drops and draws again mid-flash picks up where it was rather than starting over.
+                layer.bg(accent.with_alpha(flash_alpha(start.elapsed())).hsla())
+            }));
+        }
+    } else if selected {
+        // A contrast theme has no tints: the selection is the system's highlight as an edge.
+        plate = plate.child(highlight().border_1().border_color(p.accent.hsla()));
+    }
+    plate
+}
+
+/// One layer of the row's highlight: inset a pixel from the row's top and bottom and 4 px from its sides, rounded.
+fn highlight() -> gpui_kit::Div {
+    div().absolute().top(px(1.)).bottom(px(1.)).left(Space::S1.px()).right(Space::S1.px()).rounded(Radius::Xs.px())
+}
+
+/// The flashes started so far: which row, its pulse, and when it started. A row's newer pulse replaces its entry, and
+/// the oldest go past a handful, so it stays small. An app global rather than a thread-local: a hot patch reaches a
+/// thread-local of the crate being edited through the wrong slot (T-012).
+#[derive(Default)]
+struct Flashes(Vec<(ElementId, u64, std::time::Instant)>);
+
+impl gpui_kit::Global for Flashes {}
+
+impl Flashes {
+    /// When the flash for `pulse` on row `id` started: now, the first time this pair is drawn.
+    fn start(&mut self, id: &ElementId, pulse: u64) -> std::time::Instant {
+        if let Some((_, _, start)) = self.0.iter().find(|(row, p, _)| row == id && *p == pulse) {
+            return *start;
+        }
+        let now = std::time::Instant::now();
+        self.0.retain(|(row, _, _)| row != id);
+        if self.0.len() >= 16 {
+            self.0.remove(0);
+        }
+        self.0.push((id.clone(), pulse, now));
+        now
+    }
+}
+
+/// The flash's alpha `elapsed` after it started: the peak, easing out to nothing (quadratic, so it fades fast at first
+/// and settles gently).
+fn flash_alpha(elapsed: std::time::Duration) -> f32 {
+    let x = (elapsed.as_secs_f32() / FLASH.as_secs_f32()).clamp(0., 1.);
+    FLASH_PEAK * (1. - x) * (1. - x)
+}
 
 /// The label's tooltip line for a value that comes from the parent chain.
 const INHERITED: &str = "Inherited — matches the parent chain value.";
@@ -493,7 +710,94 @@ impl<E: gpui_kit::StatefulInteractiveElement> WhenSomeHint for E {}
 
 #[cfg(test)]
 mod tests {
-    use super::{LabelColumn, PropertyRow};
+    use super::{FLASH, FLASH_PEAK, Flashes, HOVER_ALPHA, LabelColumn, Look, Paint, PropertyRow, flash_alpha};
+    use crate::color::Oklch;
+
+    /// WCAG 2 contrast of `ink` on `ground`.
+    fn ratio(ink: Oklch, ground: Oklch) -> f32 {
+        let lum = |c: Oklch| {
+            let [r, g, b] = c.srgb().map(|v| if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) });
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        };
+        let (x, y) = (lum(ink), lum(ground));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    /// `top` at `alpha` over `under`, mixed as the screen does (in encoded sRGB), back to a colour.
+    fn over(top: Oklch, alpha: f32, under: Oklch) -> Oklch {
+        let (t, u) = (top.srgb(), under.srgb());
+        let mix = [0, 1, 2].map(|i| ((t[i] * alpha + u[i] * (1. - alpha)) * 255.).round() as u8);
+        Oklch::from_srgb8(mix)
+    }
+
+    #[test]
+    fn labels_recede_and_lift_with_the_row() {
+        let plain = Look::of(false, false, false, false, false);
+        assert_eq!((plain.label, plain.bar, plain.wash), (Paint::Muted, None, None));
+        assert_eq!(Look::of(false, false, false, false, true).label, Paint::Subtle, "inherited is quieter than set");
+        assert_eq!(Look::of(false, true, false, false, true).label, Paint::Fg, "a change lifts the label");
+        assert_eq!(Look::of(false, false, true, false, false).label, Paint::Fg, "so does selection");
+        assert_eq!(Look::of(false, true, true, true, false).label, Paint::Subtle, "disabled stays quiet");
+    }
+
+    #[test]
+    fn a_problem_wins_over_a_change_and_selection_keeps_its_bar_colour_to_the_state() {
+        let both = Look::of(true, true, false, false, false);
+        assert_eq!(both.bar, Some(Paint::Danger(1.)));
+        assert!(matches!(both.wash, Some(Paint::Danger(_))));
+        let changed = Look::of(false, true, false, false, false);
+        assert_eq!(changed.bar, Some(Paint::Caution(1.)));
+        assert!(matches!(changed.wash, Some(Paint::Caution(a)) if a <= 0.06));
+        let selected = Look::of(false, false, true, false, false);
+        assert_eq!(selected.bar, Some(Paint::Accent(1.)));
+        assert!(matches!(selected.wash, Some(Paint::Accent(a)) if (0.10..=0.14).contains(&a)));
+        assert_eq!(Look::of(false, true, true, false, false).bar, Some(Paint::Caution(1.)), "the state bar outranks the selection's");
+    }
+
+    /// Every label ink a row uses holds WCAG AA (4.5:1) on the card, the sunken well, a hovered row and a changed row,
+    /// in every theme.
+    #[test]
+    fn every_label_ink_is_aa_on_every_ground_a_row_sits_on() {
+        let mut failures = Vec::new();
+        for (id, p) in crate::theme::palettes() {
+            for (base_name, base) in [("card", p.card), ("sunken", p.sunken), ("base", p.base)] {
+                let grounds = [
+                    ("plain", base),
+                    ("hovered", over(p.hover, HOVER_ALPHA, base)),
+                    ("changed", over(p.caution, super::CHANGED_WASH, base)),
+                    ("problem", over(p.danger, super::PROBLEM_WASH, base)),
+                ];
+                for (ground_name, ground) in grounds {
+                    for (ink_name, ink) in [("muted", Paint::Muted), ("subtle", Paint::Subtle)] {
+                        let r = ratio(ink.of(p), ground);
+                        if r < 4.5 {
+                            failures.push(format!("{}: {ink_name} on {ground_name} {base_name} is {r:.2}:1", id.name()));
+                        }
+                    }
+                }
+                let selected = over(p.accent, super::SELECTED_WASH, base);
+                let r = ratio(p.fg, selected);
+                if r < 7. {
+                    failures.push(format!("{}: fg on a selected row over {base_name} is {r:.2}:1", id.name()));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn a_flash_fades_from_its_peak_to_nothing_and_plays_once_per_pulse() {
+        assert!((flash_alpha(std::time::Duration::ZERO) - FLASH_PEAK).abs() < 1e-6);
+        assert!(flash_alpha(FLASH / 2) < FLASH_PEAK / 2.);
+        assert_eq!(flash_alpha(FLASH), 0.);
+        assert_eq!(flash_alpha(FLASH * 3), 0.);
+        let row = gpui_kit::ElementId::from(("prop", 7usize));
+        let mut flashes = Flashes::default();
+        let first = flashes.start(&row, 1);
+        assert_eq!(flashes.start(&row, 1), first, "the same pulse keeps its start");
+        assert!(flashes.start(&row, 2) >= first, "a new pulse starts again");
+        assert_eq!(flashes.0.len(), 1, "a row keeps one entry");
+    }
 
     #[test]
     fn the_label_column_fits_the_widest_label_plus_12_between_140_and_300() {

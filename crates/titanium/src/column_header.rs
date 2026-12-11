@@ -73,8 +73,8 @@ impl RenderOnce for ColumnHeader {
         let (min, max) = (self.min, self.max);
         let cells = self.labels.into_iter().enumerate().map(|(i, label)| {
             let width = self.widths.get(i).copied().unwrap_or(120.);
+            // No line at rest: the labels' own spacing sets the columns apart, and the handle lights under the pointer.
             let mut handle = Splitter::new(SharedString::from(format!("{}-handle-{i}", self.id)), Edge::Leading, width, min, max)
-                .hairline()
                 .label(SharedString::from(format!("Resize the {label} column")));
             if let Some(resize) = self.on_resize.clone() {
                 handle = handle.on_resize(move |w, window, cx| resize(i, clamp_width(w, min, max), window, cx));
@@ -90,7 +90,7 @@ impl RenderOnce for ColumnHeader {
                 .h_full()
                 .flex()
                 .items_center()
-                .child(text(Text::Caption, label).fg(Fg::Muted).truncate())
+                .child(text(Text::Caption, label).fg(Fg::Subtle).truncate())
                 .child(div().absolute().top_0().bottom_0().right(px(-4.)).child(handle))
         }).collect::<Vec<_>>();
         div()

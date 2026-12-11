@@ -17,7 +17,8 @@ use gpui_kit::{
 };
 
 use crate::theme::{Palette, Theme};
-use crate::tokens::{Radius, Text};
+use crate::elevation::{Elevate as _, Elevation};
+use crate::tokens::Text;
 
 /// Each lane's height.
 pub const LANE_HEIGHT: f32 = 13.;
@@ -504,7 +505,7 @@ impl Pointer {
 }
 
 /// The hover tip: every note in the column, one per line, just above it.
-fn tip(column: &StripColumn, notes: &[StripNote], p: &Palette) -> gpui_kit::Div {
+fn tip(column: &StripColumn, notes: &[StripNote], p: &Palette, cx: &App) -> gpui_kit::Div {
     let lines = column.notes.iter().map(|&i| div().child(notes[i].describe.clone()));
     let card = div()
         .occlude()
@@ -512,11 +513,7 @@ fn tip(column: &StripColumn, notes: &[StripNote], p: &Palette) -> gpui_kit::Div 
         .px(px(8.))
         .py(px(4.))
         .max_w(px(480.))
-        .bg(p.overlay.hsla())
-        .border_1()
-        .border_color(p.border.hsla())
-        .rounded(Radius::Md.px())
-        .shadow_md()
+        .elevated(Elevation::Popover, cx)
         .text_size(Text::Caption.metrics().0)
         .text_color(p.fg.hsla())
         .children(lines);
@@ -627,7 +624,7 @@ impl RenderOnce for NoteStrip {
         if s.tip_open
             && let Some(c) = s.hover.and_then(|h| s.columns.get(h))
         {
-            el = el.child(tip(c, &s.notes, &p));
+            el = el.child(tip(c, &s.notes, &p, cx));
         }
         el
     }
@@ -691,12 +688,88 @@ impl Render for StripDemo {
     }
 }
 
-/// Stories: notes in both lanes, a "+N" column, silent ticks, and the empty strip.
+/// The lanes story's scene: `frames` frames across a 560 px pane, two lanes of notes and the playhead at `playhead`.
+fn lanes_scene(frames: u32, playhead: u32) -> (crate::notes::LanesScene, crate::notes::LaneGrid) {
+    use crate::notes::{LaneBand, LaneGrid, LanePill, LanesScene};
+    const LABELS: [&str; 7] = ["0", "20", "40", "60", "80", "100", "120"];
+    let (width, left, top) = (560., 96., 26.);
+    let track = width - left - 12.;
+    let frame_px = track / frames as f32;
+    let x = |f: u32| left + f as f32 * frame_px;
+    let step = if frames > 40 { 20 } else { 5 };
+    let ruler = (0..=frames / step)
+        .filter_map(|i| {
+            let f = i * step;
+            let label = if step == 20 { LABELS.get(i as usize).copied() } else { ["0", "5", "10", "15", "20", "25", "30"].get(i as usize).copied() };
+            label.map(|l| (x(f), SharedString::new_static(l)))
+        })
+        .collect();
+    let pill = |key: &'static str, f: u32, lane: f32, w: f32, read_only: bool, kind| LanePill {
+        key: key.into(),
+        x: x(f),
+        y: lane + 4.,
+        w,
+        h: 20.,
+        text: Some(key.into()),
+        read_only,
+        kind: Some(kind),
+        selected: key == "fire",
+        ..LanePill::default()
+    };
+    let lanes = vec![
+        LaneBand { name: "From anim".into(), top, height: 28., faint: true, ..LaneBand::default() },
+        LaneBand { name: "GDT".into(), top: top + 32., height: 28., ..LaneBand::default() },
+    ];
+    let pills = vec![
+        pill("start", 0, top, 44., true, crate::theme::Kind::A),
+        pill("fire", frames / 4, top, 40., true, crate::theme::Kind::B),
+        pill("wpn_fire_plr", frames / 4 + 1, top + 32., 96., false, crate::theme::Kind::C),
+        pill("wpn_mag_out", frames * 2 / 3, top + 32., 88., false, crate::theme::Kind::D),
+    ];
+    let scene = LanesScene {
+        width,
+        height: top + 64. + 6.,
+        track_left: left,
+        track_width: track,
+        ruler_top: 4.,
+        ruler_height: 18.,
+        bottom: 6.,
+        ruler,
+        lanes,
+        pills,
+        playhead: Some(x(playhead)),
+        ..LanesScene::default()
+    };
+    (scene, LaneGrid::new(left, frame_px, frames))
+}
+
+/// Stories: notes in both lanes, a "+N" column, silent ticks, and the empty strip; the dock's lanes with their frame
+/// grid (every frame, then only every fifth when frames are narrow) and the playhead.
 pub fn stories() -> crate::story::Stories {
-    vec![crate::story::Story {
-        name: "notes/strip",
-        render: |window, cx| window.use_keyed_state("story-note-strip-demo", cx, |_, _| StripDemo { frame: 8. }).into_any_element(),
-    }]
+    vec![
+        crate::story::Story {
+            name: "notes/strip",
+            render: |window, cx| window.use_keyed_state("story-note-strip-demo", cx, |_, _| StripDemo { frame: 8. }).into_any_element(),
+        },
+        crate::story::Story {
+            name: "notes/lanes",
+            render: |window, cx| {
+                let focus = window.use_keyed_state("story-note-lanes-focus", cx, |_, cx| cx.focus_handle()).read(cx).clone();
+                let lanes = |id: &'static str, frames: u32, playhead: u32| {
+                    let (scene, grid) = lanes_scene(frames, playhead);
+                    crate::notes::NoteLanes::new(id, "Notetracks timeline", "", scene, &focus).grid(grid)
+                };
+                div()
+                    .w(px(560.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .child(lanes("story-note-lanes", 30, 11))
+                    .child(lanes("story-note-lanes-long", 120, 70))
+                    .into_any_element()
+            },
+        },
+    ]
 }
 
 #[cfg(test)]

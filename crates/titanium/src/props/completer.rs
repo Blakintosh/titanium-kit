@@ -285,7 +285,7 @@ impl Render for Completer {
                     .items_center()
                     .px(px(8.))
                     .mx(px(4.))
-                    .rounded(crate::tokens::Radius::Sm.px())
+                    .rounded(crate::tokens::Radius::Xs.px())
                     .cursor_pointer()
                     .child(div().flex_1().min_w_0().truncate().font_family(mono.family()).child(name))
                     // The press must not take the caret out of the input.
@@ -307,7 +307,7 @@ impl Render for Completer {
             .aria_label("Completions")
             .test_support()
             .w(self.bounds.size.width.max(px(120.)))
-            .text_size(px(12.5))
+            .text_size(px(crate::tokens::Text::Mono.size_px()))
             .text_color(p.fg.hsla())
             .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
                 // A press in the input itself edits it; the list follows the typing.

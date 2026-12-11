@@ -13,7 +13,7 @@ use gpui_kit::{
 use super::popup::{self, LINE, LINES, ListScroll};
 use crate::icon::Icon;
 use crate::theme::Theme;
-use crate::tokens::{Radius, Text};
+use crate::tokens::{Radius, Text, Width};
 
 /// One option: the value stored, and the label shown when it differs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,6 +74,8 @@ pub struct ChoiceField {
     inherited: bool,
     focus: FocusHandle,
     bounds: Bounds<Pixels>,
+    /// Drawn as a raised control at rest instead of the quiet property-row look (`set_boxed`).
+    boxed: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -87,6 +89,13 @@ impl Focusable for ChoiceField {
 
 /// How long typed letters keep building one prefix.
 const TYPE_AHEAD: Duration = Duration::from_millis(1000);
+/// The narrowest a quiet field gets: room for a short value and its chevron, and a target worth aiming at.
+const QUIET_MIN_WIDTH: f32 = 96.;
+/// The narrowest the open list gets, whatever the field's width.
+const LIST_MIN_WIDTH: f32 = 180.;
+/// What a list row adds around its label: the check column (14) and its gap (6), the row's padding (8 + 8), its
+/// margin (4 + 4), and the card's rim (1 + 1).
+const LIST_ROW_CHROME: f32 = 14. + 6. + 16. + 8. + 2.;
 
 impl ChoiceField {
     pub fn new(
@@ -119,6 +128,7 @@ impl ChoiceField {
             inherited: false,
             focus,
             bounds: Bounds::default(),
+            boxed: false,
             _subscriptions: subscriptions,
         }
     }
@@ -128,6 +138,18 @@ impl ChoiceField {
     pub fn set_inherited(&mut self, inherited: bool, cx: &mut Context<Self>) {
         if self.inherited != inherited {
             self.inherited = inherited;
+            cx.notify();
+        }
+    }
+
+    /// Draws the field as a raised control at rest (a fill, a hairline, the control's edge) across its slot's full
+    /// width, as a drop-down in a dialog reads. Off (the default) it is quiet in a property row: the value and its
+    /// chevron in a faint resting container that fits the value (96 px at least, never wider than the slot, where a
+    /// long value truncates), with the control coming up while the pointer is on the row or the field, the list is
+    /// open or it has focus. Turn it on for a field that sits outside a `PropertyRow`.
+    pub fn set_boxed(&mut self, boxed: bool, cx: &mut Context<Self>) {
+        if self.boxed != boxed {
+            self.boxed = boxed;
             cx.notify();
         }
     }
@@ -269,7 +291,31 @@ impl ChoiceField {
         if self.open { self.close(cx) } else { self.open(cx) }
     }
 
-    fn render_list(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// The width the open list needs for its longest label, in the face each option is drawn in.
+    fn list_fit(&self, window: &Window) -> Pixels {
+        let widest = self
+            .options
+            .iter()
+            .map(|option| {
+                let style = if option.is_data() { Text::Mono } else { Text::Body };
+                let (size, _, weight, face) = style.metrics();
+                let mut font = gpui_kit::font(face.family());
+                font.weight = weight;
+                let run = gpui_kit::TextRun {
+                    len: option.label.len(),
+                    font,
+                    color: gpui_kit::Hsla::default(),
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                f32::from(window.text_system().layout_line(&option.label, size, &[run], None).width)
+            })
+            .fold(0., f32::max);
+        px((widest + LIST_ROW_CHROME).ceil())
+    }
+
+    fn render_list(&mut self, fit: Pixels, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = Theme::get(cx).palette;
         let len = self.options.len();
         let (range, offset) = self.scroll.visible(len);
@@ -290,7 +336,7 @@ impl ChoiceField {
                     .gap(px(6.))
                     .px(px(8.))
                     .mx(px(4.))
-                    .rounded(Radius::Sm.px())
+                    .rounded(Radius::Xs.px())
                     .cursor_pointer()
                     .child(
                         div()
@@ -315,7 +361,9 @@ impl ChoiceField {
                 row.into_any_element()
             })
             .collect();
-        let width = self.bounds.size.width.max(px(180.));
+        // At least the field, at least `LIST_MIN_WIDTH`, and as wide as the longest option (to a picker's width): a
+        // tight trigger in a row still opens a list that can be read.
+        let width = self.bounds.size.width.max(px(LIST_MIN_WIDTH)).max(fit.min(px(Width::Picker430.px())));
         popup::card(cx)
             .id("choice-list")
             .role(Role::ListBox)
@@ -356,9 +404,25 @@ fn find_typed(labels: &[&str], current: Option<usize>, typed: &str) -> Option<us
 }
 
 impl Render for ChoiceField {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Theme::get(cx).palette;
         let enabled = self.disabled.is_none();
+        // A choice is a control that opens a list, so it is raised like a button, not recessed like a well: the
+        // wells in a form take typing, this takes a click. Quiet at rest in a row; up while open or focused.
+        let forced = crate::theme::forced_colors(cx);
+        let focused = enabled && self.focus.is_focused(window);
+        let ring = focused && window.last_input_was_keyboard();
+        let up = self.boxed || self.open || focused || forced;
+        // At rest in a row it still has a container (a faint fill inside a gossamer rim), so the chevron belongs to
+        // something instead of floating in empty space. `up` covers forced colours, which take the plain control.
+        let (rest_bg, rest_edge) = if up {
+            (p.raised.hsla(), p.border.hsla())
+        } else if Theme::get(cx).id.is_dark() {
+            (p.sunken.with_alpha(0.55).hsla(), crate::elevation::pane_rim(cx))
+        } else {
+            (p.raised.with_alpha(0.80).hsla(), crate::elevation::pane_rim(cx))
+        };
+        let edge = if self.open || ring { p.accent.hsla() } else { rest_edge };
         let focus = self.focus.clone().tab_stop(enabled);
         let shown = self.selected.and_then(|i| self.options.get(i));
         let mono = shown.is_none_or(ChoiceOption::is_data);
@@ -390,7 +454,6 @@ impl Render for ChoiceField {
             .test_support()
             .track_focus(&focus)
             .relative()
-            .w_full()
             .h(super::field_height())
             .flex()
             .items_center()
@@ -399,9 +462,10 @@ impl Render for ChoiceField {
             .pr(px(6.))
             .rounded(Radius::Sm.px())
             .border_1()
-            .border_color(if self.open { p.accent.hsla() } else { p.border_strong.hsla() })
+            .border_color(edge)
             .focus_visible(move |s| s.border_color(p.accent.hsla()))
-            .bg(p.raised.hsla())
+            .bg(rest_bg)
+            .when(up && !forced, |d| d.shadow(crate::elevation::control(cx)))
             .text_size(size)
             .line_height(line)
             .font_family(face.family())
@@ -409,21 +473,53 @@ impl Render for ChoiceField {
             .on_prepaint(move |bounds, _, cx| {
                 entity.update(cx, |this, _| this.bounds = bounds);
             })
-            .child(div().flex_1().min_w_0().truncate().child(text))
-            .child(div().flex_none().text_color(p.muted.hsla()).child(Icon::ChevronDown.xsmall()));
+            // The value takes the field's room (a boxed field's width, a quiet one's minimum) and gives it back first.
+            .child(div().flex_grow(1.).flex_shrink(1.).min_w_0().truncate().child(text))
+            // The chevron is part of the control at rest (muted, inside the resting container) and firms up to the
+            // text colour while the pointer is on the row or the list is open.
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(if self.open { p.fg.hsla() } else { p.muted.hsla() })
+                    .group_hover(super::ROW_GROUP, move |s| s.text_color(p.fg.hsla()))
+                    .child(Icon::ChevronDown.xsmall()),
+            );
         if let Some(reason) = self.disabled.clone() {
             field = field.opacity(0.45).tooltip(super::tip(reason));
         } else {
+            let (raised, quiet, strong, hover) = (p.raised.hsla(), p.border.hsla(), p.border_strong.hsla(), p.hover.hsla());
+            let keep_edge = self.open || ring;
             field = field
                 .cursor_pointer()
-                .hover(move |s| s.bg(p.hover.hsla()))
+                .hover(move |s| {
+                    let s = s.bg(hover);
+                    if keep_edge { s } else { s.border_color(strong) }
+                })
+                .when(!up, |d| {
+                    // The row lifts the resting container to the full control: its fill, its hairline and its edge.
+                    let wear = if forced { Vec::new() } else { crate::elevation::control(cx) };
+                    d.group_hover(super::ROW_GROUP, move |s| s.bg(raised).border_color(quiet).shadow(wear.clone()))
+                })
                 .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
                 .on_key_down(cx.listener(Self::key_down));
         }
         if self.open {
-            field = field.child(popup::below(self.render_list(cx)));
+            let fit = self.list_fit(window);
+            field = field.child(popup::below(self.render_list(fit, cx)));
         }
-        field
+        if self.boxed {
+            return field.w_full().into_any_element();
+        }
+        // Quiet in a row, the field fits its value: the chevron sits by the label instead of at the far end of the
+        // value column. It never gets narrower than a short value needs, nor wider than the slot, where a long value
+        // truncates.
+        div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .child(field.flex_initial().min_w(px(QUIET_MIN_WIDTH)).max_w_full())
+            .into_any_element()
     }
 }
 

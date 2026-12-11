@@ -131,7 +131,8 @@ impl RenderOnce for ChipSearchField {
             }
         };
 
-        let chips = self.chips.into_iter().enumerate().map(|(i, chip)| chip_view(i, chip, &p, emit.clone()));
+        let (wash, pressed) = (crate::primitives::neutral_wash(cx), crate::button::pressed_fill(&p, Theme::get(cx).id.is_dark()).hsla());
+        let chips = self.chips.into_iter().enumerate().map(|(i, chip)| chip_view(i, chip, &p, wash, emit.clone()));
 
         let state_for_keys = self.state.clone();
         let key_emit = emit.clone();
@@ -154,7 +155,7 @@ impl RenderOnce for ChipSearchField {
                 .rounded(Radius::Xs.px())
                 .cursor_pointer()
                 .text_color(p.muted.hsla())
-                .hover(move |s| s.bg(hover.hsla()))
+                .hover(move |s| s.bg(hover.hsla()).text_color(p.fg.hsla())).active(move |s| s.bg(pressed))
                 .tooltip(|window, cx| crate::tooltip::view("Clear search (Esc)", window, cx))
                 .child(Icon::Close.xsmall())
                 // The press must not reach the box, which would put the caret back in the text.
@@ -221,9 +222,10 @@ impl RenderOnce for ChipSearchField {
     }
 }
 
-/// One chip: its label and its ✕.
-fn chip_view<F: Fn(ChipEvent, &mut Window, &mut App) + 'static>(i: usize, chip: Chip, p: &Palette, emit: F) -> impl IntoElement + use<F> {
-    let hover = p.hover;
+/// One chip: its label and its ✕. A borderless pill in the neutral fill, as `Badge` is, so it reads as a token the
+/// field holds rather than a box inside a box; `wash` is what its ✕ takes under the pointer.
+fn chip_view<F: Fn(ChipEvent, &mut Window, &mut App) + 'static>(i: usize, chip: Chip, p: &Palette, wash: gpui_kit::Hsla, emit: F) -> impl IntoElement + use<F> {
+    let fg = p.fg;
     let (size, line, _, face) = Text::MonoSmall.metrics();
     let remove = chip.remove_label;
     let (prefix, value) = split_prefix(&chip.label);
@@ -240,9 +242,7 @@ fn chip_view<F: Fn(ChipEvent, &mut Window, &mut App) + 'static>(i: usize, chip: 
         .pl(px(6.))
         .pr(px(2.))
         .rounded(Radius::Xs.px())
-        .border_1()
-        .border_color(p.border_strong.hsla())
-        .bg(p.sunken.hsla())
+        .bg(p.hover.hsla())
         .text_size(size)
         .line_height(line)
         .font_family(face.family())
@@ -264,7 +264,7 @@ fn chip_view<F: Fn(ChipEvent, &mut Window, &mut App) + 'static>(i: usize, chip: 
                 .rounded(Radius::Xs.px())
                 .cursor_pointer()
                 .text_color(p.muted.hsla())
-                .hover(move |s| s.bg(hover.hsla()))
+                .hover(move |s| s.bg(wash).text_color(fg.hsla()))
                 .tooltip(move |window, cx| crate::tooltip::view(remove.clone(), window, cx))
                 .child(Icon::Close.xsmall())
                 // The press must not reach the box, which would focus the text.

@@ -14,7 +14,7 @@ use gpui_kit::{
 use crate::button::{Button, ButtonKind};
 use crate::primitives::text;
 use crate::theme::{Fg, Theme};
-use crate::tokens::{Space, Text, Width};
+use crate::tokens::{ControlSize, Space, Text, Width};
 
 /// A button verb. Dialog buttons say what they do ("Create", "Rename", "Publish update"), never "OK".
 #[derive(Clone, Debug)]
@@ -126,7 +126,7 @@ impl DialogSpec {
     /// A message with one button that closes it (`close`, usually "Close"), drawn as the accent and run by Enter.
     pub fn message(title: impl Into<SharedString>, body: impl IntoElement, close: impl Into<SharedString>) -> Self {
         let close = close.into();
-        let mut spec = DialogSpec::new(title, body, Verb(close.clone()), |window, cx| crate::dialog_layer::close(window, cx));
+        let mut spec = DialogSpec::new(title, body, Verb(close.clone()), crate::dialog_layer::close);
         spec.informational = true;
         spec.cancel = close;
         spec
@@ -200,116 +200,144 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
     crate::tokens::motion::sync(cx);
     crate::dialog_layer::open(window, cx, move |dialog: DialogBuilder, window, cx| {
         let spec = build(window, cx);
-        let p = Theme::get(cx).palette;
-        let header = div()
-            .flex()
-            .flex_col()
-            .gap(px(2.))
-            .child(text(Text::Title, spec.title.clone()))
-            .children(spec.subtitle.clone().map(|s| text(Text::Body, s).fg(Fg::Muted)));
-        let cancel_kind = if spec.informational { ButtonKind::Primary } else { ButtonKind::Secondary };
-        let (guard, closed) = (spec.guard.clone(), spec.on_close.clone());
-        let mut cancel = Button::new("dialog-cancel", spec.cancel.clone()).kind(cancel_kind).on_click(move |_, window, cx| {
-            if guard.as_ref().is_none_or(|g| g(window, cx)) {
-                crate::dialog_layer::close(window, cx);
-                if let Some(closed) = &closed {
-                    closed(window, cx);
-                }
+        compose(spec, &first, dialog, cx)
+    });
+}
+
+/// A dialog drawn in place at rest, for the gallery: the same anatomy [`open`] lays out, on its sheet.
+pub(crate) fn preview(spec: DialogSpec, cx: &App) -> AnyElement {
+    let first = Cell::new(false);
+    crate::dialog_layer::preview(|dialog| compose(spec, &first, dialog, cx), cx)
+}
+
+/// Lays `spec` out as the layer's dialog: header, body, and the footer with its status and buttons. `first` is true
+/// until the dialog's first draw has happened.
+fn compose(spec: DialogSpec, first: &Cell<bool>, dialog: DialogBuilder, cx: &App) -> DialogBuilder {
+    // A calm heading: the sheet's edge and shadow already say "dialog", so the title needn't shout.
+    let header = div()
+        .flex()
+        .flex_col()
+        .gap(Space::S1.px())
+        .child(text(Text::SectionHeading, spec.title.clone()))
+        .children(spec.subtitle.clone().map(|s| text(Text::Body, s).fg(Fg::Muted)));
+    let cancel_kind = if spec.informational { ButtonKind::Primary } else { ButtonKind::Secondary };
+    let (guard, closed) = (spec.guard.clone(), spec.on_close.clone());
+    let mut cancel = Button::new("dialog-cancel", spec.cancel.clone()).kind(cancel_kind).on_click(move |_, window, cx| {
+        if guard.as_ref().is_none_or(|g| g(window, cx)) {
+            crate::dialog_layer::close(window, cx);
+            if let Some(closed) = &closed {
+                closed(window, cx);
             }
-        });
-        // A guarded dialog's Cancel stays live while busy: it's how the work is stopped.
-        if spec.busy && !spec.informational && spec.guard.is_none() {
-            cancel = cancel.disabled("Wait for it to finish.");
         }
-        if let Some(reason) = spec.cancel_locked.clone() {
-            cancel = cancel.disabled(reason);
+    });
+    // A guarded dialog's Cancel stays live while busy: it's how the work is stopped.
+    if spec.busy && !spec.informational && spec.guard.is_none() {
+        cancel = cancel.disabled("Wait for it to finish.");
+    }
+    if let Some(reason) = spec.cancel_locked.clone() {
+        cancel = cancel.disabled(reason);
+    }
+    // Once, on the dialog's first draw: later draws mustn't pull the keyboard back from where the user went.
+    if spec.focus_cancel && first.replace(false) {
+        cancel = cancel.focus_now(true);
+    }
+    let primary = (!spec.informational).then(|| {
+        let action = spec.on_primary.clone();
+        let mut b = Button::new("dialog-primary", spec.primary.0.clone())
+            .kind(if spec.destructive { ButtonKind::Danger } else { ButtonKind::Primary })
+            .busy(spec.busy)
+            .on_click(move |_, window, cx| action(window, cx));
+        if let Some(reason) = spec.blocked.clone() {
+            b = b.disabled(reason).show_reason();
         }
-        // Once, on the dialog's first draw: later draws mustn't pull the keyboard back from where the user went.
-        if spec.focus_cancel && first.replace(false) {
-            cancel = cancel.focus_now(true);
+        b
+    });
+    let secondary = spec.secondary.clone().map(|(label, action)| {
+        let mut b = Button::new("dialog-secondary", label).on_click(move |_, window, cx| action(window, cx));
+        if spec.busy {
+            b = b.disabled("Wait for the current step to finish");
         }
-        let primary = (!spec.informational).then(|| {
-            let action = spec.on_primary.clone();
-            let mut b = Button::new("dialog-primary", spec.primary.0.clone())
-                .kind(if spec.destructive { ButtonKind::Danger } else { ButtonKind::Primary })
-                .busy(spec.busy)
-                .on_click(move |_, window, cx| action(window, cx));
-            if let Some(reason) = spec.blocked.clone() {
-                b = b.disabled(reason).show_reason();
+        b
+    });
+    let (size, line, _, face) = Text::Body.metrics();
+    let footer = footer_row(spec.error.clone(), spec.status, cx);
+    // The accent button is always rightmost: in a message that's Close, after the secondary action.
+    let footer = if spec.informational {
+        footer.children(secondary).child(cancel)
+    } else {
+        footer.child(cancel).children(secondary).children(primary.filter(|_| !spec.hide_primary))
+    };
+    // Enter runs the primary, except a destructive one (a deliberate click) or one that can't run yet;
+    // in a message it closes. The dialog closes itself on success, so this never closes it.
+    let enter = spec.on_primary.clone();
+    let runs_on_enter = spec.informational || (!spec.destructive && spec.blocked.is_none() && !spec.busy && !spec.hide_primary);
+    let dialog = dialog.on_ok(move |_, window, cx| {
+        if runs_on_enter {
+            enter(window, cx);
+        }
+        false
+    });
+    let guard = spec.guard.clone();
+    let locked = spec.cancel_locked.is_some();
+    let closed = spec.on_close.clone();
+    dialog
+        .w(px(spec.width.px()))
+        .on_cancel(move |_, window, cx| !locked && guard.as_ref().is_none_or(|g| g(window, cx)))
+        .on_close(move |_, window, cx| {
+            if let Some(closed) = &closed {
+                closed(window, cx);
             }
-            b
-        });
-        let secondary = spec.secondary.clone().map(|(label, action)| {
-            let mut b = Button::new("dialog-secondary", label).on_click(move |_, window, cx| action(window, cx));
-            if spec.busy {
-                b = b.disabled("Wait for the current step to finish");
-            }
-            b
-        });
-        let left = match (spec.error.clone(), spec.status) {
-            (Some(error), _) => div().text_color(p.danger.hsla()).child(error).into_any_element(),
-            // A row, so a link-style button keeps its own width instead of stretching across the footer.
-            // A long sentence wraps beside the buttons instead of running under them.
-            (None, Some(status)) => div()
-                .w_full()
-                .min_w_0()
+        })
+        .title(header)
+        // GPUI Kit's dialog can't carry a name, so its body is the named dialog: screen readers announce the
+        // title, and Chase finds it as `role:dialog "<title>"`.
+        .child(
+            div()
+                .id("dialog-body")
+                .role(Role::Dialog)
+                .aria_label(spec.title.clone())
+                .test_support()
                 .flex()
-                .items_center()
-                .text_color(p.muted.hsla())
-                .child(div().flex_1().min_w_0().child(status))
-                .into_any_element(),
-            (None, None) => div().into_any_element(),
-        };
-        let footer = div()
+                .flex_col()
+                .gap(Space::S4.px())
+                .text_size(size)
+                .line_height(line)
+                .font_family(face.family())
+                .child(spec.body),
+        )
+        .footer(footer)
+}
+
+/// The footer's row before its buttons: the error, or else the status, on the left.
+fn footer_row(error: Option<SharedString>, status: Option<AnyElement>, cx: &App) -> gpui_kit::Div {
+    let p = Theme::get(cx).palette;
+    let (size, line, _, face) = Text::Body.metrics();
+    let left = match (error, status) {
+        (Some(error), _) => div().text_color(p.danger.hsla()).child(error).into_any_element(),
+        // A row, so a link-style button keeps its own width instead of stretching across the footer.
+        // A long sentence wraps beside the buttons instead of running under them.
+        (None, Some(status)) => div()
+            .w_full()
+            .min_w_0()
             .flex()
             .items_center()
-            .gap(Space::S2.px())
-            .w_full()
-            .child(div().flex_1().min_w_0().child(left));
-        // The accent button is always rightmost: in a message that's Close, after the secondary action.
-        let footer = if spec.informational {
-            footer.children(secondary).child(cancel)
-        } else {
-            footer.child(cancel).children(secondary).children(primary.filter(|_| !spec.hide_primary))
-        };
-        // Enter runs the primary, except a destructive one (a deliberate click) or one that can't run yet;
-        // in a message it closes. The dialog closes itself on success, so this never closes it.
-        let enter = spec.on_primary.clone();
-        let runs_on_enter =
-            spec.informational || (!spec.destructive && spec.blocked.is_none() && !spec.busy && !spec.hide_primary);
-        let dialog = dialog.on_ok(move |_, window, cx| {
-            if runs_on_enter {
-                enter(window, cx);
-            }
-            false
-        });
-        let guard = spec.guard.clone();
-        let locked = spec.cancel_locked.is_some();
-        let closed = spec.on_close.clone();
-        dialog
-            .w(px(spec.width.px()))
-            .on_cancel(move |_, window, cx| !locked && guard.as_ref().is_none_or(|g| g(window, cx)))
-            .on_close(move |_, window, cx| {
-                if let Some(closed) = &closed {
-                    closed(window, cx);
-                }
-            })
-            .title(header)
-            // GPUI Kit's dialog can't carry a name, so its body is the named dialog: screen readers announce the
-            // title, and Chase finds it as `role:dialog "<title>"`.
-            .child(
-                div()
-                    .id("dialog-body")
-                    .role(Role::Dialog)
-                    .aria_label(spec.title.clone())
-                    .test_support()
-                    .flex()
-                    .flex_col()
-                    .gap(Space::S4.px())
-                    .child(spec.body),
-            )
-            .footer(footer)
-    });
+            .text_color(p.muted.hsla())
+            .child(div().flex_1().min_w_0().child(status))
+            .into_any_element(),
+        (None, None) => div().into_any_element(),
+    };
+    // The footer is always a button's height, so a one-line status or error appearing beside the buttons moves
+    // nothing; every button shares the row's centre line, so their labels share a baseline.
+    div()
+        .flex()
+        .items_center()
+        .gap(Space::S2.px())
+        .w_full()
+        .min_h(ControlSize::Default.height())
+        .text_size(size)
+        .line_height(line)
+        .font_family(face.family())
+        .child(div().flex_1().min_w_0().pr(Space::S2.px()).child(left))
 }
 
 /// Whether a dialog is open over the window.
@@ -349,7 +377,7 @@ pub fn confirm(
 pub fn message(window: &mut Window, cx: &mut App, title: impl Into<SharedString>, message: impl Into<SharedString>) {
     let (title, message) = (title.into(), message.into());
     open(window, cx, move |_, _| {
-        DialogSpec::new(title.clone(), text(Text::Body, message.clone()), Verb::new("Close"), |window, cx| crate::dialog_layer::close(window, cx))
+        DialogSpec::new(title.clone(), text(Text::Body, message.clone()), Verb::new("Close"), crate::dialog_layer::close)
             .hide_primary(true)
             .cancel("Close")
     });

@@ -18,8 +18,16 @@ pub trait Renderer: 'static {
 
     fn device_destroyed(&mut self);
 
-    /// Draws the frame into `frame.target` (8-bit UNORM, B8G8R8A8 on screen; not an sRGB view: write display values).
+    /// Draws the frame into `frame.target`. Without HDR (`frame.hdr` is `None`) that is 8-bit UNORM, B8G8R8A8 on
+    /// screen, not an sRGB view: write display values. With it (see [`Renderer::output`]) the target is 16-bit float
+    /// scRGB: write linear Rec. 709 values, 1.0 being 80 nits.
     fn render(&mut self, gpu: &Gpu, frame: &mut Frame<'_>) -> anyhow::Result<()>;
+
+    /// What the renderer wants to draw into, asked before each frame. [`Output::Hdr`] is given only while the
+    /// viewport's display has HDR on; otherwise the frame is an SDR one, whatever this says.
+    fn output(&self) -> Output {
+        Output::Sdr
+    }
 
     /// Called on the render thread once the delay a frame asked for with [`Frame::poll_after`] has passed, without
     /// drawing: something the last frame started (a GPU timing query) may have finished. Returns when to be called
@@ -29,11 +37,33 @@ pub trait Renderer: 'static {
     }
 }
 
+/// The kind of target a renderer draws into.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Output {
+    /// 8-bit, display values (sRGB).
+    #[default]
+    Sdr,
+    /// 16-bit float scRGB, on a display with HDR on.
+    Hdr,
+}
+
+/// The HDR display an HDR frame is shown on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HdrDisplay {
+    /// The brightest the display says it can show, in nits.
+    pub max_nits: f32,
+    /// What Windows shows SDR white at on this display (Settings, "SDR content brightness"), in nits; `None` when
+    /// Windows doesn't say.
+    pub sdr_white_nits: Option<f32>,
+}
+
 /// One frame to draw.
 pub struct Frame<'a> {
     pub target: &'a ID3D11RenderTargetView,
     pub texture: &'a ID3D11Texture2D,
     pub format: DXGI_FORMAT,
+    /// `Some`: the target is 16-bit float scRGB on this display (the renderer asked for [`Output::Hdr`]).
+    pub hdr: Option<HdrDisplay>,
     /// Physical pixels.
     pub width: u32,
     pub height: u32,
@@ -60,6 +90,7 @@ impl<'a> Frame<'a> {
             target,
             texture,
             format,
+            hdr: None,
             width: size.0,
             height: size.1,
             scale,

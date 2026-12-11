@@ -265,7 +265,8 @@ impl RenderOnce for CollapsedPane {
             .flex_col()
             .items_center()
             .pt(px(10.))
-            .rounded(Radius::Md.px())
+            // Docked: square, as the panes it stands in for.
+            .rounded(Radius::Xl.px())
             .text_color(muted)
             .cursor_pointer()
             .hover(move |s| s.bg(hover).text_color(fg))

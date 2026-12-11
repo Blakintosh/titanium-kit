@@ -58,6 +58,11 @@ pub fn trim_front(text: &str, fit: usize) -> String {
 /// A property whose value is a file path (a model, a texture, an animation).
 /// # Don't use when
 /// The value names another asset: use `RefField`. A file picked from a fixed folder's listing: use `SuggestField`.
+/// # Example
+/// ```ignore
+/// let model = cx.new(|cx| PathField::new("Model file", value, "default.xmodel_bin", window, cx));
+/// model.update(cx, |f, cx| f.set_browse(Browse::Ready("Choose a file in model_export".into()), cx));
+/// ```
 pub struct PathField {
     label: SharedString,
     /// The value as stored.
@@ -70,6 +75,10 @@ pub struct PathField {
     /// The width the unfocused text was last fitted to.
     fitted: f32,
     focused: bool,
+    /// Drawn boxed at rest instead of the quiet property-row look (`set_boxed`).
+    boxed: bool,
+    /// The pointer is over the field: its buttons show, as they do while the pointer is anywhere on its row.
+    hovered: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -120,6 +129,8 @@ impl PathField {
             bounds: Bounds::default(),
             fitted: 0.,
             focused: false,
+            boxed: false,
+            hovered: false,
             _subscriptions: subscriptions,
         }
     }
@@ -152,6 +163,17 @@ impl PathField {
     pub fn set_locked(&mut self, locked: bool, cx: &mut Context<Self>) {
         if self.locked != locked {
             self.locked = locked;
+            cx.notify();
+        }
+    }
+
+    /// Draws the field boxed at rest: the full well, its hairline and its Browse button always showing. Off (the default)
+    /// it is quiet in a property row, the value on a whisper of a recess, and the well, its edge and its Browse button come
+    /// up while the pointer is on the row or the field, or the field has focus. Turn it on for a field that sits
+    /// outside a `PropertyRow`.
+    pub fn set_boxed(&mut self, boxed: bool, cx: &mut Context<Self>) {
+        if self.boxed != boxed {
+            self.boxed = boxed;
             cx.notify();
         }
     }
@@ -231,7 +253,8 @@ impl Render for PathField {
         let p = Theme::get(cx).palette;
         let entity = cx.entity();
         let wide = f32::from(self.bounds.size.width) >= BROWSE_MIN_WIDTH || self.bounds.size.width == px(0.);
-        let mut input = TextBox::new(&self.input).aria_label(self.label.clone()).disabled(self.locked);
+        let mut input = TextBox::new(&self.input).aria_label(self.label.clone()).disabled(self.locked).ghost(!self.boxed);
+        let shown = self.boxed || self.hovered || self.focused;
         if wide && !self.locked {
             let (label, enabled) = match &self.browse {
                 Browse::Ready(tip) => (tip.clone(), true),
@@ -265,13 +288,18 @@ impl Render for PathField {
             } else {
                 button.text_color(p.subtle.hsla())
             };
-            input = input.suffix(button.child(Icon::Folder.xsmall()));
+            input = input.suffix(button.child(crate::textbox::reveal(Icon::Folder.xsmall(), shown)));
         }
         let mut input = super::mono_input(input, super::field_height());
         if self.inherited {
             input = input.text_color(p.subtle.hsla());
         }
-        let wrap = div().id("path").relative().w_full().on_prepaint(move |bounds, window, cx| {
+        let wrap = div().id("path").relative().w_full().on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+            if this.hovered != *hovered {
+                this.hovered = *hovered;
+                cx.notify();
+            }
+        })).on_prepaint(move |bounds, window, cx| {
             entity.update(cx, |this, cx| {
                 this.bounds = bounds;
                 // A new width refits the unfocused text.

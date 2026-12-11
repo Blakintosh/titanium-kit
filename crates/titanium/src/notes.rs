@@ -20,7 +20,8 @@ use gpui_kit::{
 use crate::menu::{MenuEntry, MenuKeys as _, MenuPoint};
 use crate::color::Oklch;
 use crate::theme::{Kind, Palette, Theme};
-use crate::tokens::{Radius, Text};
+use crate::elevation::{Elevate as _, Elevation};
+use crate::tokens::Text;
 
 /// The text style of the lanes' labels, pills and ruler.
 pub const LANE_TEXT: Text = Text::Caption;
@@ -106,6 +107,66 @@ pub struct LanesScene {
     pub tip: Option<(f32, f32, SharedString)>,
 }
 
+/// The frame grid behind the lanes' notes ([`NoteLanes::grid`]): a faint hairline on every frame where frames are wide
+/// enough to tell apart, and a firmer one every `major_every` frames, in the same track coordinates as the pills.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LaneGrid {
+    /// The x of frame 0 on the whole track (as a pill's `x`).
+    pub origin_px: f32,
+    /// How wide one frame is.
+    pub frame_px: f32,
+    /// The clip's last frame: the grid stops there.
+    pub frames: u32,
+    /// Every how many frames a line is drawn firmer (5 by default; 0 draws none firmer).
+    pub major_every: u32,
+}
+
+impl Default for LaneGrid {
+    fn default() -> Self {
+        LaneGrid { origin_px: 0., frame_px: 0., frames: 0, major_every: 5 }
+    }
+}
+
+impl LaneGrid {
+    /// Frames narrower than this get no line of their own: the lines would merge into a tint.
+    pub const MIN_FRAME_PX: f32 = 6.;
+
+    /// A grid from frame 0 at `origin_px` to frame `frames`, `frame_px` apart, firmer every fifth frame.
+    pub fn new(origin_px: f32, frame_px: f32, frames: u32) -> Self {
+        LaneGrid { origin_px, frame_px, frames, ..LaneGrid::default() }
+    }
+
+    /// Every how many frames a line is drawn firmer.
+    pub fn major_every(mut self, frames: u32) -> Self {
+        self.major_every = frames;
+        self
+    }
+
+    /// The frames to draw between `left` and `right` on the track (clamped to the clip) and the step between them:
+    /// every frame, or only the firmer ones when single frames are too narrow. `None` when even those would crowd.
+    fn visible(&self, left: f32, right: f32) -> Option<(u32, u32, u32)> {
+        if self.frame_px <= 0. || right < left {
+            return None;
+        }
+        let step = if self.frame_px >= Self::MIN_FRAME_PX {
+            1
+        } else if self.major_every > 0 && self.frame_px * self.major_every as f32 >= Self::MIN_FRAME_PX {
+            self.major_every
+        } else {
+            return None;
+        };
+        let first = ((left - self.origin_px) / self.frame_px).ceil().max(0.);
+        let last = ((right - self.origin_px) / self.frame_px).floor().min(self.frames as f32);
+        if first > last {
+            return None;
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "both within 0..=frames here")]
+        let (first, last) = (first as u32, last as u32);
+        let first = first.div_ceil(step) * step;
+        (first <= last).then_some((first, last, step))
+    }
+}
+
 /// Pointer input on the lanes, in their own coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum LanesPointer {
@@ -170,6 +231,7 @@ pub struct NoteLanes {
     on_width: Option<WidthHandler>,
     on_wheel: Option<WheelHandler>,
     menu: Option<MenuSource>,
+    grid: Option<LaneGrid>,
 }
 
 impl NoteLanes {
@@ -185,7 +247,14 @@ impl NoteLanes {
             on_width: None,
             on_wheel: None,
             menu: None,
+            grid: None,
         }
+    }
+
+    /// A frame grid in the wells, behind the notes: a hairline on every frame wide enough, firmer every fifth.
+    pub fn grid(mut self, grid: LaneGrid) -> Self {
+        self.grid = Some(grid);
+        self
     }
 
     pub fn on_pointer(mut self, handler: impl Fn(LanesPointer, &mut Window, &mut App) + 'static) -> Self {
@@ -269,7 +338,54 @@ impl<'a> Painter<'a> {
 
 const LINE_H: f32 = 14.;
 
-fn paint_scene(s: &LanesScene, origin: gpui_kit::Point<Pixels>, window: &mut Window, cx: &mut App) {
+/// The playhead's flag on the ruler: `CAP_W` wide, its point `CAP_H` down on the line.
+const CAP_W: f32 = 9.;
+const CAP_H: f32 = 9.;
+
+/// The frame grid, drawn in each lane's well inside its edge, so it never crosses a gap between lanes or the ruler.
+fn paint_grid(track: &Painter<'_>, s: &LanesScene, grid: &LaneGrid, well: f32, window: &mut Window) {
+    let p = track.p;
+    let left = s.scroll_x + s.track_left;
+    let Some((first, last, step)) = grid.visible(left, left + well) else { return };
+    // Each line is its role faded to a set lightness step over the well, so the grid reads the same in every theme: a
+    // high-contrast theme's nearly white border would otherwise make it a cage, a light theme's would vanish.
+    let faded = |line: Oklch, delta: f32| hsla(line, (delta / (line.l - p.sunken.l).abs().max(0.001)).clamp(0., 1.));
+    let minor = faded(p.border, 0.045);
+    let major = faded(p.border_strong, 0.12);
+    for lane in &s.lanes {
+        let (top, height) = (lane.top + 1., lane.height - 2.);
+        let mut f = first;
+        while f <= last {
+            let firm = grid.major_every > 0 && f % grid.major_every == 0;
+            let x = (grid.origin_px + f as f32 * grid.frame_px).round();
+            track.fill(rect(x, top, 1., height), if firm { major } else { minor }, 0., window);
+            f += step;
+        }
+    }
+}
+
+/// The playhead: a 1 px line down the lanes under a flag on the ruler, both on whole pixels.
+fn paint_playhead(track: &Painter<'_>, s: &LanesScene, x: f32, window: &mut Window) {
+    let accent = track.p.accent.hsla();
+    let x = x.round();
+    let top = s.ruler_top;
+    track.fill(rect(x, top + CAP_H - 2., 1., s.height - top - CAP_H + 2. - s.bottom), accent, 0., window);
+    // The flag is centred on the line's pixel: square shoulders, then a point down onto the line.
+    let (left, right, mid) = (x + 0.5 - CAP_W / 2., x + 0.5 + CAP_W / 2., x + 0.5);
+    let o = track.origin;
+    let mut flag = gpui_kit::PathBuilder::fill();
+    flag.move_to(o + point(px(left), px(top)));
+    flag.line_to(o + point(px(right), px(top)));
+    flag.line_to(o + point(px(right), px(top + CAP_H - 4.)));
+    flag.line_to(o + point(px(mid), px(top + CAP_H)));
+    flag.line_to(o + point(px(left), px(top + CAP_H - 4.)));
+    flag.close();
+    if let Ok(path) = flag.build() {
+        window.paint_path(path, accent);
+    }
+}
+
+fn paint_scene(s: &LanesScene, grid: Option<&LaneGrid>, origin: gpui_kit::Point<Pixels>, window: &mut Window, cx: &mut App) {
     let p = Theme::get(cx).palette;
     let pt = Painter { origin, p: &p };
     let transparent = hsla(p.card, 0.);
@@ -305,13 +421,14 @@ fn paint_scene(s: &LanesScene, origin: gpui_kit::Point<Pixels>, window: &mut Win
                 y += 4.;
             }
         }
+        if let Some(grid) = grid {
+            paint_grid(&track, s, grid, well, window);
+        }
         for pill in &s.pills {
             paint_pill(&track, pill, window, cx);
         }
         if let Some(x) = s.playhead {
-            let x = x.round();
-            track.fill(rect(x - 1., s.ruler_top + 2., 2., s.height - s.ruler_top - s.bottom), p.accent.hsla(), 0., window);
-            track.fill(rect(x - 6., s.ruler_top, 12., 8.), p.accent.hsla(), 2., window);
+            paint_playhead(&track, s, x, window);
         }
         if let Some((x, label)) = &s.drop {
             let w = lane_text_width(label, window) + 10.;
@@ -375,6 +492,7 @@ impl RenderOnce for NoteLanes {
         let origin: Entity<Cell<gpui_kit::Point<Pixels>>> =
             window.use_keyed_state(ElementId::from(SharedString::from(format!("{key}-origin"))), cx, |_, _| Cell::new(point(px(0.), px(0.))));
         let tip = self.scene.tip.clone();
+        let grid = self.grid;
         let scene = Rc::new(self.scene);
         let scene_for_keys = scene.clone();
         let height = scene.height;
@@ -394,7 +512,7 @@ impl RenderOnce for NoteLanes {
             move |bounds: Bounds<Pixels>, bounds2: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
                 let _ = bounds2;
                 origin_paint.read(cx).set(bounds.origin);
-                paint_scene(&scene, bounds.origin, window, cx);
+                paint_scene(&scene, grid.as_ref(), bounds.origin, window, cx);
                 if let Some(handler) = pointer.clone() {
                     let moved = handler.clone();
                     window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
@@ -503,11 +621,7 @@ impl RenderOnce for NoteLanes {
                 .px(px(8.))
                 .py(px(4.))
                 .max_w(px(480.))
-                .bg(p.overlay.hsla())
-                .border_1()
-                .border_color(p.border.hsla())
-                .rounded(Radius::Md.px())
-                .shadow_md()
+                .elevated(Elevation::Popover, cx)
                 .text_size(Text::Caption.metrics().0)
                 .text_color(p.fg.hsla())
                 .children(lines);
@@ -731,6 +845,11 @@ impl NoteTableHeader {
         self.children.push(child.into_any_element());
         self
     }
+    /// Cells that are there only sometimes (a column a narrow table drops).
+    pub fn children(mut self, children: impl IntoIterator<Item = impl IntoElement>) -> Self {
+        self.children.extend(children.into_iter().map(IntoElement::into_any_element));
+        self
+    }
 }
 
 impl RenderOnce for NoteTableHeader {
@@ -781,6 +900,11 @@ impl NoteRowFrame {
     }
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.children.push(child.into_any_element());
+        self
+    }
+    /// Cells that are there only sometimes (a column a narrow table drops).
+    pub fn children(mut self, children: impl IntoIterator<Item = impl IntoElement>) -> Self {
+        self.children.extend(children.into_iter().map(IntoElement::into_any_element));
         self
     }
 }
@@ -840,6 +964,29 @@ mod tests {
         let a = LanesScene { width: 300., ..Default::default() };
         assert_eq!(a.clone(), a);
     }
+
+    #[test]
+    fn the_grid_draws_every_frame_when_frames_are_wide() {
+        // Frames 10 px apart from x 100: the track from 135 to 200 shows frames 4 to 10.
+        let grid = LaneGrid::new(100., 10., 30);
+        assert_eq!(grid.visible(135., 200.), Some((4, 10, 1)));
+        // Clamped to the clip.
+        assert_eq!(grid.visible(0., 10_000.), Some((0, 30, 1)));
+    }
+
+    #[test]
+    fn narrow_frames_keep_only_the_firm_lines_then_none() {
+        let grid = LaneGrid::new(0., 2., 100);
+        assert_eq!(grid.visible(11., 60.), Some((10, 30, 5)), "2 px frames: every fifth, 10 px apart");
+        assert_eq!(LaneGrid::new(0., 1., 100).visible(0., 100.), None, "every fifth would be 5 px apart");
+        assert_eq!(LaneGrid::new(0., 2., 100).major_every(0).visible(0., 100.), None);
+    }
+
+    #[test]
+    fn the_grid_draws_nothing_off_the_clip_or_without_frames() {
+        assert_eq!(LaneGrid::new(100., 10., 30).visible(500., 600.), None);
+        assert_eq!(LaneGrid::default().visible(0., 100.), None);
+    }
 }
 
 type HeightHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
@@ -867,6 +1014,11 @@ impl DockBody {
     }
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.children.push(child.into_any_element());
+        self
+    }
+    /// Cells that are there only sometimes (a column a narrow table drops).
+    pub fn children(mut self, children: impl IntoIterator<Item = impl IntoElement>) -> Self {
+        self.children.extend(children.into_iter().map(IntoElement::into_any_element));
         self
     }
 }

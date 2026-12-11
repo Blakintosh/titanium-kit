@@ -4,13 +4,13 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role, SharedString,
+    App, BoxShadow, ClickEvent, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
-use crate::focus::FocusRing as _;
+use crate::color::Oklch;
 use crate::icon::Icon;
-use crate::theme::{Fg, Intent, Theme};
+use crate::theme::{Fg, Intent, Palette, Theme};
 use crate::tokens::{ControlSize, Radius, Width};
 
 /// The kinds. A dialog has exactly one `Primary`. `Link` is for names that open something (asset names: mono).
@@ -177,7 +177,7 @@ impl RenderOnce for Button {
         } else {
             content = content.child(self.label.clone());
         }
-        if let Some(intent) = self.intent.filter(|_| matches!(self.kind, ButtonKind::Ghost | ButtonKind::Link)) {
+        if let Some(intent) = self.intent.filter(|_| matches!(self.kind, ButtonKind::Ghost | ButtonKind::Link) && self.disabled.is_none()) {
             content = content.text_color(Theme::hsla(Theme::get(cx).palette.intent(intent)));
         }
         let grow = self.full_width || self.width.is_some();
@@ -266,6 +266,94 @@ impl RenderOnce for IconButton {
     }
 }
 
+/// The lightness step between a control's states: hover is a notch off rest, pressed a notch the other way.
+const NOTCH: f32 = 0.03;
+
+/// `c` moved `steps` notches along the lightness scale (negative is deeper).
+pub(crate) fn notch(c: Oklch, steps: f32) -> Oklch {
+    Oklch { l: (c.l + NOTCH * steps).clamp(0., 1.), ..c }
+}
+
+/// The fill a pressed neutral control sinks to: into the card in a dark theme (below `raised`, so the control reads as
+/// pushed in), a notch past `hover` in a light one.
+pub(crate) fn pressed_fill(p: &Palette, dark: bool) -> Oklch {
+    if dark { p.card } else { notch(p.hover, -1.) }
+}
+
+/// The top highlight on a filled control (an accent or danger button, a checked box): brighter than a raised
+/// control's specular edge, because it sits on a saturated fill. None under a contrast theme.
+pub(crate) fn fill_highlight(cx: &App) -> Option<BoxShadow> {
+    (!crate::theme::forced_colors(cx)).then(|| BoxShadow {
+        color: gpui_kit::hsla(0., 0., 1., 0.16),
+        offset: gpui_kit::point(px(0.), px(2.)),
+        blur_radius: px(0.),
+        spread_radius: px(0.),
+        inset: true,
+    })
+}
+
+/// One state's colours.
+#[derive(Clone, Copy)]
+struct Look {
+    bg: Hsla,
+    border: Hsla,
+    fg: Hsla,
+}
+
+/// A kind's looks at rest, under the pointer, pressed and disabled, and what it wears at rest (its specular edge or
+/// contact shadow; a press and a disabled control drop it).
+struct Looks {
+    rest: Look,
+    hover: Look,
+    pressed: Look,
+    disabled: Look,
+    wear: Vec<BoxShadow>,
+}
+
+fn looks(kind: ButtonKind, p: &Palette, dark: bool, cx: &App) -> Looks {
+    let clear = gpui_kit::transparent_black();
+    let flat = Look { bg: clear, border: clear, fg: p.subtle.hsla() };
+    // A filled kind draws its border in its own fill, so the top highlight shows one pixel below it.
+    let filled = |fill: Oklch, on: Oklch| {
+        let mut wear: Vec<BoxShadow> = if dark { Vec::new() } else { crate::elevation::control(cx) };
+        wear.extend(fill_highlight(cx));
+        let look = |bg: Oklch| Look { bg: bg.hsla(), border: bg.hsla(), fg: on.hsla() };
+        Looks {
+            rest: look(fill),
+            hover: look(notch(fill, 1.)),
+            pressed: look(notch(fill, -1.)),
+            disabled: Look { bg: p.hover.hsla(), border: p.hover.hsla(), fg: p.subtle.hsla() },
+            wear,
+        }
+    };
+    match kind {
+        ButtonKind::Primary => filled(p.accent, p.on(Intent::Accent)),
+        ButtonKind::Danger => filled(p.danger, p.on(Intent::Danger)),
+        ButtonKind::Secondary => Looks {
+            rest: Look { bg: p.raised.hsla(), border: p.border.hsla(), fg: p.fg.hsla() },
+            hover: Look { bg: p.hover.hsla(), border: p.border_strong.hsla(), fg: p.fg.hsla() },
+            pressed: Look { bg: pressed_fill(p, dark).hsla(), border: p.border_strong.hsla(), fg: p.fg.hsla() },
+            disabled: Look { bg: p.raised.hsla(), border: p.border.hsla(), fg: p.subtle.hsla() },
+            wear: crate::elevation::control(cx),
+        },
+        // A whisper of fill under the pointer, the stronger neutral wash while pressed.
+        ButtonKind::Ghost => Looks {
+            rest: Look { bg: clear, border: clear, fg: p.muted.hsla() },
+            hover: Look { bg: crate::primitives::whisper(cx), border: clear, fg: p.fg.hsla() },
+            pressed: Look { bg: crate::primitives::neutral_wash(cx), border: clear, fg: p.fg.hsla() },
+            disabled: flat,
+            wear: Vec::new(),
+        },
+        ButtonKind::Link => Looks {
+            rest: Look { bg: clear, border: clear, fg: p.accent.hsla() },
+            hover: Look { bg: clear, border: clear, fg: p.accent.hsla() },
+            pressed: Look { bg: clear, border: clear, fg: notch(p.accent, -2.).hsla() },
+            disabled: flat,
+            wear: Vec::new(),
+        },
+    }
+}
+
 /// The shared button frame: colours per kind and state, hit area, focus ring, tooltip, accessibility.
 #[allow(clippy::too_many_arguments)]
 fn chrome(
@@ -291,18 +379,21 @@ fn chrome(
         let focus = focus.clone();
         window.defer(cx, move |window, cx| focus.focus(window, cx));
     }
-    let p = &Theme::get(cx).palette;
-    let (bg, fg, border, hover) = match kind {
-        ButtonKind::Primary => (Some(p.accent), p.on(Intent::Accent), None, p.accent.with_alpha(0.88)),
-        ButtonKind::Danger => (Some(p.danger), p.on(Intent::Danger), None, p.danger.with_alpha(0.88)),
-        ButtonKind::Secondary => (Some(p.raised), p.fg(Fg::Default), Some(p.border_strong), p.hover),
-        ButtonKind::Ghost => (None, p.fg(Fg::Muted), None, p.hover),
-        ButtonKind::Link => (None, p.accent, None, p.hover.with_alpha(0.)),
-    };
+    let theme = Theme::get(cx);
+    let (p, dark) = (theme.palette, theme.id.is_dark());
+    let l = looks(kind, &p, dark, cx);
     let link = kind == ButtonKind::Link;
     let (text_size, line, _, face) = size.text().metrics();
     let height = size.height();
     let inert = disabled.is_some() || busy;
+    // The focus ring is the always-present 1 px border in the accent. Hover and press restyle that border too, and GPUI
+    // applies them after focus, so the ring is decided here and every state keeps it. On a filled kind the accent
+    // would vanish into the fill, so the ring there is the text colour.
+    let ring = disabled.is_none() && focus.is_focused(window) && window.last_input_was_keyboard();
+    let ring_color = if matches!(kind, ButtonKind::Primary | ButtonKind::Danger) { p.fg } else { p.accent };
+    let ring_color = ring_color.hsla();
+    let edge = move |look: Look| if ring { ring_color } else { look.border };
+    let rest = if disabled.is_some() { l.disabled } else { l.rest };
 
     let mut el = div()
         .id(id)
@@ -310,29 +401,28 @@ fn chrome(
         .aria_label(label.clone())
         .test_support()
         .track_focus(&focus)
-            .focus_ring(cx)
         .flex()
         .items_center()
         .justify_center()
         .h(height)
         .min_w(px(24.))
         .rounded(Radius::Sm.px())
+        .border_1()
+        .border_color(edge(rest))
+        .bg(rest.bg)
         .text_size(text_size)
         .line_height(line)
         .font_weight(if link { gpui_kit::FontWeight::NORMAL } else { gpui_kit::FontWeight::MEDIUM })
         .font_family(if link { crate::tokens::Text::Mono.family() } else { face.family() })
         .whitespace_nowrap()
-        .text_color(Theme::hsla(fg))
-                .child(content);
+        .text_color(rest.fg)
+        .child(content);
+    if disabled.is_none() && !l.wear.is_empty() {
+        el = el.shadow(l.wear);
+    }
 
     el = if square { el.w(height) } else if link { el.px(px(2.)) } else { el.px(size.pad_x()) };
     el = if grow { el.flex_1() } else { el.flex_none() };
-    if let Some(bg) = bg {
-        el = el.bg(Theme::hsla(bg));
-    }
-    if let Some(border) = border {
-        el = el.border_1().border_color(Theme::hsla(border));
-    }
 
     // An icon-only control names itself. A disabled one keeps that tooltip (its name and shortcut); the reason is
     // only its accessible description.
@@ -341,10 +431,22 @@ fn chrome(
         el = el.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
     }
     if let Some(reason) = disabled {
-        el = el.opacity(0.45).aria_description(reason);
+        el = el.aria_description(reason);
     } else {
-        let hover = Theme::hsla(hover);
-        el = if link { el.cursor_pointer().hover(|s| s.underline()) } else { el.cursor_pointer().hover(move |s| s.bg(hover)) };
+        let (hover, pressed) = (l.hover, l.pressed);
+        let (hover_edge, pressed_edge) = (edge(hover), edge(pressed));
+        el = el.cursor_pointer().hover(move |s| {
+            let s = s.bg(hover.bg).border_color(hover_edge).text_color(hover.fg);
+            if link { s.underline() } else { s }
+        });
+        if !inert {
+            // Pressed: a notch deeper for as long as the button is held, and the specular edge gone, so it reads as
+            // pushed in. Nothing moves.
+            el = el.active(move |s| {
+                let s = s.bg(pressed.bg).border_color(pressed_edge).text_color(pressed.fg).shadow(Vec::new());
+                if link { s.underline() } else { s }
+            });
+        }
         if !inert && let Some(handler) = on_click {
             let keyboard = handler.clone();
             el = el.on_click(move |event, window, cx| handler(event, window, cx)).on_key_down(move |event, window, cx| {
@@ -375,6 +477,7 @@ pub fn stories() -> crate::story::Stories {
                     .child(Button::new("secondary", "Rename…"))
                     .child(Button::new("ghost", "Copy log").kind(ButtonKind::Ghost))
                     .child(Button::new("danger", "Delete project").kind(ButtonKind::Danger))
+                    .child(Button::new("link", "ar_standard_mp").kind(ButtonKind::Link))
                     .into_any_element()
             },
         },
@@ -400,20 +503,6 @@ pub fn stories() -> crate::story::Stories {
                             .icon(Icon::Search)
                             .width(crate::tokens::Width::FieldMedium)
                             .hint("Ctrl+P"),
-                    )
-                    .into_any_element()
-            },
-        },
-        Story {
-            name: "button/states",
-            render: |_, _| {
-                hstack()
-                    .gap(Space::S2)
-                    .child(Button::new("busy", "Creating…").kind(ButtonKind::Primary).busy(true))
-                    .child(
-                        Button::new("disabled", "Publish update")
-                            .kind(ButtonKind::Primary)
-                            .disabled("Fix 1 blocker to publish"),
                     )
                     .into_any_element()
             },
@@ -447,6 +536,7 @@ pub fn stories() -> crate::story::Stories {
                             .child(IconButton::new("close", Icon::Close, "Close"))
                             .child(IconButton::new("more", Icon::More, "Project actions"))
                             .child(IconButton::new("add", Icon::Plus, "Pin a program").kind(ButtonKind::Secondary))
+                            .child(IconButton::new("build", Icon::Build, "Build").kind(ButtonKind::Primary))
                             .child(
                                 IconButton::new("search", Icon::Search, "Find in log").disabled("No build output yet"),
                             ),
@@ -459,14 +549,42 @@ pub fn stories() -> crate::story::Stories {
     stories
 }
 
-/// A ghost button that shows a state (the amber problem count) and the history pair with one side idle.
+/// Busy and disabled in every kind, a ghost button that shows a state (the amber problem count), and the history pair
+/// with one side idle.
 fn state_stories() -> crate::story::Stories {
-    use crate::primitives::hstack;
+    use crate::primitives::{hstack, vstack};
     use crate::story::Story;
     use crate::tokens::Space;
     use gpui_kit::IntoElement as _;
 
     vec![
+        Story {
+            name: "button/states",
+            render: |_, _| {
+                vstack()
+                    .gap(Space::S2)
+                    .child(
+                        hstack()
+                            .gap(Space::S2)
+                            .child(Button::new("busy", "Creating…").kind(ButtonKind::Primary).busy(true))
+                            .child(
+                                Button::new("disabled", "Publish update")
+                                    .kind(ButtonKind::Primary)
+                                    .disabled("Fix 1 blocker to publish"),
+                            ),
+                    )
+                    // Disabled is flat in every kind: no edge, no shadow, the text subtle.
+                    .child(
+                        hstack()
+                            .gap(Space::S2)
+                            .child(Button::new("off-secondary", "Rename…").disabled("Select an asset"))
+                            .child(Button::new("off-ghost", "Copy log").kind(ButtonKind::Ghost).disabled("No log yet"))
+                            .child(Button::new("off-danger", "Delete project").kind(ButtonKind::Danger).disabled("The project is open"))
+                            .child(Button::new("off-link", "ar_standard_mp").kind(ButtonKind::Link).disabled("Not in this mod")),
+                    )
+                    .into_any_element()
+            },
+        },
         Story {
             name: "button/intent",
             render: |_, _| {

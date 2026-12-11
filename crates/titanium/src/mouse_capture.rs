@@ -2,12 +2,14 @@
 
 use std::fmt;
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent,
     ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use crate::icon::Icon;
+use crate::textbox::WellExt as _;
 use crate::theme::Theme;
 use crate::tokens::{Radius, Text};
 
@@ -263,10 +265,9 @@ impl Render for MouseCapture {
             .justify_between()
             .gap(px(4.))
             .px(px(8.))
-            .rounded(Radius::Sm.px())
-            .border_1()
-            .border_color(if armed { p.accent.hsla() } else { p.border_strong.hsla() })
-            .bg(p.raised.hsla())
+            // A well like any field: what it captures is typed in, not clicked.
+            .well(crate::textbox::Well { ghost: false, ring: armed, live: true, dim: false }, cx)
+            .when(armed, |d| d.border_color(p.accent.hsla()))
             .text_size(size)
             .line_height(line)
             .font_family(face.family())

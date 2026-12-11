@@ -36,7 +36,8 @@ impl LogSource for SampleLog {
 }
 
 pub fn stories() -> Stories {
-    vec![
+    let mut stories = status_stories();
+    stories.extend(vec![
         Story {
             name: "controls/selectable-text",
             render: |window, cx| {
@@ -164,6 +165,15 @@ Added the courtyard.")
                     .child(
                         hstack()
                             .gap(Space::S4)
+                            .child(Checkbox::new("c5", "Select all", false).mixed().on_toggle(|_, _, _| {}))
+                            .child(Checkbox::new("c6", "Off", false).mono().accessible_name("Do Not Damage Owner").on_toggle(|_, _, _| {}))
+                            .child(Checkbox::new("c7", "On", true).mono().accessible_name("Explode On Impact").on_toggle(|_, _, _| {}))
+                            .child(Checkbox::new("c8", "Loop", false).switch().on_toggle(|_, _, _| {}))
+                            .child(Checkbox::new("c9", "Loop", true).switch().on_toggle(|_, _, _| {})),
+                    )
+                    .child(
+                        hstack()
+                            .gap(Space::S4)
                             .child(Radio::new("r1", "All", false).on_pick(|_, _| {}))
                             .child(Radio::new("r2", "All In Use", true).on_pick(|_, _| {}))
                             .child(Radio::new("r3", "All In Use Top", false).on_pick(|_, _| {})),
@@ -175,21 +185,13 @@ Added the courtyard.")
                             .child(Segmented::new("s2", "Light quality", vec!["Low".into(), "Medium".into(), "High".into()], 1).compact())
                             .child(Segmented::new("s3", "Links", vec!["Uses".into(), "Used by".into(), "Family".into()], 0).compact().counts(vec![1, 1, 0])),
                     )
-                    .into_any_element()
-            },
-        },
-        Story {
-            name: "controls/status",
-            render: |_, _| {
-                hstack()
-                    .gap(Space::S2)
-                    .child(Badge::new("MAP"))
-                    .child(Badge::new("MOD"))
-                    .child(Badge::new("Published").intent(Intent::Accent))
-                    .child(FilterChip::new("e", "2 errors", Intent::Danger).active(true))
-                    .child(FilterChip::new("w", "3 warnings", Intent::Caution))
-                    .child(StatusPill::new("Game running", Intent::Positive))
-                    .child(Kbd::new("Ctrl B"))
+                    // The editor's view tabs: a state mark beside a count that is not zero.
+                    .child(
+                        Segmented::new("s4", "Show", vec!["All".into(), "Changed".into(), "Problems".into(), "Unset".into()], 0)
+                            .counts(vec![148, 3, 2, 0])
+                            .intents(vec![None, Some(Intent::Caution), Some(Intent::Danger)])
+                            .on_pick(|_, _, _| {}),
+                    )
                     .into_any_element()
             },
         },
@@ -212,6 +214,56 @@ Added the courtyard.")
                 let scroll = window.use_keyed_state("sample-log-scroll", cx, |_, _| gpui_kit::UniformListScrollHandle::new());
                 let scroll = scroll.read(cx).clone();
                 panel(Surface::Card).id("log-card").fill().child(LogView::new("log", &source, &scroll)).into_any_element()
+            },
+        },
+    ]);
+    stories
+}
+
+/// The status pieces at rest: badges in every intent, filter chips off, on and empty, status pills, and keycaps alone,
+/// composed by hand and as chords.
+fn status_stories() -> Stories {
+    vec![
+        Story {
+            name: "controls/status",
+            render: |_, _| {
+                vstack()
+                    .gap(Space::S3)
+                    .child(
+                        hstack()
+                            .gap(Space::S2)
+                            .child(Badge::new("MAP"))
+                            .child(Badge::new("MOD"))
+                            .child(Badge::new("Published").intent(Intent::Accent))
+                            .child(Badge::new("Changed").intent(Intent::Caution))
+                            .child(Badge::new("Broken").intent(Intent::Danger))
+                            .child(Badge::new("Linked").intent(Intent::Positive)),
+                    )
+                    .child(
+                        hstack()
+                            .gap(Space::S2)
+                            .child(FilterChip::new("e", "2 errors", Intent::Danger).active(true).on_toggle(|_, _| {}))
+                            .child(FilterChip::new("w", "3 warnings", Intent::Caution).on_toggle(|_, _| {}))
+                            .child(FilterChip::new("i", "0 notes", Intent::Accent).faint(true).enabled(false))
+                            .child(StatusPill::new("Game running", Intent::Positive))
+                            .child(
+                                StatusPill::new("Linking", Intent::Accent).action(
+                                    crate::button::Button::new("pill-stop", "Stop")
+                                        .kind(crate::button::ButtonKind::Ghost)
+                                        .size(crate::tokens::ControlSize::Compact),
+                                ),
+                            ),
+                    )
+                    .child(
+                        hstack()
+                            .gap(Space::S4)
+                            .child(Kbd::new("Ctrl B"))
+                            .child(hstack().gap(Space::S0_5).child(Kbd::new("Ctrl")).child(Kbd::new("P")))
+                            .child(Kbd::chord("Ctrl+Shift+P"))
+                            .child(Kbd::chord("Ctrl+K Ctrl+S"))
+                            .child(Kbd::chord("Esc")),
+                    )
+                    .into_any_element()
             },
         },
     ]

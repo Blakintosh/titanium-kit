@@ -569,7 +569,7 @@ impl LineListEditor {
         let id = field.id();
         let inner = match field {
             Field::Text(f) if bare => super::mono_input(TextBox::new(f).aria_label(name).appearance(false), px(ROW - 2.)).into_any_element(),
-            Field::Text(f) => super::mono_input(TextBox::new(f).aria_label(name), px(ROW - 2.)).into_any_element(),
+            Field::Text(f) => super::mono_input(TextBox::new(f).aria_label(name).ghost(!self.add.iter().any(|a| a.id() == id)), px(ROW - 2.)).into_any_element(),
             Field::Ref(f) => {
                 f.update(cx, |f, cx| f.set_label(name, cx));
                 f.clone().into_any_element()
@@ -711,6 +711,7 @@ impl Render for LineListEditor {
                 .border_1()
                 .border_dashed()
                 .border_color(p.border_strong.hsla())
+                .hover(move |s| s.bg(p.sunken.hsla()))
                 .text_color(p.subtle.hsla())
                 .child(Icon::Plus.xsmall())
                 .children(add_fields)

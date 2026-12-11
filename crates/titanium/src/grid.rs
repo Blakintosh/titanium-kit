@@ -420,7 +420,7 @@ impl RenderOnce for DataGrid {
             .h(px(self.header_height))
             .flex_none()
             .border_b_1()
-            .border_color(p.border_strong.hsla())
+            .border_color(p.border.hsla())
             .bg(p.sunken.hsla())
             .child(lead_cell(self.lead_header.unwrap_or_else(|| div().into_any_element())))
             .child(
@@ -456,7 +456,9 @@ impl RenderOnce for DataGrid {
             let (on_click, on_double) = (self.on_row_click.clone(), self.on_row_double_click.clone());
             let row_height = self.row_height;
             let range = range.clone();
-            let selected_bg = p.accent.with_alpha(0.10).hsla();
+            // A selected row: the accent wash and a 3 px bar at its left edge (the bar is what reaches 3:1 in every
+            // theme). A row that can be clicked lights faintly under the pointer.
+            let (selected_bg, bar, hover) = (crate::primitives::selection_wash(cx), p.accent.hsla(), crate::primitives::whisper(cx));
             let strip = strip.clone();
             let list = uniform_list("grid-rows", self.rows, move |rows, window, cx| {
                 rows.map(|r| {
@@ -476,7 +478,9 @@ impl RenderOnce for DataGrid {
                         .border_color(hairline);
                     let is_selected = selected.as_ref().is_some_and(|s| s(r));
                     if is_selected {
-                        row = row.bg(selected_bg);
+                        row = row.relative().bg(selected_bg).child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(bar));
+                    } else if on_click.is_some() {
+                        row = row.hover(move |s| s.bg(hover));
                     }
                     if on_click.is_some() || on_double.is_some() {
                         let (single, double) = (on_click.clone(), on_double.clone());

@@ -11,13 +11,14 @@ use std::time::Duration;
 use gpui_kit::base::{Dialog as BaseDialog, DialogTitle, Positioner, RootPlugin, TextSelection, TextSelectionScopeId};
 use gpui_kit::base::{ElementExt as _, Root, TestSupportExt as _};
 use gpui_kit::{
-    Anchor, AnyElement, App, Bounds, ClickEvent, Context, Element, ElementId, Entity, FocusHandle, GlobalElementId, InspectorElementId,
+    Anchor, AnyElement, App, Bounds, ClickEvent, Context, Div, Element, ElementId, Entity, FocusHandle, GlobalElementId, InspectorElementId,
     InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Render, Styled, WeakFocusHandle, Window, WindowControlArea, anchored, div,
-    hsla, point, px, Animation, AnimationExt as _, BoxShadow, Edges,
+    point, px, Animation, AnimationExt as _, BoxShadow,
 };
 
+use crate::elevation::{self, Elevation};
 use crate::theme::Theme;
-use crate::tokens::{Radius, motion};
+use crate::tokens::{Space, motion};
 
 type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) -> bool>;
 type Closed = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -195,21 +196,75 @@ impl Render for DialogLayer {
     }
 }
 
-/// The scrim over what is behind a dialog.
-fn scrim(cx: &App) -> gpui_kit::Hsla {
-    if Theme::get(cx).id.is_dark() { hsla(0., 0., 0., 0.2) } else { hsla(0., 0., 0., 0.05) }
+/// How far the sheet's content sits in from its rim: the padding is split so the clip (`inner`) starts a whole
+/// corner radius in from the top and bottom edges. GPUI clips to rectangles, not to the radius, so anything a child
+/// paints (a full-bleed list, a row's highlight) is cut off before it can reach the rounded corners.
+const CORNER_CLEAR: f32 = 8.;
+/// The rest of the vertical padding, inside the clip, so a button's contact shadow at the bottom isn't cut off.
+const INNER_Y: f32 = 12.;
+/// The sheet's side padding: title, body and footer share one left edge.
+const PAD_X: f32 = 20.;
+
+/// The sheet a dialog draws on, at rest: the overlay surface with the modal rim and radius, the title, the body and
+/// the footer, everything inside kept clear of the corners. The shadow and the entrance are the caller's.
+fn sheet(title: Option<AnyElement>, children: Vec<AnyElement>, footer: Option<AnyElement>, width: Pixels, max_height: Pixels, cx: &App) -> Div {
+    let p = Theme::get(cx).palette;
+    let pad_x = px(PAD_X);
+    let mut body = div().flex().flex_col().gap(Space::S4.px()).flex_1().min_h_0().overflow_hidden();
+    if let Some(title) = title {
+        body = body.child(DialogTitle::new().pl(pad_x).pr(pad_x).child(title));
+    }
+    if !children.is_empty() {
+        body = body.child(
+            div().flex_1().min_h_0().overflow_hidden().child(div().flex().flex_col().size_full().pl(pad_x).pr(pad_x).children(children)),
+        );
+    }
+    let mut inner = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .gap(Space::S5.px())
+        .pt(px(INNER_Y))
+        .pb(px(INNER_Y))
+        .overflow_hidden()
+        .child(body);
+    if let Some(footer) = footer {
+        inner = inner.child(div().flex_none().pl(pad_x).pr(pad_x).child(footer));
+    }
+    let radius = Elevation::Modal.radius().px();
+    div()
+        .flex()
+        .flex_col()
+        .bg(p.overlay.hsla())
+        .text_color(p.fg.hsla())
+        .border_1()
+        .border_color(elevation::rim(cx))
+        .rounded(radius)
+        .min_h(px(96.))
+        .py(px(CORNER_CLEAR))
+        .w(width)
+        .max_h(max_height)
+        .child(inner)
 }
 
-fn shadow(delta: f32) -> Vec<BoxShadow> {
-    let ink = hsla(0., 0., 0., 0.1 * delta);
-    vec![
-        BoxShadow { color: ink, offset: point(px(0.), px(20.)), blur_radius: px(25.), spread_radius: px(-5.), inset: false },
-        BoxShadow { color: ink, offset: point(px(0.), px(8.)), blur_radius: px(10.), spread_radius: px(-6.), inset: false },
-    ]
+/// A dialog's sheet drawn in place, at rest and lifted, outside the layer: for the gallery, which shows the surface
+/// without opening a dialog.
+pub(crate) fn preview(build: impl FnOnce(DialogBuilder) -> DialogBuilder, cx: &App) -> AnyElement {
+    let spec = build(DialogBuilder::new());
+    sheet(spec.title, spec.children, spec.footer, spec.width, px(10_000.), cx)
+        .shadow(elevation::shadows(Elevation::Modal, cx))
+        .into_any_element()
+}
+
+/// The modal shadow at `delta` of its strength, from the stack at full strength (the animation's closure has no
+/// `App` to ask `elevation::shadows_at` with; scaling every layer's alpha is the same thing).
+fn faded(stack: &[BoxShadow], delta: f32) -> Vec<BoxShadow> {
+    let k = delta.clamp(0., 1.);
+    stack.iter().map(|s| BoxShadow { color: s.color.opacity(k), ..s.clone() }).collect()
 }
 
 fn surface(spec: DialogBuilder, active: Active, ix: usize, top: bool, window: &mut Window, cx: &mut App) -> AnyElement {
-    let p = Theme::get(cx).palette;
     let view = window.viewport_size();
     let margin = px(16.);
     let offset = px(ix as f32 * 16.);
@@ -217,52 +272,24 @@ fn surface(spec: DialogBuilder, active: Active, ix: usize, top: bool, window: &m
     let width = spec.width.min((view.width - margin * 2.).max(px(0.)));
     let x = (view.width - width) / 2.;
     let max_height = (view.height - margin * 2. - offset).max(px(0.));
-    let pad = Edges::all(px(16.));
     let animated = !cx.reduce_motion();
     let animation = Animation::new(motion::OPEN).with_easing(motion::open_easing());
     let travel = px(4.);
     let (on_ok, on_cancel, on_close) = (spec.on_ok, spec.on_cancel, spec.on_close);
+    let stack = elevation::shadows(Elevation::Modal, cx);
 
-    let mut body = div().flex().flex_col().gap_y_2().flex_1().overflow_hidden();
-    if let Some(title) = spec.title {
-        body = body.child(DialogTitle::new().pl(pad.left).pr(pad.right).child(title));
-    }
-    if !spec.children.is_empty() {
-        body = body.child(
-            div().flex_1().overflow_hidden().child(
-                div().flex().flex_col().size_full().pl(pad.left).pr(pad.right).children(spec.children),
-            ),
-        );
-    }
-    let mut panel = div()
+    let panel = sheet(spec.title, spec.children, spec.footer, width, max_height, cx)
         .id(ix)
         .test_support()
         .debug_selector(move || format!("dialog-{ix}"))
-        .flex()
-        .flex_col()
-        .bg(Theme::hsla(p.card))
-        .border_1()
-        .border_color(Theme::hsla(p.border))
-        .rounded(Radius::Lg.px())
-        .min_h(px(96.))
-        .pt(pad.top)
-        .pb(pad.bottom)
-        .gap(pad.top.max(px(8.)))
-        .px_0()
-        .occlude()
-        .w(width)
-        .max_h(max_height)
-        .child(body);
-    if let Some(footer) = spec.footer {
-        panel = panel.child(div().pl(pad.left).pr(pad.right).child(footer));
-    }
+        .occlude();
     let panel = if animated {
         panel
-            .with_animation("slide-down-shadow", animation.clone(), |surface, delta| surface.shadow(shadow(delta)))
+            .with_animation("slide-down-shadow", animation.clone(), move |surface, delta| surface.shadow(faded(&stack, delta)))
             .text_selection_scope(active.scope)
             .into_any_element()
     } else {
-        panel.shadow(shadow(1.)).text_selection_scope(active.scope).into_any_element()
+        panel.shadow(stack).text_selection_scope(active.scope).into_any_element()
     };
     let panel = if animated {
         Entrance::new(panel, travel, margin)
@@ -281,7 +308,7 @@ fn surface(spec: DialogBuilder, active: Active, ix: usize, top: bool, window: &m
         .close_on_escape(true)
         .close_on_backdrop_press(true)
         .dismiss_below_y(px(34.))
-        .backdrop(div().absolute().size_full().window_control_area(WindowControlArea::Drag).when_dim(top, scrim(cx)))
+        .backdrop(div().absolute().size_full().window_control_area(WindowControlArea::Drag).when_dim(top, elevation::scrim(cx)))
         .on_ok(move |event, window, cx| on_ok(event, window, cx))
         .on_cancel(move |event, window, cx| on_cancel(event, window, cx))
         .on_close(move |event, window, cx| on_close(event, window, cx))

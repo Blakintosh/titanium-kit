@@ -17,21 +17,27 @@ under the hand.
 
 | Trait | What it means in practice |
 |---|---|
-| Matte and sharp | Panes run to the window's edges and meet at 1 px hairlines, never as rounded cards floating on the window: cards, menus, popovers and dialogs are square, and only controls keep a 2 px softening. Surfaces separate by gentle tone steps and those hairlines. Dots and status pills are square too. Dark themes sit at 22–31% lightness, never near-black, and intents are desaturated so nothing glares on a long session. Shadows only on things that float above the window (menus, dialogs, toasts). No gradients and no glass, except the Mica window backdrop. |
-| One colour, one meaning | Teal = primary action, focus and selection. Amber = changed or warning. Rose = problem or destructive. Green = succeeded. Neutral = everything else. A hue never decorates. |
-| Data is mono | Paths, asset names, log output, numbers in tables and dvars use Lilex with tabular figures. Prose and labels use Barlow. Titles use Sora. |
+| Matte and sharp | Three planes. **Docked** panes run to the window's edges and meet at 1 px hairlines, never as rounded cards floating on the window: panes and the content card are square. **Controls** a hand presses are milled: 3 and 4 px chamfers, a 1 px specular top edge on a raised button in dark themes, a 1 px contact shadow in light. **Floating** surfaces (menus, popovers, tooltips at 6 px; dialogs and the palette at 8 px) are rounded, wear a 1 px rim and cast a real layered shadow over a scrim (`elevation.rs`). Surfaces separate by tone steps and those hairlines. Dark themes anchor deep (the window at 16% lightness, wells below it, the card at 19%) so text runs from 64% to 95% in three distinct steps; intents stay desaturated so nothing glares on a long session. No gradients and no glass, except the Mica window backdrop and the viewport's smoked-glass HUD, which floats over a 3D render. |
+| One colour, one meaning | The accent (aqua; orange in Treyarch) = primary action, focus and selection. Amber = changed or warning. Rose = problem or destructive. Green = succeeded. Neutral = everything else. A hue never decorates. |
+| Data is mono | Paths, asset names, log output, numbers in tables and dvars use Source Code Pro with tabular figures. Prose, labels and titles use Public Sans. |
 | Quiet chrome, loud state | Toolbars and headers recede (muted text, ghost buttons). State that matters (building, errors, the game running) gets the only colour on screen. |
 | Dense, then generous | Tool surfaces use the default 28 px control height and 4 px rhythm. Dialogs and empty states breathe (24 px padding, 20 px titles). |
 | Instant | No motion on content. Overlays fade and slide 4 px in 120 ms ease-out and leave in 80 ms. Everything else changes on the next frame. |
 
-There are four fixed themes, shared by Blackbird and Apex: **Graphite** (soft neutral dark, the default dark),
-**Slate** (soft blue dark), **Midnight** (the high-contrast dark: near-black neutral surfaces, every hairline and
-pane edge at 3:1 or more, text near white; what a Windows dark contrast theme maps to) and **Light**. By default the app follows Windows, using Graphite when dark and Light when light.
-There is no theme editor and no fifth theme.
+There are five fixed themes, shared by Blackbird and Apex: **Graphite** (a deep dark with a faint zinc tint and an
+ice-cyan accent, the default dark), **Slate** (a deep blue dark), **Midnight** (the high-contrast dark: near-black neutral surfaces, every hairline and
+pane edge at 3:1 or more, text near white; what a Windows dark contrast theme maps to), **Treyarch** (graphite's steps
+with no hue and the orange of the original mod tools) and **Light**. By default the app follows Windows, using Graphite
+when dark and Light when light. There is no theme editor.
+
+The values come from the BO3 Mod Tools brand in the Datum design system (`brands/bo3-mod-tools`, decisions D-015 and
+D-016): build it with brand-kit and copy `dist/themes.json` over `tokens/themes.json`. The deep dark ramp, the ice-cyan
+accent and Light's alabaster chrome (T-015, T-017) were tuned here first and are ahead of the brand's `dist`: carry them
+into the brand before the next copy, or the copy undoes them.
 
 ## Tokens
 
-Colour tokens live in `crates/titanium/tokens/themes.json` (OKLCH, all four themes), embedded at compile time and
+Colour tokens live in `crates/titanium/tokens/themes.json` (OKLCH, all five themes), embedded at compile time and
 parsed into a `Palette` struct whose fields are all required. Scales are Rust enums in `tokens.rs`. App code never sees a number or a colour
 literal. It sees `Space::S3`, `Fg::Muted` and `Intent::Danger`.
 
@@ -40,9 +46,9 @@ literal. It sees `Space::S3`, `Fg::Muted` and `Intent::Danger`.
 | Token | Values |
 |---|---|
 | `Space` | `S0`=0, `S0_5`=2, `S1`=4, `S1_5`=6, `S2`=8, `S2_5`=10, `S3`=12, `S4`=16, `S5`=20, `S6`=24, `S8`=32, `S10`=40 px |
-| `Radius` | `Xs`=2 (chips, kbd), `Sm`=2 (inputs, buttons), `Md`=0 (menus, popovers), `Lg`=0 (dialogs), `Xl`=0 (content card), `Full`=9999 (switch and slider tracks and knobs, a resize grip, a colour picker's handle) |
+| `Radius` | `Xs`=3 (chips, kbd, a row's highlight), `Sm`=4 (inputs, buttons), `Md`=6 (floating menus, popovers, flyouts, tooltips), `Lg`=8 (floating dialogs, the palette), `Xl`=0 (docked panes, the content card), `Full`=9999 (switch and slider tracks and knobs, a resize grip, a colour picker's handle) |
 | `ControlSize` | `Compact`=24, `Default`=28, `Large`=32 px height. The hit area is never below 24×24. |
-| `Text` | size/line height in px: `Micro` 12/16, `Caption` 13/18, `Body` 14/20 (default), `BodyStrong` 14/20 (600), `Subhead` 15/20 (500), `SectionHeading` 14.5/20 (600, a form's category), `Overline` 10.5/14 (600 mono, small group labels), `Title` 19/26 (600, dialogs), `Display` 22/30 (600, empty states), `Mono` 12.5/20, `MonoSmall` 12/16 |
+| `Text` | size/line height in px: `Micro` 11/14, `Caption` 12/16, `Body` 13/18 (default), `BodyStrong` 13/18 (600), `Subhead` 15/20 (500), `SectionHeading` 15/20 (600, a form's category, a dialog's title), `Overline` 11/14 (600 mono, small group labels), `Title` 18/24 (600, the editor's asset name), `Display` 22/28 (600, empty states), `Mono` 13/18, `MonoSmall` 12/16. Whole pixels on the brand steps, so DirectWrite hints every stem and baseline to the grid; text and code share a line and stay within a tenth of each other's x-height (`tests/type_scale.rs`). |
 | `Weight` | 400, 500, 600 only |
 | `Width` | px: `FieldShort`=160, `FieldMedium`=260, `Picker380`=380, `Picker430`=430, `Dialog430`=430, `Dialog480`=480, `Dialog560`=560, `Wide`=960 (the only wide dialog), `StepsColumn`=300, `IconSlot`=28, `Aside`=320, `Sidebar`=300 (a default; resizable panes persist their own), `Column56`=56, `Column72`=72, `Column96`=96, `Column120`=120, `Column128`=128, `SectionRail`=212 |
 | `Motion` | `Enter` 120 ms ease-out, `Exit` 80 ms ease-in, `None`. Windows "Animation effects" off forces `None`. |
@@ -50,32 +56,38 @@ literal. It sees `Space::S3`, `Fg::Muted` and `Intent::Danger`.
 
 ### Colour roles (OKLCH, per theme)
 
-| Role | Graphite | Slate | Midnight | Light | Use |
-|---|---|---|---|---|---|
-| `Surface::Base` | 0.225 0.005 250 | 0.240 0.018 255 | 0.100 0.000 250 | 0.955 0.004 250 | Window and Mica tint, title bar |
-| `Surface::Card` | 0.255 0.006 250 | 0.272 0.020 255 | 0.170 0.000 250 | 0.985 0.002 250 | The main content card |
-| `Surface::Sunken` | 0.238 0.005 250 | 0.254 0.018 255 | 0.135 0.000 250 | 0.968 0.003 250 | Log, code, wells |
-| `Surface::Raised` | 0.292 0.007 250 | 0.310 0.022 255 | 0.220 0.000 250 | 0.995 0.001 250 | Inputs, secondary buttons |
-| `Surface::Overlay` | 0.285 0.007 250 | 0.302 0.022 255 | 0.210 0.000 250 | 0.995 0.001 250 | Menus, popovers, dialogs |
-| `Surface::Hover` | +0.030 L | +0.030 L | +0.035 L | −0.025 L | Derived, never set by hand |
-| `Border::Default` | 0.335 0.008 250 | 0.355 0.022 255 | 0.600 0.000 250 | 0.885 0.005 250 | Hairlines |
-| `Border::Strong` | 0.405 0.010 250 | 0.425 0.024 255 | 0.740 0.000 250 | 0.815 0.007 250 | Input edges, dividers that carry structure |
-| `Fg::Default` | 0.905 0.006 250 | 0.910 0.012 255 | 0.975 0.000 250 | 0.285 0.012 250 | Text |
-| `Fg::Muted` | 0.800 0.010 250 | 0.805 0.016 255 | 0.890 0.000 250 | 0.455 0.012 250 | Secondary text, labels in toolbars |
-| `Fg::Subtle` | 0.700 0.010 250 | 0.705 0.016 255 | 0.820 0.000 250 | 0.515 0.010 250 | Line numbers, placeholders, hints |
-| `Intent::Accent` | 0.785 0.095 185 | 0.795 0.090 190 | 0.830 0.100 185 | 0.515 0.085 190 | Primary button, focus ring, selection, links |
-| `Intent::Caution` | 0.820 0.105 80 | 0.820 0.105 80 | 0.860 0.110 80 | 0.560 0.110 70 | Warnings, "changed this session" |
-| `Intent::Danger` | 0.815 0.100 18 | 0.825 0.095 18 | 0.800 0.110 15 | 0.535 0.160 20 | Errors, destructive |
-| `Intent::Positive` | 0.780 0.110 155 | 0.780 0.110 155 | 0.820 0.120 155 | 0.550 0.110 155 | Succeeded |
-| `OnIntent::*` | Dark ink at 0.20 L for dark themes | same | same | White for Light | Text on a filled intent |
-| `Kind::A..D` | Four category hues (Apex asset kinds) | | | | Only as a 6 px dot or bar, never as text colour |
+| Role | Graphite | Slate | Midnight | Treyarch | Light | Use |
+|---|---|---|---|---|---|---|
+| `Surface::Base` | 0.136 0.006 268 | 0.146 0.018 255 | 0.100 0.000 250 | 0.136 0.000 65 | 0.945 0.004 264 | Window and outer chassis, title bar, the tab strip's ground |
+| `Surface::Card` | 0.178 0.007 268 | 0.188 0.020 255 | 0.170 0.000 250 | 0.178 0.000 65 | 0.994 0.001 264 | Framed workspace pane plates and content cards |
+| `Surface::Sunken` | 0.120 0.006 268 | 0.130 0.018 255 | 0.135 0.000 250 | 0.120 0.000 65 | 0.960 0.003 264 | Recessed wells: text and number fields, segmented trays, plots, log, code. The darkest surface in a dark theme |
+| `Surface::Raised` | 0.224 0.008 268 | 0.234 0.022 255 | 0.220 0.000 250 | 0.224 0.000 65 | 1.000 0.000 0 | Secondary buttons and other controls a hand presses |
+| `Surface::Overlay` | 0.214 0.008 268 | 0.224 0.022 255 | 0.210 0.000 250 | 0.214 0.000 65 | 1.000 0.000 0 | The floating plane: menus, popovers, tooltips, dialogs, the palette |
+| `Surface::Hover` | 0.256 0.009 268 | 0.266 0.022 255 | 0.270 0.000 250 | 0.256 0.000 65 | 0.925 0.005 264 | A hovered row or control |
+| `Border::Default` | 0.250 0.009 268 | 0.260 0.022 255 | 0.600 0.000 250 | 0.250 0.000 65 | 0.900 0.005 264 | Hairlines between panes and around quiet controls |
+| `Border::Strong` | 0.335 0.011 268 | 0.345 0.024 255 | 0.740 0.000 250 | 0.335 0.000 65 | 0.830 0.008 264 | A hovered field's edge, dividers that carry structure |
+| `Fg::Default` | 0.950 0.004 286 | 0.950 0.010 255 | 0.975 0.000 250 | 0.950 0.000 65 | 0.250 0.012 264 | Text and set values |
+| `Fg::Muted` | 0.778 0.010 286 | 0.782 0.016 255 | 0.890 0.000 250 | 0.778 0.000 65 | 0.440 0.016 264 | Secondary text, property labels, labels in toolbars |
+| `Fg::Subtle` | 0.635 0.012 286 | 0.642 0.016 255 | 0.820 0.000 250 | 0.635 0.000 65 | 0.510 0.016 264 | Line numbers, placeholders, hints, disabled labels |
+| `Intent::Accent` | 0.835 0.122 205 | 0.835 0.118 205 | 0.850 0.120 205 | 0.800 0.152 67 | 0.505 0.085 208 | Primary button, focus ring, selection, links |
+| `Intent::Caution` | 0.830 0.110 80 | 0.830 0.110 80 | 0.860 0.110 80 | 0.870 0.130 100 | 0.500 0.110 70 | Warnings, "changed this session" |
+| `Intent::Danger` | 0.800 0.115 18 | 0.805 0.110 18 | 0.800 0.110 15 | 0.800 0.115 18 | 0.520 0.165 20 | Errors, destructive |
+| `Intent::Positive` | 0.790 0.120 155 | 0.790 0.120 155 | 0.820 0.120 155 | 0.790 0.120 155 | 0.480 0.110 155 | Succeeded |
+| `OnIntent::*` | Dark ink at 0.19–0.21 L for dark themes | same | same (0.12) | same | White for Light | Text on a filled intent |
+| `Kind::A..F` | Six category hues (Apex asset families: sky, violet, magenta, lime, gold, jade) | | | | | Only as small marks (icons, 2-char badges, 6 px dots), never as body text |
 
-Every `Fg` × `Surface` pair and every `OnIntent` × `Intent` pair is contrast-tested in all four themes (and Apex's
-`ap_theme_04` holds Muted, Subtle, accent and danger text to WCAG 4.5:1 on the surfaces, Apex 0.4.4's floor):
-- body text: APCA Lc ≥ 75
-- muted text: Lc ≥ 60
-- subtle text and line numbers: Lc ≥ 45
-- intents on surfaces: Lc ≥ 60
+Every `Fg` × `Surface` pair and every `OnIntent` × `Intent` pair is contrast-tested in all five themes, from two sides:
+- APCA: body text Lc ≥ 75, muted text Lc ≥ 60, subtle text and line numbers Lc ≥ 38, intents on surfaces Lc ≥ 60.
+- WCAG 2: subtle, muted, accent and danger text ≥ 4.5:1 on base, card, sunken, raised and overlay, and ≥ 4:1 on a hovered
+  row; body text ≥ 7:1; text on the accent ≥ 4.5:1 (Apex's `ap_theme_04` holds the same floors, Apex 0.4.4's).
+
+APCA barely moves with how dark a dark surface is, and WCAG 2 does, so the two together hold an ink from both sides.
+Subtle's APCA floor is 38, not 45: on the deep dark ramp a subtle ink at Lc 45 sits within a few points of muted, and
+the three text steps collapse into one grey. At L 0.635 it clears 4.9:1 on every surface, so hints and placeholders pass
+AA while reading as a step below labels.
+
+The surfaces keep one order in every theme (`sunken < card < raised`, `base < card`; in a dark theme `hover` is the
+lightest, in Light it presses in below the window), which the token test also holds.
 
 The test lives in `crates/titanium/tests/tokens.rs`, and changing a token without passing it fails the build.
 
@@ -83,12 +95,11 @@ The test lives in `crates/titanium/tests/tokens.rs`, and changing a token withou
 
 | Role | Face | Why |
 |---|---|---|
-| UI text (`Body`, `Caption`, `Subhead`, labels) | **Barlow** (bundled, OFL; 400 · 500 · 600 · 700) | Narrow, so dense rows and tables hold more, and the same text face as Datum, so the products read as one family. Bundled, so it is identical on every machine. |
-| Display (`Title`, `Display`, the wordmark) | **Segoe UI Variable Display** today; **Sora** (OFL) once its TTF is bundled | The BO3 mod tools brand face. It's distinctive at 19–24 px but too wide for dense 13 px UI, so it's used for display sizes only. `tokens.rs` (`Face::Display`) is the truth for which one is live. |
-| Data (`Mono`, `MonoSmall`) | **Lilex** (bundled, OFL; ligatures off) | Built on IBM Plex Mono: tabular figures, clear `0/O` and `1/l`. The mono face across the products (Datum, Zed). |
+| Text (`Body`, `Caption`, `Subhead`, labels, `Title`, `Display`) | **Public Sans** (bundled, OFL; 400 · 500 · 600 · 700) | The BO3 Mod Tools text face (Datum D-015), chosen over Barlow on product screens. Headings stay in the text face: the brand adds no heading signature (D-016). |
+| Data (`Mono`, `MonoSmall`, `Overline`) | **Source Code Pro** (bundled, OFL; 400 · 500 · 600; ligatures off) | The brand's face for code, game names and values: the same advance width as Lilex, clear `0/O` and `1/l`. |
 
-Barlow and Lilex load through Titanium's `AssetSource` (Sora will, when its TTF is added). Display text is still Segoe, which can't be redistributed, so snapshot baselines are
-generated on one reference machine (Windows 11), and T3 runs there.
+Both are bundled and registered in `titanium::init`, so text renders the same on every machine. Public Sans regular has
+heavier strokes than Barlow regular; whether the weights should drop is still open in D-015.
 
 ## Component model
 
@@ -120,7 +131,7 @@ Each layer may use only the layers below it. Apps get L1–L3 from `titanium::pr
 5. **Keyboard and accessibility are part of the component.** Each component sets its AccessKit role and name, has a
    documented key map, and takes part in Tab order. A story test asserts the role and name exist.
 6. **Story and snapshot.** Each component file ends with `pub fn stories() -> Stories`: the full matrix of kinds ×
-   sizes × states, rendered in the gallery and snapshotted in all four themes.
+   sizes × states, rendered in the gallery and snapshotted in all five themes.
 7. **Performance.** Components are `RenderOnce` unless they must hold state. No allocation in render beyond cheap
    `SharedString` clones. Collections only through `VirtualList` or `DataTable`.
 8. **Documented for agents.** Each public item's rustdoc has `# Use when`, `# Don't use when` and `# Example`
@@ -199,7 +210,7 @@ row with a ✓ in its column. Apex adds the rest.
 
 | Component | Built on | Notes |
 |---|---|---|
-| `vstack` / `hstack` | GPUI `div` (internal) | `.gap(Space)`, `.pad(Space)`, `.pad_x/y(Space)`, `.align(Align)`, `.justify(Justify)`, `.grow()`, `.width(Width)`, `.fill()` |
+| `vstack` / `hstack` | GPUI `div` (internal) | `.gap(Space)`, `.pad(Space)`, `.pad_x/y(Space)`, `.align(Align)`, `.justify(Justify)`, `.grow()`, `.width(Width)`, `.fill()`, `.accent_edge(on)` (a 2 px accent bar just outside the left edge: the row of a list that is in force, such as a filter that is on) |
 | `panel(Surface)` | div | Surface background plus optional hairline `Border` side(s) and a `Radius` |
 | `text(Text, content)` | div | Colour via `Fg`. `.mono()` switches to the mono family with tabular figures. `.truncate(Trim::Middle/End)`. |
 | `icon(Icon)` | Own (`IconView`: the Lucide SVGs in `gpui-kit`'s assets) | The `Icon` enum covers both apps' glyphs (Lucide subset plus custom BO3 glyphs). Size follows the surrounding text unless `ControlSize` is set. |
@@ -223,7 +234,7 @@ row with a ✓ in its column. Apex adds the rest.
 | `TextArea` | Own `TextBox` on base `TextareaState` | ✓ | ✓ | Notes, Workshop description and changelog (with a byte-limit counter) |
 | `SearchField` | Own `TextBox` on base `InputState` | ✓ | ✓ | Built-in 150 ms debounce, clear button, result-count slot ("3 of 120 lines"), Esc clears. Ctrl+F only ever focuses it. |
 | `ScrubNumber` | Own (on `TextBox`) | | ✓ | Apex `ScrubNumberBox`: drag to scrub (Shift ×10, Alt ×0.1), click or a digit to type, Ctrl+↑↓ to step. Emits steps and commits; the app does the decimal arithmetic. A drag counts as one undo step |
-| `Select` / `ChoiceField` | Not built / Own (`ChoiceField`) | ✓ | ✓ | Writes only on a user pick (the Apex `ChoiceBox` rule). `ChoiceField` is the asset editor's: ↑↓ pick while closed, type-ahead, the wheel never writes |
+| `Select` / `ChoiceField` | Not built / Own (`ChoiceField`) | ✓ | ✓ | Writes only on a user pick (the Apex `ChoiceBox` rule). `ChoiceField` is the asset editor's: ↑↓ pick while closed, type-ahead, the wheel never writes. Quiet in a property row it fits its value (96 px at least, truncating at the slot's width), so the chevron sits by the label; boxed (`set_boxed`) it takes the full width. Its list is at least 180 px and as wide as its longest option (to 430). |
 | `Combobox` | Not built (planned) | ✓ | ✓ | Free text plus suggestions. The list never takes focus. Alt+↓/F4 opens it. |
 | `RefField` | Own | | ✓ | Asset reference: suggestions from the app's `RefSource` (sync or async, newest wins, "Loading…" after 150 ms), Tab-accept rules, Esc twice to revert, F12 or Ctrl+click to go to the asset |
 | `PathField` | Own | ✓ | ✓ | Text plus Browse…, validated against a predicate with the reason inline |
@@ -262,8 +273,10 @@ row with a ✓ in its column. Apex adds the rest.
 | `ItemDrag` / `ItemDrop` | Own | | | An in-app drag of a list item (`ListRow::drag`, `item_drag` on a tile) carrying a mime and its text; `ItemDrop` takes the mimes it accepts (Lidar's browsers onto its views) |
 | `StatusBar` | Own | ✓ | ✓ | Left: outcome glyph plus the live status line. Right: last-result summary. A reserved 2 px progress line on top. Trailing `StatusField`s after the right-hand text: each its own element `status-field-<id>` with a name and a value Chase and screen readers read separately. |
 | `DataGrid` | Own, on GPUI `uniform_list` | ✓ | ✓ | A fixed first column, virtual rows and virtual columns, selected rows, cell names and change/problem marks. Cells draw a resting display and swap in an editor on focus (the Apex `CellDisplay` model). Not built yet: sorting and column resizing (Kit's DataTable had them; nothing used them). The `table/assets-125k` story holds it to a full asset index. |
-| `Tree` | Own (`TreeTable`) | ✓ | ✓ | Blackbird project tree (as `DataTable` tree mode), Apex Explorer, Create local copy. A `TreeNode` can be `italic` (a thing that isn't yours: Apex's stock assets) and carry a `tag` badge after its title ("overrides stock"). |
-| `PropertyGrid` / `PropertyRow` | Own on VirtualList | | ✓ | `PropertyRow`: state bar · label · editor · old value struck through · problem/disabled mark · ↶ undo · ↑ parent. Editors by `FieldKind`. Rows pooled per kind. |
+| `Tree` | Own (`TreeTable`) | ✓ | ✓ | Blackbird project tree (as `DataTable` tree mode), Apex Explorer, Create local copy. A `TreeNode` can be `italic` (a thing that isn't yours: Apex's stock assets) and carry a `tag` badge after its title ("overrides stock"). A top-level group header sits on a faint plate in a hairline rim (none under a contrast theme), so a group reads apart from its items. |
+| `PropertyGrid` / `PropertyRow` | Own on VirtualList | | ✓ | `PropertyRow`: state bar · label · editor · old value struck through · problem/disabled mark · ↶ undo · ↑ parent · an optional right-click menu (`menu`), which leaves the editor its own. Editors by `FieldKind`. Rows pooled per kind. |
+| `SectionCard` / `CardRow` / `FieldGroup` / `FlagGrid` / `FlagCell` | Own (`props::card`) | | ✓ | Framed micro-chamfered inspector sub-cards (`inset()` for sibling LOD cards in a `CardRow`), plus multi-column aligned toggle grids (`FlagGrid` + `FlagCell` with switches, tooltips, selection, changed/problem indicators and undo).. Each `FlagCell` is a faint plate in a hairline rim; one that is on (the asset's own, enabled, no other state) takes a breath of the accent. `FieldGroup` joins one property's related values (a vector, a base value and its multipliers) in one recessed capsule: a quiet caption beside each editor, hairlines between the parts, 30 px tall for a 32 px row. |
+| `SectionSlice` / `SectionEdge` | Own (`props::card`) | | ✓ | One row of a boxed section in a virtualised form (`FlowList`): each list row wrapped in a slice draws its part of one framed plate (`Solo` the whole box, `Head` the rounded top with the divider under it, `Body` the side rims, `Tail` the rounded foot), so a section reads as a `SectionCard` while only the rows in view are built. Capped at `PropertyRow::MEASURE`; body rows 4 px inside the rim; boxes 12 px apart. Give the head `SectionHeading::boxed` (a 40 px card header bar). `SectionSlice::chrome_height` is what a slice adds to its row, for height hints (T-029). |
 | `LineListEditor` / `RecordTable` / `KeyMatrix` | Own | | ✓ | Apex's structured editors. `LineListEditor`: lines or titled pairs, an Add field, ✕ on press, grows then scrolls |
 | `DocTabs` | Own (`TabStrip`) | | ✓ | Sliding run that always shows the selected tab, "‹ 2 · 3 ›" overflow, MRU Ctrl+Tab. A `Tab` can be `stock` (a shipped, read-only asset: italic title, styled apart from a preview tab). |
 | `OverflowToolbar` | Own | | ✓ | A toolbar row that measures its buttons and folds the ones that do not fit behind a `»` button (Qt's toolbar extension). `.item(button, MenuEntry)` pairs each button with the menu line that stands for it (label, `.icon(..)`, check state, disabled reason); `.separator()` is a divider. The folded lines open as a menu from the `»` tool button, a tab stop (Enter or Space opens it, arrows walk it). A button not measured yet is drawn once, clipped, so the widths exist before the row decides. |
@@ -290,7 +303,7 @@ Blackbird keeps two departures, because each removes friction the official launc
 
 The placement rule behind this is in CLAUDE.md.
 
-The screens map onto Titanium like this. The mockups in the published artifact draw them in all four themes.
+The screens map onto Titanium like this. The mockups in the published artifact draw them in all five themes.
 
 | Region | Composition |
 |---|---|
@@ -418,6 +431,6 @@ The kit lints itself the same way: titanium-lint.toml at the root lists its clip
 - **New component or variant:** add it to Titanium with its story, snapshot and rustdoc sections. Then use it. If
   something is needed once, in one screen, it is still a Titanium component; it just lives in
   `titanium::app_specific::<app>`, so the rules still apply.
-- **New token:** add it to the JSON with values for all four themes. Contrast tests must pass. A new hue needs a new
+- **New token:** add it to the JSON with values for all five themes. Contrast tests must pass. A new hue needs a new
   meaning written into the Identity table first.
 - **Breaking change:** bump Titanium's minor version and update both apps in the same change.

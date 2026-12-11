@@ -156,6 +156,18 @@ impl RenderOnce for KeyMatrix {
         let (cap_size, cap_line, _, ui) = Text::Caption.metrics();
         let columns = self.columns.len();
         let rows_n = self.rows.len();
+        // How many characters a square holds: its width as last drawn (every square is the same width) over the mono
+        // face's advance. A value longer than that shows its tail after an ellipsis, never a letter cut in half.
+        let square_w: gpui_kit::Entity<f32> =
+            window.use_keyed_state(gpui_kit::ElementId::from(SharedString::from(format!("{}-square-w", self.id))), cx, |_, _| 0.);
+        let fit = {
+            let (size, _, _, mono) = Text::MonoSmall.metrics();
+            let run = gpui_kit::TextRun { len: 1, font: gpui_kit::font(mono.family()), color: gpui_kit::Hsla::default(), background_color: None, underline: None, strikethrough: None };
+            let advance = f32::from(window.text_system().layout_line("0", size, &[run], None).width).max(1.);
+            let w = *square_w.read(cx);
+            // 2 px around the frame, 1 px edge and 4 px inside, each side.
+            if w > 0. { Some(((w - 14.) / advance).floor().max(2.) as usize) } else { None }
+        };
         let title = |text: SharedString, end: bool| {
             div()
                 .flex_1()
@@ -188,7 +200,8 @@ impl RenderOnce for KeyMatrix {
                         select(r, c, window, cx);
                     }
                 });
-                line_el = line_el.child(square(r * columns + c, label, cell, self.selected == Some((r, c)), select, cx));
+                let measure = (r == 0 && c == 0).then(|| square_w.clone());
+                line_el = line_el.child(square(r * columns + c, label, cell, self.selected == Some((r, c)), select, fit, measure, cx));
             }
             grid = grid.child(line_el);
         }
@@ -266,6 +279,8 @@ fn square(
     cell: MatrixCell,
     selected: bool,
     select: Option<impl Fn(&mut Window, &mut App) + 'static>,
+    fit: Option<usize>,
+    measure: Option<gpui_kit::Entity<f32>>,
     cx: &App,
 ) -> impl IntoElement {
     let p = Theme::get(cx).palette;
@@ -296,21 +311,45 @@ fn square(
                     (false, MatrixCellState::None) => p.border.with_alpha(0.).hsla(),
                     _ => p.border.hsla(),
                 })
-                .when_bg(selected.then(|| p.accent.with_alpha(0.16).hsla()).or((!none).then(|| p.raised.hsla())))
+                // A filled square is a well holding its value; an empty one keeps a whisper of the recess, so the grid
+                // reads without a grid being drawn.
+                .when_bg(Some(if selected {
+                    p.accent.with_alpha(0.16).hsla()
+                } else if none {
+                    p.sunken.hsla().opacity(0.4)
+                } else {
+                    p.sunken.hsla()
+                }))
                 .text_size(size)
                 .line_height(line)
                 .font_family(mono.family())
                 .text_color(if cell.state == MatrixCellState::Problem { p.danger.hsla() } else { p.fg.hsla() })
                 .child(
-                    // Too long for the square: the front is cut, so the tail (the file, not the folder) shows.
+                    // Too long for the square: the front is cut, so the tail (the file, not the folder) shows, after
+                    // an ellipsis once the square's width is known.
                     div()
                         .max_w_full()
                         .flex()
                         .justify_end()
                         .overflow_hidden()
-                        .child(div().flex_none().whitespace_nowrap().child(cell.text.clone())),
+                        .child(div().flex_none().whitespace_nowrap().child(match fit {
+                            Some(fit) => SharedString::from(super::trim_front(&cell.text, fit)),
+                            None => cell.text.clone(),
+                        })),
                 ),
         );
+    if let Some(width) = measure {
+        use gpui_kit::base::ElementExt as _;
+        square = square.on_prepaint(move |bounds, _, cx: &mut App| {
+            let now = f32::from(bounds.size.width);
+            if (*width.read(cx) - now).abs() > 0.5 {
+                width.update(cx, |w, cx| {
+                    *w = now;
+                    cx.notify();
+                });
+            }
+        });
+    }
     if !cell.tip.is_empty() {
         square = square.tooltip(super::tip(cell.tip.clone()));
     }

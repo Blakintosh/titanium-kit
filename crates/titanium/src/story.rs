@@ -23,10 +23,15 @@ pub fn all() -> Stories {
     all.extend(crate::stories_shell::stories());
     all.extend(crate::dock::stories());
     all.extend(crate::stories_props::stories());
+    all.extend(crate::props::form_stories());
     all.extend(crate::stories_grid::stories());
     all.extend(crate::viewport_ui::stories());
+    all.extend(crate::loader_canvas::stories());
     all.extend(crate::note_strip::stories());
     all.extend(crate::suggest_popup::stories());
+    all.extend(crate::menu::stories());
+    all.extend(crate::icon::stories());
+    all.extend(crate::palette::stories());
     all.extend(crate::reorder::stories());
     all.extend(crate::mouse_capture::stories());
     all

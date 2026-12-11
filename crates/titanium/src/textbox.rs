@@ -10,12 +10,13 @@ use gpui_kit::base::input::{InputEditorStyle, InputState, Textarea as BaseTextar
 use gpui_kit::base::{InputBase, StyledExt as _, TestSupportExt as _};
 use crate::chrome_button::Size;
 use gpui_kit::{
-    AccessibleAction, AnyElement, App, DefiniteLength, Entity, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce,
-    Role, SharedString, StyleRefinement, Styled, TextAlign, Window, div, px,
+    AccessibleAction, AnyElement, App, DefiniteLength, Entity, Hsla, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, Pixels, RenderOnce, Role, SharedString, StyleRefinement, Styled, TextAlign, Window, div, px,
 };
-use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
+use gpui_kit::StatefulInteractiveElement as _;
 
-use crate::theme::{Palette, Theme};
+use crate::theme::Theme;
+use crate::tokens::Radius;
 
 /// The state a box edits.
 #[derive(Clone)]
@@ -47,9 +48,11 @@ pub(crate) struct TextBox {
     size: Size,
     prefix: Option<AnyElement>,
     suffix: Option<AnyElement>,
+    trailing: Option<AnyElement>,
     height: Option<DefiniteLength>,
     appearance: bool,
     bordered: bool,
+    ghost: bool,
     focus_bordered: bool,
     cleanable: bool,
     disabled: bool,
@@ -73,9 +76,11 @@ impl TextBox {
             size: Size::default(),
             prefix: None,
             suffix: None,
+            trailing: None,
             height: None,
             appearance: true,
             bordered: true,
+            ghost: false,
             focus_bordered: true,
             cleanable: false,
             disabled: false,
@@ -99,6 +104,13 @@ impl TextBox {
         self
     }
 
+    /// A slot flush with the box's right edge, behind a hairline (a picker's button, so the pair reads as one combo
+    /// box). It is occluded from the text's own press handling, so a press on it never puts the caret in the text.
+    pub(crate) fn trailing(mut self, trailing: impl IntoElement) -> Self {
+        self.trailing = Some(trailing.into_any_element());
+        self
+    }
+
     /// The height of a multi-line box. A single line is sized by its `Size` (or `Styled::h`).
     pub(crate) fn h(mut self, height: impl Into<DefiniteLength>) -> Self {
         self.height = Some(height.into());
@@ -108,6 +120,13 @@ impl TextBox {
     /// Without it the box has no fill or edge: bare text in a row.
     pub(crate) fn appearance(mut self, appearance: bool) -> Self {
         self.appearance = appearance;
+        self
+    }
+
+    /// Quiet at rest (a property editor in a row): a whisper of the recess and no edge until the pointer is on the
+    /// row or the box. See [`WellExt::well`].
+    pub(crate) fn ghost(mut self, ghost: bool) -> Self {
+        self.ghost = ghost;
         self
     }
 
@@ -149,10 +168,19 @@ impl Styled for TextBox {
 
 fn pad_x(size: Size) -> Pixels {
     match size {
-        Size::Large => px(12.),
-        Size::Medium => px(10.),
-        Size::Small => px(8.),
+        Size::Large => px(10.),
+        Size::Medium | Size::Small => px(8.),
         Size::XSmall => px(4.),
+    }
+}
+
+/// A single-line box is a control like any other: `ControlSize`'s height and that size's text style, so a text box,
+/// a dropdown and a button in one row are the same height and set in the same size.
+fn control(size: Size) -> crate::tokens::ControlSize {
+    match size {
+        Size::Large => crate::tokens::ControlSize::Large,
+        Size::Medium => crate::tokens::ControlSize::Default,
+        Size::Small | Size::XSmall => crate::tokens::ControlSize::Compact,
     }
 }
 
@@ -165,24 +193,76 @@ fn pad_y(size: Size) -> Pixels {
     }
 }
 
-/// The fill: the strong edge colour at 30% on the dark themes, the card on the light one; dimmed when disabled.
-fn fill(p: &Palette, dark: bool, disabled: bool) -> gpui_kit::Hsla {
-    let edge = Theme::hsla(p.border_strong);
-    let base = if disabled {
-        edge.alpha(0.8)
-    } else if dark {
-        edge.alpha(0.3)
-    } else {
-        Theme::hsla(p.card)
-    };
-    if disabled { base.opacity(0.5) } else { base }
+/// The share of the full `sunken` fill a ghost well keeps at rest: enough that an empty field still reads as a place
+/// to type, little enough that a column of them is calm.
+const GHOST_WASH: f32 = 0.55;
+
+/// The share of the pane rim a ghost well's edge keeps at rest: the field has a shape without drawing a box.
+const GHOST_EDGE: f32 = 0.65;
+
+/// How a value well looks right now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Well {
+    /// Quiet at rest: a whisper of the recess and a faint edge. The full well comes up while the
+    /// pointer is on the property row ([`crate::props::ROW_GROUP`]) or on the well.
+    pub(crate) ghost: bool,
+    /// The accent ring is up, so hover leaves the edge alone (GPUI applies hover after focus styles).
+    pub(crate) ring: bool,
+    /// Hover answers. Off while disabled, or while the caller's own edge (danger, an open list) holds.
+    pub(crate) live: bool,
+    /// Disabled: the fill at half strength.
+    pub(crate) dim: bool,
+}
+
+/// What a value well wears: the recess (`sunken`, darker than everything in a dark theme, a touch below paper in a
+/// light one), a quiet hairline that firms up under the pointer, `Radius::Sm`. A boxed well also gets the recess's
+/// inner shadow ([`crate::elevation::recessed`]), which is what reads as "pressed in"; none under a contrast theme.
+pub(crate) trait WellExt: InteractiveElement + Styled + Sized {
+    fn well(self, well: Well, cx: &App) -> Self {
+        let theme = Theme::get(cx);
+        let p = theme.palette;
+        let forced = crate::theme::forced_colors(cx);
+        // Under a contrast theme edges carry meaning: no whisper tints, the edge stays.
+        let ghost = well.ghost && !forced;
+        let sunken = p.sunken.hsla();
+        let dim = |c: Hsla| if well.dim { c.opacity(0.5) } else { c };
+        // `ghost` is never set under a contrast theme, so the faint resting edge is a theme's own pane rim.
+        let (fill, edge) = if ghost {
+            (sunken.opacity(GHOST_WASH), crate::elevation::pane_rim(cx).opacity(GHOST_EDGE))
+        } else {
+            (sunken, p.border.hsla())
+        };
+        let mut this = self.bg(dim(fill)).border_1().border_color(edge).rounded(Radius::Sm.px());
+        if !ghost && !forced {
+            this = this.shadow(crate::elevation::recessed(cx));
+        }
+        if well.live && !well.ring {
+            let strong = p.border_strong.hsla();
+            this = this.hover(move |s| s.bg(sunken).border_color(strong));
+            if ghost {
+                this = this.group_hover(crate::props::ROW_GROUP, move |s| s.bg(sunken).border_color(strong));
+            }
+        }
+        this
+    }
+}
+
+impl<T: InteractiveElement + Styled + Sized> WellExt for T {}
+
+/// The face of trailing chrome a ghost editor reveals (a number's − +, a path's Browse, a reference's follow arrow):
+/// it shows while `shown` (the field is hovered, focused or boxed) or while the pointer is anywhere on the property
+/// row. Wrap the button's content, never the button: the button keeps its room, its accessibility node and its hit
+/// area at rest, and an element at opacity 0 counts as not visible to tests and Chase.
+pub(crate) fn reveal(content: impl IntoElement, shown: bool) -> gpui_kit::Div {
+    let face = div().flex().items_center().justify_center().child(content);
+    if shown { face } else { face.opacity(0.).group_hover(crate::props::ROW_GROUP, |s| s.opacity(1.)) }
 }
 
 impl RenderOnce for TextBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::get(cx);
-        let (p, dark) = (theme.palette, theme.id.is_dark());
-        let (fg, muted, edge, ring) = (Theme::hsla(p.fg), Theme::hsla(p.muted), Theme::hsla(p.border_strong), Theme::hsla(p.accent));
+        let p = theme.palette;
+        let (fg, subtle, ring) = (Theme::hsla(p.fg), Theme::hsla(p.subtle), Theme::hsla(p.accent));
         let multi = self.source.multi_line();
         let source = self.source.clone();
 
@@ -190,8 +270,8 @@ impl RenderOnce for TextBox {
             s.update(cx, |state, _| {
                 state.set_editor_style(InputEditorStyle {
                     foreground: fg,
-                    muted_foreground: muted,
-                    background: fill(&p, dark, false),
+                    muted_foreground: subtle,
+                    background: Theme::hsla(p.sunken),
                     border: Theme::hsla(p.border),
                     selection: Theme::hsla(p.accent).alpha(0.3),
                     caret: fg,
@@ -222,6 +302,8 @@ impl RenderOnce for TextBox {
         let frame_focus = window.use_keyed_state(("input-frame-focus", state_id), cx, |_, cx| cx.focus_handle()).read(cx).clone();
         let focused = !self.disabled && (each!(&source, |s| s.read(cx).has_selection_focus(window, cx)) || frame_focus.contains_focused(window, cx));
         let ring_on = focused && self.appearance && self.bordered && self.focus_bordered;
+        // A caller's own edge (a danger edge on invalid text) holds: hover doesn't repaint it.
+        let well = Well { ghost: self.ghost, ring: ring_on, live: !self.disabled && self.style.border_color.is_none(), dim: self.disabled };
 
         let aria = self.aria_label.or_else(|| (!placeholder.is_empty()).then(|| placeholder.clone()));
         let value = (window.is_a11y_active() || cfg!(feature = "test-support")) && !masked;
@@ -273,13 +355,12 @@ impl RenderOnce for TextBox {
         let mut frame = frame
             .flex()
             .size_full()
-            .line_height(gpui_kit::rems(1.25))
-            .when_single(!multi, pad_x(self.size), pad_y(self.size))
+            .when_single(!multi, pad_x(self.size), px(0.))
             .input_height(self.size)
             .input_text(self.size)
             .items_center()
             .when_multi(multi, self.height)
-            .when_appearance(self.appearance, fill(&p, dark, disabled), self.bordered, edge)
+            .when_appearance(self.appearance, well, cx)
             .items_center()
             .gap(gap)
             .refine_style(&self.style);
@@ -291,33 +372,7 @@ impl RenderOnce for TextBox {
         }
         frame = frame.child(engine);
         if has_suffix {
-            let clear = show_clear.then(|| {
-                let source = source.clone();
-                // Apex: the clear button had no name for assistive technology.
-                div()
-                    .id("clean")
-                    .test_support()
-                    .role(Role::Button)
-                    .aria_label("Clear")
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(px(12.))
-                    .cursor_pointer()
-                    .text_color(fg)
-                    .child(crate::icon::Icon::Close.xsmall())
-                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                        window.prevent_default();
-                        cx.stop_propagation();
-                    })
-                    .on_click(move |_, window, cx| {
-                        each!(&source, |s| {
-                            s.update(cx, |state, cx| state.clean(window, cx));
-                            s.update(cx, |state, cx| state.focus(window, cx));
-                        })
-                    })
-            });
+            let clear = show_clear.then(|| clear_button(&source, fg));
             frame = frame.pr(pad_x(self.size)).child(
                 div()
                     .id("suffix")
@@ -330,24 +385,59 @@ impl RenderOnce for TextBox {
                     .children(self.suffix),
             );
         }
-        let mut frame = frame.relative();
-        if ring_on {
-            // The ring is the band just outside the edge, so it never moves anything.
-            frame = frame.child(
-                div()
-                    .flex_none()
-                    .absolute()
-                    .top(px(-4.))
-                    .left(px(-4.))
-                    .right(px(-4.))
-                    .bottom(px(-4.))
-                    .border(px(3.))
-                    .border_color(ring.alpha(0.5))
-                    .rounded(crate::tokens::Radius::Sm.px() + px(4.)),
-            );
+        if let Some(trailing) = self.trailing {
+            frame = frame.pr(px(0.)).child(trailing_slot(trailing, Theme::hsla(p.border)));
         }
         frame
     }
+}
+
+/// The clear button inside a box with text. Apex: it had no name for assistive technology.
+fn clear_button(source: &Source, fg: Hsla) -> impl IntoElement {
+    let source = source.clone();
+    div()
+        .id("clean")
+        .test_support()
+        .role(Role::Button)
+        .aria_label("Clear")
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(12.))
+        .cursor_pointer()
+        .text_color(fg)
+        .child(crate::icon::Icon::Close.xsmall())
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+        })
+        .on_click(move |_, window, cx| {
+            each!(&source, |s| {
+                s.update(cx, |state, cx| state.clean(window, cx));
+                s.update(cx, |state, cx| state.focus(window, cx));
+            })
+        })
+}
+
+/// The trailing slot: flush with the edge, it runs the box's inner height, its corners follow the box's, and the
+/// hairline before it is the box's own edge colour, so the two read as one control. It occludes the box behind it, so
+/// a press on it never reaches the text's own press handling.
+fn trailing_slot(trailing: AnyElement, edge: Hsla) -> impl IntoElement {
+    let inner = Radius::Sm.px() - px(1.);
+    div()
+        .id("trailing")
+        .occlude()
+        .flex_none()
+        .h_full()
+        .flex()
+        .items_center()
+        .border_l_1()
+        .border_color(edge)
+        .rounded_tr(inner)
+        .rounded_br(inner)
+        .cursor_default()
+        .child(trailing)
 }
 
 /// Cut, Copy, Paste and Select All, from the engine's own capabilities, in Windows' own popup menu (it can reach
@@ -397,7 +487,7 @@ trait FrameExt: Sized {
     fn input_height(self, size: Size) -> Self;
     fn input_text(self, size: Size) -> Self;
     fn when_multi(self, multi: bool, height: Option<DefiniteLength>) -> Self;
-    fn when_appearance(self, on: bool, fill: gpui_kit::Hsla, bordered: bool, edge: gpui_kit::Hsla) -> Self;
+    fn when_appearance(self, on: bool, well: Well, cx: &App) -> Self;
 }
 
 impl FrameExt for InputBase {
@@ -431,20 +521,12 @@ impl FrameExt for InputBase {
     }
 
     fn input_height(self, size: Size) -> Self {
-        match size {
-            Size::Large => self.h_11(),
-            Size::Medium => self.h_8(),
-            Size::Small => self.h_6(),
-            Size::XSmall => self.h_5(),
-        }
+        self.h(control(size).height())
     }
 
     fn input_text(self, size: Size) -> Self {
-        match size {
-            Size::XSmall => self.text_xs(),
-            Size::Large => self.text_base(),
-            _ => self.text_sm(),
-        }
+        let (size, line, _, _) = control(size).text().metrics();
+        self.text_size(size).line_height(line)
     }
 
     fn when_multi(self, multi: bool, height: Option<DefiniteLength>) -> Self {
@@ -458,12 +540,8 @@ impl FrameExt for InputBase {
         }
     }
 
-    fn when_appearance(self, on: bool, fill: gpui_kit::Hsla, bordered: bool, edge: gpui_kit::Hsla) -> Self {
-        if !on {
-            return self;
-        }
-        let this = self.bg(fill).rounded(crate::tokens::Radius::Sm.px());
-        if bordered { this.border_1().border_color(edge) } else { this }
+    fn when_appearance(self, on: bool, well: Well, cx: &App) -> Self {
+        if on { self.well(well, cx) } else { self }
     }
 }
 

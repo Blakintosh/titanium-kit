@@ -193,7 +193,7 @@ impl RenderOnce for ImageTile {
             .test_support()
             .flex_none()
             .p(px(5.))
-            .rounded(Radius::Md.px())
+            .rounded(Radius::Sm.px())
             .child(
                 div()
                     .w(px(84.))
@@ -211,7 +211,8 @@ impl RenderOnce for ImageTile {
         if self.disabled {
             tile = tile.opacity(0.45);
         } else if let Some(handler) = self.on_click {
-            tile = tile.cursor_pointer().hover(move |s| s.bg(p.hover.hsla())).on_click(move |e, w, cx| handler(e, w, cx));
+            let (hover, pressed) = (crate::primitives::whisper(cx), crate::primitives::neutral_wash(cx));
+            tile = tile.cursor_pointer().hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed)).on_click(move |e, w, cx| handler(e, w, cx));
         }
         tile
     }
@@ -272,7 +273,9 @@ impl ChannelPills {
 
 impl RenderOnce for ChannelPills {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = Theme::get(cx).palette;
+        let theme = Theme::get(cx);
+        let (p, dark) = (theme.palette, theme.id.is_dark());
+        let pressed = crate::button::pressed_fill(&p, dark);
         let (size, line, _, face) = Text::Micro.metrics();
         let pills = self.options.into_iter().enumerate().map(|(i, (label, tip))| {
             let on = i == self.selected;
@@ -297,10 +300,15 @@ impl RenderOnce for ChannelPills {
                 .font_family(face.family())
                 .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx))
                 .child(label);
+            // A toggle like `FilterChip`: on is a wash of the accent with the text in it, off a quiet outline that firms
+            // up under the pointer and sinks while pressed.
             pill = if on {
-                pill.bg(p.accent.with_alpha(0.15).hsla()).border_color(p.accent.hsla()).text_color(p.accent.hsla())
+                pill.bg(p.accent.with_alpha(0.14).hsla()).border_color(p.accent.with_alpha(0.).hsla()).text_color(p.accent.hsla())
             } else {
-                pill.border_color(p.border.hsla()).text_color(p.muted.hsla()).hover(move |s| s.bg(p.hover.hsla()))
+                pill.border_color(p.border.hsla())
+                    .text_color(p.muted.hsla())
+                    .hover(move |s| s.bg(p.hover.hsla()).border_color(p.border_strong.hsla()).text_color(p.fg.hsla()))
+                    .active(move |s| s.bg(pressed.hsla()).border_color(p.border_strong.hsla()))
             };
             if let Some(handler) = handler {
                 pill = pill.cursor_pointer().on_click(move |_, w, cx| handler(i, w, cx));
@@ -672,6 +680,7 @@ impl HoldButton {
 impl RenderOnce for HoldButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = Theme::get(cx).palette;
+        let wear = crate::elevation::control(cx);
         let (size, line, weight, face) = Text::Caption.metrics();
         let held: Entity<Cell<bool>> = window.use_keyed_state(ElementId::from(SharedString::from(format!("{:?}-held", self.id))), cx, |_, _| Cell::new(false));
         let mut el = div()
@@ -687,7 +696,8 @@ impl RenderOnce for HoldButton {
             .justify_center()
             .rounded(Radius::Sm.px())
             .border_1()
-            .border_color(p.border_strong.hsla())
+            .border_color(p.border.hsla())
+            .bg(p.raised.hsla())
             .text_size(size)
             .line_height(line)
             .font_weight(weight)
@@ -701,8 +711,9 @@ impl RenderOnce for HoldButton {
             el = el.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
         }
         if self.disabled {
-            return el.opacity(0.45);
+            return el.text_color(p.subtle.hsla());
         }
+        let el = el.shadow(wear);
         let (press, release, click) = (self.on_press, self.on_release, self.on_click);
         let (p1, r1, r2, p2, r3, c1, c2) = (press.clone(), release.clone(), release.clone(), press, release, click.clone(), click);
         let (h1, h2, h3, h4, h5) = (held.clone(), held.clone(), held.clone(), held.clone(), held);
@@ -713,8 +724,9 @@ impl RenderOnce for HoldButton {
                     f(window, cx);
                 }
             })
-            .hover(move |s| s.bg(p.hover.hsla()))
-            .active(move |s| s.bg(p.accent.with_alpha(0.25).hsla()))
+            .hover(move |s| s.bg(p.hover.hsla()).border_color(p.border_strong.hsla()))
+            // Held, it sinks (no edge) into the accent's wash: what it does runs for as long as it is held.
+            .active(move |s| s.bg(p.accent.with_alpha(0.22).hsla()).border_color(p.accent.hsla()).shadow(Vec::new()))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 h1.read(cx).set(true);
                 if let Some(f) = &p1 {

@@ -74,6 +74,12 @@ pub struct TreeNode {
     /// A glyph naming what the item is (its asset type), drawn in its kind's colour where the kind dot would be: a
     /// shape as well as a hue, so it reads without colour.
     pub glyph: Option<SharedString>,
+    /// An icon naming what the item is, drawn at 14 px in the glyph's place and tinted as the glyph is. It wins over
+    /// `code` and `glyph` when set.
+    pub icon: Option<Icon>,
+    /// A 2-character micro-code tile for niche asset types without an icon of their own, tinted as the glyph is. Wins
+    /// over `glyph` when `icon` is unset.
+    pub code: Option<SharedString>,
     /// Derived from the item it sits under: a ↳ before the glyph says so.
     pub derived: bool,
     /// The part of `title` (a byte range) that matched the search, drawn bold and underlined.
@@ -119,6 +125,16 @@ impl TreeNode {
         self.glyph = Some(glyph.into());
         self
     }
+    /// An icon in place of the kind dot or glyph (coloured by the kind when there is one). It wins over `code` and `glyph`.
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+    /// A 2-character micro-code tile in place of the kind dot or glyph (coloured by the kind when there is one).
+    pub fn code(mut self, code: impl Into<SharedString>) -> Self {
+        self.code = Some(code.into());
+        self
+    }
     /// Marks the item as derived from the one it sits under.
     pub fn derived(mut self, derived: bool) -> Self {
         self.derived = derived;
@@ -151,12 +167,12 @@ impl TreeNode {
         self.tag = Some(tag.into());
         self
     }
-    /// The changed mark (a dot in an outlined chip): changed this session.
+    /// The changed mark (a dot in a pill tinted amber): changed this session.
     pub fn changed(mut self, changed: bool) -> Self {
         self.changed = changed;
         self
     }
-    /// The problems mark (a warning triangle in an outlined chip).
+    /// The problems mark (a warning triangle in a pill tinted rose).
     pub fn problem(mut self, problem: bool) -> Self {
         self.problem = problem;
         self
@@ -290,6 +306,7 @@ pub struct TreeTable<S: TreeSource> {
     on_event: Option<TreeHandler>,
     key_context: &'static str,
     row_height: f32,
+    headerless: bool,
 }
 
 impl<S: TreeSource> TreeTable<S> {
@@ -309,7 +326,15 @@ impl<S: TreeSource> TreeTable<S> {
             on_event: None,
             key_context: "TreeTable",
             row_height: ROW_HEIGHT,
+            headerless: false,
         }
+    }
+
+    /// No column header: the rows start at the top. For a one-column tree whose pane already says what it lists (a
+    /// sidebar under its own title), where a header row would only repeat it.
+    pub fn headerless(mut self) -> Self {
+        self.headerless = true;
+        self
     }
 
     /// The rows' height: 30 px by default; 24 px for a compact list.
@@ -344,10 +369,25 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
         // The keyboard's position: a row index, set by clicks and the keys. Groups can hold it too.
         let cursor: Entity<Option<usize>> =
             window.use_keyed_state(ElementId::from(SharedString::from(format!("{}-cursor", self.id))), cx, |_, _| None);
+        // Whether the cursor was last put there by the keys. A click moves it too, but draws no outline: the outline
+        // is for someone steering by keyboard, and a clicked group header kept a box around it.
+        let by_keys: Entity<bool> =
+            window.use_keyed_state(ElementId::from(SharedString::from(format!("{}-by-keys", self.id))), cx, |_, _| true);
+        // Focus arriving by Tab shows the ring; arriving by a click doesn't, and a later shortcut (Ctrl+C) doesn't
+        // bring it back: only the tree's own navigation keys do.
+        window.use_keyed_state(ElementId::from(SharedString::from(format!("{}-focus-in", self.id))), cx, {
+            let (focus, by_keys) = (focus.clone(), by_keys.clone());
+            move |window, cx| {
+                window.on_focus_in(&focus, cx, move |window, cx| {
+                    let keyboard = window.last_input_was_keyboard();
+                    by_keys.update(cx, |b, _| *b = keyboard);
+                })
+            }
+        });
         let p = Theme::get(cx).palette;
         let (size, line, _, face) = Text::Body.metrics();
         let count = self.source.read(cx).row_count();
-        let header = div()
+        let header = (!self.headerless).then(|| div()
             .flex()
             .flex_none()
             .items_center()
@@ -356,30 +396,34 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
             .gap(px(8.))
             .border_b_1()
             .border_color(p.border.hsla())
-            .text_size(px(11.5))
+            .text_size(px(crate::tokens::Text::Caption.size_px()))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(p.subtle.hsla())
             .child(div().flex_1().min_w_0().child(self.columns.first.clone()))
-            .children(self.columns.rest.iter().map(|(name, width)| div().flex_none().w(px(*width)).child(name.clone())));
+            .children(self.columns.rest.iter().map(|(name, width)| div().flex_none().w(px(*width)).child(name.clone()))));
         let entity = self.source.clone();
         let handler = self.on_event.clone();
-        let keys = keyboard(self.source.clone(), self.on_event.clone(), cursor.clone(), self.scroll.clone(), self.row_height);
+        let keys = keyboard(self.source.clone(), self.on_event.clone(), cursor.clone(), by_keys.clone(), self.scroll.clone(), self.row_height);
         let row_height = self.row_height;
         let scroll_marks: Vec<(f32, gpui_kit::Hsla)> =
             self.source.read(cx).scroll_marks(cx).into_iter().map(|m| (m.at, Theme::get(cx).palette.intent(m.intent).hsla())).collect();
         let cursor_for_rows = cursor.clone();
         let focused = focus.is_focused(window);
+        // The selection is in the accent while the keyboard is in the tree, and neutral while it is elsewhere.
+        let active = focus.contains_focused(window, cx);
+        let ring = *by_keys.read(cx);
         let widths: Rc<Vec<f32>> = Rc::new(self.columns.rest.iter().map(|(_, w)| *w).collect());
         let list_id = SharedString::from(format!("{}-rows", self.id));
-        div()
+        let tree = div()
             .id(self.id)
             .role(Role::Tree)
             .aria_label(self.label)
             .test_support()
             .key_context(self.key_context)
             // One tab stop for the whole tree; the arrows, Home, End and the page keys move within it.
-            .track_focus(&focus)
-            .focus_ring(cx)
+            .track_focus(&focus);
+        let tree = if ring { tree.focus_ring(cx) } else { tree.border_1().border_color(gpui_kit::transparent_black()) };
+        tree
             // The keyboard's right-click (BB-WIN-07): the selected row's menu opens where a right-click on it would.
             .on_key_down(keys)
             .on_key_down(move |event, window, cx| {
@@ -398,7 +442,7 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
             .line_height(line)
             .font_family(face.family())
             .text_color(p.fg.hsla())
-            .child(header)
+            .children(header)
             .child(crate::list::with_marked_scrollbar(
                 uniform_list(list_id, count, move |range, _, cx| {
                     let rows: Vec<(usize, TreeRow, Vec<MenuEntry>)> = {
@@ -419,13 +463,15 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
                     let at = *cursor_for_rows.read(cx);
                     rows.into_iter()
                         .map(|(i, row, menu)| {
-                            let on_cursor = focused && at == Some(i);
+                            let on_cursor = focused && *by_keys.read(cx) && at == Some(i);
                             let ctx = RowCtx {
+                                by_keys: &by_keys,
                                 widths: &widths,
                                 handler: handler.clone(),
                                 anchor: &anchor_for_rows,
                                 cursor: &cursor_for_rows,
                                 on_cursor,
+                                active,
                                 row_height,
                             };
                             render_row(i, row, menu, &ctx, cx)
@@ -446,9 +492,11 @@ fn header_row(
     group: TreeGroup,
     on_cursor: bool,
     row_height: f32,
+    look: &Look,
     p: &Palette,
 ) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + use<> {
     let TreeGroup { label, count, collapsed, depth, tooltip, suffix, changed, problem, changed_count, problem_count, pinned, heading } = group;
+    let hover = look.hover;
     let _ = heading;
     // A top-level group (a GDT) leads at 14 px, a type group under it (image, xmodel) at 13. Rows keep the list's one
     // height: it spaces rows by the first row's, and a wrapper slot to absorb taller rows swallowed row clicks.
@@ -471,6 +519,7 @@ fn header_row(
         .items_center()
         .gap(px(6.))
         .cursor_pointer()
+        .hover(move |s| s.bg(hover))
         .text_size(px(size))
         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
         .text_color(p.fg.hsla())
@@ -478,18 +527,18 @@ fn header_row(
         .child(div().min_w_0().truncate().child(label))
         .children(pinned.then(|| div().flex_none().text_color(p.subtle.hsla()).child(Icon::Star.xsmall())))
         .children(suffix.map(|s| {
-            div().flex_1().min_w_0().truncate().font_weight(gpui_kit::FontWeight::NORMAL).text_size(px(11.)).text_color(p.subtle.hsla()).child(s)
+            div().flex_1().min_w_0().truncate().font_weight(gpui_kit::FontWeight::NORMAL).text_size(px(crate::tokens::Text::Micro.size_px())).text_color(p.subtle.hsla()).child(s)
         }))
         .children(count.map(|n| {
             div()
                 .flex_none()
                 .font_family(Text::MonoSmall.family())
-                .text_size(px(11.))
+                .text_size(px(crate::tokens::Text::Micro.size_px()))
                 .font_weight(gpui_kit::FontWeight::NORMAL)
                 .text_color(p.subtle.hsla())
                 .child(n.to_string())
         }))
-        .child(marks(Marks { changed, problem, changed_count, problem_count }, p));
+        .child(marks(Marks { changed, problem, changed_count, problem_count }, look, p));
     if let Some(tip) = tooltip {
         el = el.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
     }
@@ -540,7 +589,7 @@ fn heading_row(index: usize, label: SharedString, p: &Palette) -> AnyElement {
         .pb(px(4.))
         .flex()
         .items_end()
-        .text_size(px(11.))
+        .text_size(px(crate::tokens::Text::Micro.size_px()))
         .text_color(p.subtle.hsla())
         .child(label)
         .into_any_element()
@@ -555,34 +604,36 @@ struct Marks {
     problem_count: usize,
 }
 
-/// The marks at a row's end: changed this session (a filled dot) and has problems (a warning triangle), each an
-/// outlined chip in its intent's colour, with a count on a group. Two shapes and an outline as well as two colours,
-/// so they read for low vision and colour blindness alike (issue #1: a 6 px dot wasn't enough). The icons are the
-/// kit's own vectors: the text ⚠ falls back to a colour emoji.
-fn marks(m: Marks, p: &Palette) -> gpui_kit::Div {
+/// The marks at a row's end: changed this session (a filled dot) and has problems (a warning triangle), each a
+/// borderless pill tinted with its intent, the symbol and a count on a group in the intent's colour. Two shapes as
+/// well as two colours, so they read for low vision and colour blindness alike (issue #1: a 6 px dot wasn't enough).
+/// The icons are the kit's own vectors: the text ⚠ falls back to a colour emoji. Under a contrast theme there is no
+/// tint, so the pill keeps an edge in its intent.
+fn marks(m: Marks, look: &Look, p: &Palette) -> gpui_kit::Div {
+    let forced = look.forced;
     let chip = |id: &'static str, symbol: AnyElement, n: usize, color: gpui_kit::Hsla, tip: &'static str| {
-        div()
+        let pill = div()
             .id(id)
             .flex_none()
             .h(px(18.))
-            .px(px(4.))
-            .gap(px(3.))
+            .px(px(5.))
+            .gap(px(4.))
             .flex()
             .items_center()
             .rounded(Radius::Xs.px())
-            .border_1()
-            .border_color(color)
             .text_color(color)
-            .text_size(px(11.5))
+            .font_family(Text::MonoSmall.family())
+            .text_size(px(Text::MonoSmall.size_px()))
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .child(symbol)
             .children((n > 0).then(|| n.to_string()))
-            .tooltip(move |window, cx| crate::tooltip::view(tip, window, cx))
+            .tooltip(move |window, cx| crate::tooltip::view(tip, window, cx));
+        if forced { pill.border_1().border_color(color) } else { pill.bg(color.opacity(0.14)) }
     };
     let mut row = div().flex_none().flex().items_center().justify_end().gap(px(4.));
     if m.changed {
         let caution = p.caution.hsla();
-        let dot = div().size(px(7.)).bg(caution).into_any_element();
+        let dot = div().size(px(6.)).bg(caution).into_any_element();
         row = row.child(chip("mark-changed", dot, m.changed_count, caution, "Changed this session"));
     }
     if m.problem {
@@ -592,27 +643,55 @@ fn marks(m: Marks, p: &Palette) -> gpui_kit::Div {
     row
 }
 
+/// The neutral fills a row draws with, worked out once per row.
+struct Look {
+    /// Under the pointer.
+    hover: gpui_kit::Hsla,
+    /// A quiet pill (a tag), and a selection while the tree doesn't have the keyboard.
+    neutral: gpui_kit::Hsla,
+    /// A Windows contrast theme: edges, no tints.
+    forced: bool,
+}
+
+impl Look {
+    fn new(cx: &App) -> Self {
+        let forced = crate::theme::forced_colors(cx);
+        Look {
+            hover: crate::primitives::whisper(cx),
+            neutral: crate::primitives::neutral_wash(cx),
+            forced,
+        }
+    }
+}
+
 /// What a row needs from the tree around it.
 struct RowCtx<'a> {
     widths: &'a [f32],
     handler: Option<TreeHandler>,
     anchor: &'a Entity<Option<Bounds<Pixels>>>,
     cursor: &'a Entity<Option<usize>>,
+    by_keys: &'a Entity<bool>,
     /// The keyboard is on this row (and the tree has focus).
     on_cursor: bool,
+    /// The keyboard is in the tree: the selection is drawn in the accent, not the neutral.
+    active: bool,
     row_height: f32,
 }
 
 fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>, cx: &App) -> AnyElement {
     let (widths, handler, anchor, on_cursor) = (ctx.widths, ctx.handler.clone(), ctx.anchor, ctx.on_cursor);
     let p = Theme::get(cx).palette;
+    let look = Look::new(cx);
     let cursor = ctx.cursor.clone();
+    let by_keys = ctx.by_keys.clone();
     let emit = move |event: TreeEvent| {
         let handler = handler.clone();
         let cursor = cursor.clone();
+        let by_keys = by_keys.clone();
         move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-            // A click moves the keyboard's position too.
+            // A click moves the keyboard's position too, without the keyboard's outline.
             cursor.update(cx, |c, _| *c = Some(index));
+            by_keys.update(cx, |b, _| *b = false);
             if let Some(h) = &handler {
                 h(event, window, cx);
             }
@@ -620,23 +699,23 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
     };
     match row {
         TreeRow::Header { label, count, collapsed } => with_menu(
-            header_row(index, TreeGroup::new(label, collapsed).count(count), on_cursor, ctx.row_height, &p)
+            header_row(index, TreeGroup::new(label, collapsed).count(count), on_cursor, ctx.row_height, &look, &p)
                 .on_click(emit(TreeEvent::ToggleGroup { index })),
             menu,
         ),
         TreeRow::Group(group) if group.heading => heading_row(index, group.label, &p),
         TreeRow::Group(group) => {
-            with_menu(header_row(index, group, on_cursor, ctx.row_height, &p).on_click(emit(TreeEvent::ToggleGroup { index })), menu)
+            with_menu(header_row(index, group, on_cursor, ctx.row_height, &look, &p).on_click(emit(TreeEvent::ToggleGroup { index })), menu)
         }
         row @ (TreeRow::Item { .. } | TreeRow::Node(_)) => {
-            let TreeNode { key, title, subtitle, suffix, favourite, selected, kind, depth, glyph, derived, match_range, cells, italic, tag, changed, problem, chevron, chevron_gap } = match row {
+            let TreeNode { key, title, subtitle, suffix, favourite, selected, kind, depth, glyph, icon, code, derived, match_range, cells, italic, tag, changed, problem, chevron, chevron_gap } = match row {
                 TreeRow::Item { key, title, subtitle, favourite, selected, cells } => {
                     TreeNode { key, title, subtitle, favourite, selected, cells, ..Default::default() }
                 }
                 TreeRow::Node(node) => node,
                 _ => return div().into_any_element(),
             };
-            let first = first_column(&title, match_range, Lead { favourite, kind, glyph, derived }, suffix, subtitle, italic, tag, selected, &p);
+            let first = first_column(&title, match_range, Lead { favourite, kind, glyph, icon, code, derived }, suffix, subtitle, italic, tag, selected, &look, &p);
             let mut el = div()
                 .id(SharedString::from(format!("p:{key}")))
                 .role(Role::TreeItem)
@@ -660,18 +739,24 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
                 .children((chevron.is_none() && chevron_gap).then(|| div().flex_none().w(px(16.))))
                 .child(first)
                 .children(cells.into_iter().zip(widths.iter()).map(|(cell, w)| div().flex_none().w(px(*w)).child(render_cell(cell, cx))))
-                .children((changed || problem).then(|| marks(Marks { changed, problem, ..Marks::default() }, &p)));
+                .children((changed || problem).then(|| marks(Marks { changed, problem, ..Marks::default() }, &look, &p)));
             el = if selected {
                 let anchor = anchor.clone();
-                // A tint, the 3 px bar and a 1 px outline: the outline is what reaches 3:1 against the pane in every
-                // theme (the tint alone was 1.1:1 in Light), and it holds while the tree doesn't have the keyboard.
-                el.relative()
-                    .bg(p.accent.with_alpha(0.18).hsla())
-                    .border_color(p.accent.hsla())
-                    .child(div().absolute().inset_0().border_1().border_color(p.accent.hsla()))
-                    .on_prepaint(move |bounds, _, cx| anchor.update(cx, |a, _| *a = Some(bounds)))
+                // The 3 px bar is what reaches 3:1 against the pane in every theme (a tint alone is 1.1:1 in Light); the
+                // wash under it is the accent while the keyboard is in the tree and a neutral while it is elsewhere, so
+                // one selection reads at a glance and the focused pane is the one in colour. A contrast theme has no
+                // tints: the bar and a 1 px edge carry it.
+                let (bar, wash) = if ctx.active || look.forced {
+                    (p.accent.hsla(), crate::primitives::selection_wash(cx))
+                } else {
+                    (p.muted.hsla(), look.neutral)
+                };
+                let el = el.relative().bg(wash).border_color(bar);
+                let el = if look.forced { el.child(div().absolute().inset_0().border_1().border_color(bar)) } else { el };
+                el.on_prepaint(move |bounds, _, cx| anchor.update(cx, |a, _| *a = Some(bounds)))
             } else {
-                el.hover(move |s| s.bg(p.hover.hsla()))
+                let hover = look.hover;
+                el.hover(move |s| s.bg(hover))
             };
             let handler_for_click = emit(TreeEvent::Select { index, toggle: false, range: false });
             let toggle = emit(TreeEvent::Select { index, toggle: true, range: false });
@@ -730,6 +815,8 @@ struct Lead {
     favourite: bool,
     kind: Option<Kind>,
     glyph: Option<SharedString>,
+    icon: Option<Icon>,
+    code: Option<SharedString>,
     derived: bool,
 }
 
@@ -745,9 +832,10 @@ fn first_column(
     italic: bool,
     tag: Option<SharedString>,
     selected: bool,
+    look: &Look,
     p: &Palette,
 ) -> gpui_kit::Div {
-    let Lead { favourite, kind, glyph, derived } = lead;
+    let Lead { favourite, kind, glyph, icon, code, derived } = lead;
     // Faint text on the selection tint falls under 4.5:1 in the dark themes: it steps up to muted there.
     let faint = if selected { p.muted } else { p.subtle };
     let glyph_color = kind.map_or(p.muted, |k| p.kind(k));
@@ -765,39 +853,40 @@ fn first_column(
                 .flex_none()
                 .w(px(INDENT - 4.))
                 .text_color(faint.hsla())
-                .text_size(px(12.))
+                .text_size(px(crate::tokens::Text::Caption.size_px()))
                 .child("↳")
                 .tooltip(|window, cx| crate::tooltip::view("Derived from the asset above", window, cx))
         }))
-        .children(match glyph {
-            Some(g) => Some(
-                div().flex_none().w(px(14.)).flex().justify_center().text_size(px(13.)).text_color(glyph_color.hsla()).child(g).into_any_element(),
+        .children(match (icon, code, glyph) {
+            (Some(i), _, _) => Some(div().flex_none().w(px(16.)).flex().justify_center().text_color(glyph_color.hsla()).child(i.small()).into_any_element()),
+            (None, Some(c), _) => Some(crate::icon::code_badge(c, glyph_color, look.forced)),
+            (None, None, Some(g)) => Some(
+                div().flex_none().w(px(16.)).flex().justify_center().text_size(px(crate::tokens::Text::Body.size_px())).text_color(glyph_color.hsla()).child(g).into_any_element(),
             ),
-            None => kind.map(|k| div().flex_none().size(px(6.)).bg(p.kind(k).hsla()).into_any_element()),
+            (None, None, None) => kind.map(|k| div().flex_none().size(px(6.)).bg(p.kind(k).hsla()).into_any_element()),
         })
         .child(title_element(title.clone(), match_range, italic))
         .children(tag.map(|t| {
-            div()
+            let pill = div()
                 .flex_none()
                 .h(px(18.))
-                .px(px(4.))
+                .px(px(5.))
                 .flex()
                 .items_center()
                 .rounded(Radius::Xs.px())
-                .border_1()
-                .border_color(p.border_strong.hsla())
                 .text_color(p.muted.hsla())
-                .text_size(px(11.5))
-                .child(t)
+                .text_size(px(crate::tokens::Text::Caption.size_px()))
+                .child(t);
+            if look.forced { pill.border_1().border_color(p.border_strong.hsla()) } else { pill.bg(look.neutral) }
         }))
-        .children(suffix.map(|s| div().flex_none().max_w(px(140.)).truncate().text_size(px(12.)).text_color(faint.hsla()).child(s)))
+        .children(suffix.map(|s| div().flex_none().max_w(px(140.)).truncate().text_size(px(crate::tokens::Text::Caption.size_px())).text_color(faint.hsla()).child(s)))
         .children(subtitle.map(|s| div().min_w_0().truncate().text_color(faint.hsla()).child(s)))
 }
 
 /// An item's title in the data face. It gives way first (an ellipsis), so the cells to its right always stay on
 /// screen; the matched part, when there is one, is drawn bold and underlined.
 fn title_element(title: SharedString, match_range: Option<Range<usize>>, italic: bool) -> gpui_kit::Div {
-    let mut el = div().min_w_0().truncate().font_family(Text::Mono.family()).text_size(px(12.5));
+    let mut el = div().min_w_0().truncate().font_family(Text::Mono.family()).text_size(px(crate::tokens::Text::Mono.size_px()));
     if italic {
         el = el.italic();
     }
@@ -822,7 +911,7 @@ fn render_cell(cell: Cell, cx: &App) -> AnyElement {
         Cell::Text { text, fg, mono } => {
             let mut d = div().truncate().text_color(p.fg(fg).hsla());
             if mono {
-                d = d.font_family(Text::Mono.family()).text_size(px(12.));
+                d = d.font_family(Text::Mono.family()).text_size(px(crate::tokens::Text::MonoSmall.size_px()));
             }
             d.child(text).into_any_element()
         }
@@ -868,6 +957,7 @@ fn keyboard<S: TreeSource>(
     source: Entity<S>,
     handler: Option<TreeHandler>,
     cursor: Entity<Option<usize>>,
+    by_keys: Entity<bool>,
     scroll: UniformListScrollHandle,
     row_height: f32,
 ) -> impl Fn(&gpui_kit::KeyDownEvent, &mut Window, &mut App) + 'static {
@@ -964,6 +1054,7 @@ fn keyboard<S: TreeSource>(
             t = next;
         }
         cursor.update(cx, |c, _| *c = Some(t));
+        by_keys.update(cx, |b, _| *b = true);
         scroll.scroll_to_item(t, gpui_kit::ScrollStrategy::Center);
         let is_item = source.read(cx).row(t, cx).is_some_and(|r| !is_group_row(&r) && !matches!(r, TreeRow::Check { .. }));
         if is_item {

@@ -38,7 +38,7 @@ pub use device::{AdapterInfo, Gpu, GpuOptions};
 pub use element::{Viewport, ViewportInput, ViewportInputKind, viewport, window_hwnd};
 pub use host::{HostOptions, HostStatus, ViewStats, ViewportHandle, ViewportHost};
 pub use image::{Image, read_texture, render_offscreen};
-pub use renderer::{Frame, Renderer};
+pub use renderer::{Frame, HdrDisplay, Output, Renderer};
 
 /// The `windows` crate this one is built on, so a renderer uses the same D3D11 types.
 pub use windows;

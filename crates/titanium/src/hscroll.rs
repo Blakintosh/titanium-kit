@@ -30,6 +30,8 @@ struct Inner {
     content: Cell<f32>,
     /// A thumb drag: where it was pressed and the offset then.
     drag: Cell<Option<(f32, f32)>>,
+    /// The pointer is over the bar (its thumb firms up).
+    hover: Cell<bool>,
 }
 
 /// Where sideways content is scrolled to, and how wide its pane and content were when last drawn. Cheap to clone:
@@ -194,6 +196,9 @@ pub(crate) fn measure(scroll: HScroll, content: f32) -> impl IntoElement {
     .size_full()
 }
 
+/// What the bar calls with the new offset when it moves the content.
+type ScrollHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
+
 /// The sideways scroll bar of an [`HScroll`]: a thin track with a thumb to drag; a press on the track pages. It shows
 /// only while there is something to scroll, and keeps its height either way so nothing moves.
 ///
@@ -209,7 +214,7 @@ pub(crate) fn measure(scroll: HScroll, content: f32) -> impl IntoElement {
 pub struct HScrollBar {
     id: SharedString,
     scroll: HScroll,
-    on_scroll: Option<Rc<dyn Fn(f32, &mut Window, &mut App)>>,
+    on_scroll: Option<ScrollHandler>,
 }
 
 impl HScrollBar {
@@ -246,7 +251,11 @@ impl RenderOnce for HScrollBar {
         } else {
             "fits".into()
         };
-        let (track_colour, thumb_colour) = (p.border.with_alpha(0.35).hsla(), p.border_strong.hsla());
+        // The thumb is quiet at rest and firms up under the pointer or while dragged. A contrast theme keeps it solid.
+        let forced = crate::theme::forced_colors(cx);
+        let track_colour = p.border.with_alpha(0.35).hsla();
+        let (rest_colour, held_colour) =
+            if forced { (p.border_strong.hsla(), p.fg.hsla()) } else { (p.border_strong.with_alpha(0.7).hsla(), p.subtle.hsla()) };
         let on_scroll = self.on_scroll.clone();
         let bar = canvas(
             |_, _, _| {},
@@ -259,9 +268,16 @@ impl RenderOnce for HScrollBar {
                 let (left, width) = thumb(track, scroll.offset(), viewport, content);
                 let y = bounds.origin.y + px(3.);
                 window.paint_quad(fill(Bounds::new(point(bounds.origin.x, y), size(bounds.size.width, px(4.))), track_colour).corner_radii(px(2.)));
+                scroll.0.hover.set(bounds.contains(&window.mouse_position()));
+                let held = scroll.0.hover.get() || scroll.0.drag.get().is_some();
                 let thumb_bounds = Bounds::new(point(bounds.origin.x + px(left), y), size(px(width), px(4.)));
-                window.paint_quad(fill(thumb_bounds, thumb_colour).corner_radii(px(2.)));
-                let (down, moved, up) = (scroll.clone(), scroll.clone(), scroll.clone());
+                window.paint_quad(fill(thumb_bounds, if held { held_colour } else { rest_colour }).corner_radii(px(2.)));
+                let (down, moved, up, hovered) = (scroll.clone(), scroll.clone(), scroll.clone(), scroll.clone());
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, _| {
+                    if phase == DispatchPhase::Bubble && hovered.0.hover.get() != bounds.contains(&event.position) {
+                        window.refresh();
+                    }
+                });
                 let (paged, dragged) = (on_scroll.clone(), on_scroll.clone());
                 window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                     if phase != DispatchPhase::Bubble || event.button != MouseButton::Left || !bounds.contains(&event.position) {
@@ -297,7 +313,11 @@ impl RenderOnce for HScrollBar {
                         }
                     }
                 });
-                window.on_mouse_event(move |_: &MouseUpEvent, _, _, _| up.0.drag.set(None));
+                window.on_mouse_event(move |_: &MouseUpEvent, _, window, _| {
+                    if up.0.drag.take().is_some() {
+                        window.refresh();
+                    }
+                });
             },
         )
         .size_full();

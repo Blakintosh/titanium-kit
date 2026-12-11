@@ -55,9 +55,19 @@ pub struct Stack {
     wrap: bool,
     max_height: Option<f32>,
     min_height: Option<f32>,
+    height: Option<f32>,
     focus: Option<gpui_kit::FocusHandle>,
+    accent_edge: bool,
     children: Vec<AnyElement>,
 }
+
+/// How far outside a stack's left edge its accent edge is drawn, and how thick it is.
+const EDGE_OUTSET: f32 = 6.;
+const EDGE_WIDTH: f32 = 2.;
+/// How far the accent edge stops short of the stack's top and bottom.
+const EDGE_INSET: f32 = 4.;
+/// A pane header's height in px: 35 px plus its 1 px hairline under it matches a 36 px `TopRow` tab strip to the pixel.
+const PANE_HEADER_HEIGHT: f32 = 35.;
 
 pub fn vstack() -> Stack {
     Stack::new(true)
@@ -65,6 +75,17 @@ pub fn vstack() -> Stack {
 
 pub fn hstack() -> Stack {
     Stack::new(false)
+}
+
+/// A pane's header strip ("Preview", "Assets", "Filters"): 35 px tall (36 px with its 1 px hairline under it,
+/// matching a 36 px `TopRow` tab bar to the pixel), 12 px side padding, items centred vertically.
+pub fn pane_header() -> Stack {
+    let mut stack = Stack::new(false);
+    stack.pad_x = Space::S3;
+    stack.gap = Space::S1;
+    stack.align = Some(Align::Center);
+    stack.height = Some(PANE_HEADER_HEIGHT);
+    stack
 }
 
 /// A stack with a surface behind it: cards, wells, bars.
@@ -94,7 +115,9 @@ impl Stack {
             wrap: false,
             max_height: None,
             min_height: None,
+            height: None,
             focus: None,
+            accent_edge: false,
             children: Vec::new(),
         }
     }
@@ -180,6 +203,13 @@ impl Stack {
         self.min_height = Some(f32::from(size.height()));
         self
     }
+    /// While `on`, a 2 px accent bar just outside the stack's left edge (6 px out, in the padding of what holds it):
+    /// the row of a list that is in force, such as a filter that is on among ones that are off. Nothing inside moves
+    /// when it comes and goes. Give the parent at least 8 px of left padding.
+    pub fn accent_edge(mut self, on: bool) -> Self {
+        self.accent_edge = on;
+        self
+    }
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.children.push(child.into_any_element());
         self
@@ -233,6 +263,9 @@ impl Stack {
             // The control's height inside the stack's own padding.
             d = d.min_h(gpui_kit::px(h) + self.pad_y.px() * 2.);
         }
+        if let Some(h) = self.height {
+            d = d.flex_none().h(gpui_kit::px(h));
+        }
         if let (Some(focus), None) = (&self.focus, &self.id) {
             d = d.track_focus(focus);
         }
@@ -244,7 +277,21 @@ impl RenderOnce for Stack {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let scroll = self.scroll;
         let focus = self.focus.clone();
+        let edge = self.accent_edge.then(|| {
+            div()
+                .absolute()
+                .left(gpui_kit::px(-EDGE_OUTSET))
+                .top(gpui_kit::px(EDGE_INSET))
+                .bottom(gpui_kit::px(EDGE_INSET))
+                .w(gpui_kit::px(EDGE_WIDTH))
+                .rounded(gpui_kit::px(1.))
+                .bg(Theme::get(cx).palette.accent.hsla())
+        });
         let (d, id, children) = self.styled(cx);
+        let d = match edge {
+            Some(edge) => d.relative().child(edge),
+            None => d,
+        };
         // A named stack is observed by Chase, and an observed element only records a focus handle given after
         // `test_support()` (a handle on the bare div leaves the probe with "focus binding was not observed").
         match id {
@@ -359,6 +406,70 @@ impl RenderOnce for Divider {
         let palette = &Theme::get(cx).palette;
         div().h(gpui_kit::px(1.)).w_full().bg(Theme::hsla(palette.border(Border::Default)))
     }
+}
+
+impl Divider {
+    /// The upright form: a 1 px hairline the full height of its row (between groups in a bar).
+    pub fn vertical() -> VerticalDivider {
+        VerticalDivider
+    }
+}
+
+/// A 1 px upright hairline the full height of the row it sits in, in the border colour. It never shrinks away when the
+/// row is tight.
+///
+/// # Use when
+/// Setting groups apart along a horizontal stack: a bar's tools, the title bar's slots.
+/// # Don't use when
+/// Rows in a column: use [`divider`]. Two panes meeting: their own borders are the line.
+/// # Example
+/// ```ignore
+/// hstack().align(Align::Center).child(undo).child(divider_vertical()).child(save)
+/// ```
+#[derive(IntoElement)]
+pub struct VerticalDivider;
+
+/// A 1 px upright hairline across a horizontal stack.
+pub fn divider_vertical() -> VerticalDivider {
+    VerticalDivider
+}
+
+impl RenderOnce for VerticalDivider {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let palette = &Theme::get(cx).palette;
+        div().flex_none().w(gpui_kit::px(1.)).h_full().self_stretch().bg(Theme::hsla(palette.border(Border::Default)))
+    }
+}
+
+/// The faint neutral a row or a tab takes under the pointer: a few percent of white on a dark theme, of black on a light
+/// one, so it reads on any surface without becoming a block of colour. A contrast theme gets its own hover role.
+pub(crate) fn whisper(cx: &App) -> gpui_kit::Hsla {
+    let theme = Theme::get(cx);
+    if crate::theme::forced_colors(cx) {
+        theme.palette.hover.hsla()
+    } else if theme.id.is_dark() {
+        gpui_kit::hsla(0., 0., 1., 0.045)
+    } else {
+        gpui_kit::hsla(0., 0., 0., 0.04)
+    }
+}
+
+/// A stronger neutral than [`whisper`]: a selection in a list that doesn't have the keyboard, and quiet pills.
+pub(crate) fn neutral_wash(cx: &App) -> gpui_kit::Hsla {
+    let theme = Theme::get(cx);
+    if crate::theme::forced_colors(cx) {
+        theme.palette.hover.hsla()
+    } else if theme.id.is_dark() {
+        gpui_kit::hsla(0., 0., 1., 0.08)
+    } else {
+        gpui_kit::hsla(0., 0., 0., 0.06)
+    }
+}
+
+/// The tint under a selected row: the accent at 14%. Under a contrast theme there is no tint; the row's bar and edge say
+/// it.
+pub(crate) fn selection_wash(cx: &App) -> gpui_kit::Hsla {
+    if crate::theme::forced_colors(cx) { gpui_kit::transparent_black() } else { Theme::get(cx).palette.accent.with_alpha(0.14).hsla() }
 }
 
 /// Pushes siblings apart in a stack.

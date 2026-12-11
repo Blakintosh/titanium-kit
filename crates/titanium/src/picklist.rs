@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use crate::field::{SearchField, TextInput, TextInputEvent, text_input};
 use crate::theme::Theme;
-use crate::tokens::{Radius, Text};
+use crate::tokens::Text;
 
 /// One row: a data-face title, a faint folder after it, and a faint detail at the end.
 #[derive(Clone, Debug, Default)]
@@ -158,18 +158,17 @@ impl Render for PickList {
                             .flex()
                             .items_center()
                             .gap(px(10.))
-                            .rounded(Radius::Sm.px())
-                            .border_l_2()
-                            .border_color(gpui_kit::transparent_black())
+                            .rounded(crate::props::popup::row_radius())
                             .cursor_pointer()
-                            .child(div().flex_none().font_family(mono).text_size(px(12.5)).child(item.title.clone()))
+                            .child(div().flex_none().font_family(mono).text_size(px(crate::tokens::Text::Mono.size_px())).child(item.title.clone()))
                             .child(
-                                div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(p.subtle.hsla()).child(item.folder.clone()),
+                                div().flex_1().min_w_0().truncate().text_size(px(crate::tokens::Text::Caption.size_px())).text_color(p.subtle.hsla()).child(item.folder.clone()),
                             )
-                            .child(div().flex_none().text_size(px(12.)).text_color(p.subtle.hsla()).child(item.detail.clone()))
+                            .child(div().flex_none().text_size(px(crate::tokens::Text::Caption.size_px())).text_color(p.subtle.hsla()).child(item.detail.clone()))
                             .on_click(move |_, _, cx| target.update(cx, |this, cx| this.pick(i, cx)));
+                        // An inset fill, as a menu line's highlight is.
                         row = if is_selected {
-                            row.bg(p.accent.with_alpha(0.15).hsla()).border_color(p.accent.hsla())
+                            row.bg(p.accent.with_alpha(0.15).hsla())
                         } else {
                             let hover = p.hover.hsla();
                             row.hover(move |s| s.bg(hover))

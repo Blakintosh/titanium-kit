@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::base::input::{Enter, Escape, IndentInline, MoveDown, MovePageDown, MovePageUp, MoveUp};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, EventEmitter, FocusHandle, Focusable, FontWeight, HighlightStyle,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, Role,
@@ -132,6 +133,10 @@ pub struct RefField {
     fetch: Option<Task<()>>,
     loading_timer: Option<Task<()>>,
     bounds: Bounds<Pixels>,
+    /// Drawn boxed at rest instead of the quiet property-row look (`set_boxed`).
+    boxed: bool,
+    /// The pointer is over the field: its buttons show, as they do while the pointer is anywhere on its row.
+    hovered: bool,
     opened_at: Option<gpui_kit::Point<Pixels>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -219,6 +224,8 @@ impl RefField {
             inherited: false,
             problem: None,
             height: None,
+            boxed: false,
+            hovered: false,
             enter_through: false,
             list: None,
             asked: 0,
@@ -234,6 +241,17 @@ impl RefField {
 
     /// The value comes from the asset's parent chain, not the asset: it's drawn quietly (subtle text) so the asset's
     /// own values stand out.
+    /// Draws the field boxed at rest: the full well, its hairline and its follow arrow always showing. Off (the default)
+    /// it is quiet in a property row, the value on a whisper of a recess, and the well, its edge and its follow arrow come
+    /// up while the pointer is on the row or the field, or the field has focus. Turn it on for a field that sits
+    /// outside a `PropertyRow`.
+    pub fn set_boxed(&mut self, boxed: bool, cx: &mut Context<Self>) {
+        if self.boxed != boxed {
+            self.boxed = boxed;
+            cx.notify();
+        }
+    }
+
     pub fn set_inherited(&mut self, inherited: bool, cx: &mut Context<Self>) {
         if self.inherited != inherited {
             self.inherited = inherited;
@@ -507,7 +525,7 @@ impl RefField {
             .aria_label("Suggestions")
             .test_support()
             .w(width)
-            .text_size(px(12.5))
+            .text_size(px(crate::tokens::Text::Mono.size_px()))
             .text_color(p.fg.hsla())
             .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
                 // The field's own buttons toggle the list themselves.
@@ -567,7 +585,7 @@ impl RefField {
                     .gap(px(12.))
                     .px(px(8.))
                     .mx(px(4.))
-                    .rounded(crate::tokens::Radius::Sm.px())
+                    .rounded(crate::tokens::Radius::Xs.px())
                     .cursor_pointer()
                     .child(div().flex_1().min_w_0().truncate().font_family(mono.family()).child(name))
                     .child(
@@ -576,7 +594,7 @@ impl RefField {
                             .max_w(px(150.))
                             .truncate()
                             .text_color(p.subtle.hsla())
-                            .text_size(px(11.5))
+                            .text_size(px(crate::tokens::Text::Caption.size_px()))
                             .child(item.detail.clone()),
                     )
                     .on_mouse_down(
@@ -682,12 +700,14 @@ impl RefField {
 }
 
 impl Render for RefField {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Theme::get(cx).palette;
         let entity = cx.entity();
         let wide = f32::from(self.bounds.size.width) >= super::BUTTONS_MIN_WIDTH || self.bounds.size.width == px(0.);
         let enabled = self.disabled.is_none();
-        let button = |id: &'static str, icon: Icon, label: SharedString| {
+        let shown = self.boxed || self.hovered || self.is_open() || self.input.read(cx).focus_handle(cx).is_focused(window);
+        // `face`: the icon shows now; otherwise it comes up with the row (the button itself is always there).
+        let button = |id: &'static str, icon: Icon, label: SharedString, face: bool| {
             div()
                 .id(id)
                 .role(Role::Button)
@@ -705,7 +725,7 @@ impl Render for RefField {
                 .tooltip(super::tip(label))
                 // These answer a mouse press; the empty click handler lets UI Automation Invoke them.
                 .on_click(|_, _, _| {})
-                .child(icon.xsmall())
+                .child(crate::textbox::reveal(icon.xsmall(), face))
         };
         let warning = self.problem.clone().map(|problem| {
             div()
@@ -723,7 +743,10 @@ impl Render for RefField {
                 .child(Icon::Warning.xsmall())
         });
         let buttons = (wide && enabled).then(|| {
-            let all = button("all", Icon::ChevronDown, format!("All {} assets (Alt+↓)", self.type_name).into()).on_mouse_down(
+            // The chevron stays, quietly, so the field reads as one that lists; the follow arrow comes up with the row.
+            let all = button("all", Icon::ChevronDown, format!("All {} assets (Alt+↓)", self.type_name).into(), true)
+                .when(!shown, |d| d.text_color(p.subtle.hsla()).group_hover(super::ROW_GROUP, move |s| s.text_color(p.muted.hsla())))
+                .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseDownEvent, window, cx| {
                     window.prevent_default();
@@ -736,7 +759,7 @@ impl Render for RefField {
                 }),
             );
             let open = (self.can_follow && !self.value.is_empty()).then(|| {
-                button("open", Icon::ArrowRight, format!("Open {} (F12, or Ctrl+click the name)", self.value).into()).on_mouse_down(
+                button("open", Icon::ArrowRight, format!("Open {} (F12, or Ctrl+click the name)", self.value).into(), shown).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _: &MouseDownEvent, window, cx| {
                         window.prevent_default();
@@ -751,9 +774,13 @@ impl Render for RefField {
             (None, None) => None,
             (warning, buttons) => Some(div().flex().items_center().gap(px(2.)).children(warning).children(buttons)),
         };
-        // A type with no family (AP-THEME-03) draws a grey dot.
-        let dot = div().size(px(6.)).bg(self.kind.map_or(p.subtle, |k| p.kind(k)).hsla());
-        let mut input = TextBox::new(&self.input).aria_label(self.label.clone()).disabled(!enabled).prefix(dot);
+        // Only show the kind dot once the field holds a name: an empty box shouldn't carry a stray coloured square.
+        let filled = !self.input.read(cx).value().trim().is_empty();
+        let mut input = TextBox::new(&self.input).aria_label(self.label.clone()).disabled(!enabled).ghost(!self.boxed);
+        if filled {
+            let dot = div().size(px(6.)).bg(self.kind.map_or(p.border_strong, |k| p.kind(k)).hsla());
+            input = input.prefix(dot);
+        }
         if let Some(buttons) = buttons {
             input = input.suffix(buttons);
         }
@@ -765,6 +792,12 @@ impl Render for RefField {
         let mut wrap = Self::keys(div().id("reference"), cx)
             .relative()
             .w_full()
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if this.hovered != *hovered {
+                    this.hovered = *hovered;
+                    cx.notify();
+                }
+            }))
             .on_prepaint(move |bounds, window, cx| {
                 entity.update(cx, |this, cx| {
                     this.bounds = bounds;

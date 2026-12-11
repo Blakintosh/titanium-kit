@@ -9,9 +9,10 @@ use gpui_kit::{
 };
 
 use crate::controls::Kbd;
-use crate::primitives::{hstack, panel, text};
-use crate::theme::{Border, Fg, Intent, Surface, Theme};
-use crate::tokens::{Radius, Space, Text};
+use crate::elevation::{Elevate as _, Elevation};
+use crate::primitives::{hstack, text};
+use crate::theme::{Fg, Intent, Theme};
+use crate::tokens::{Space, Text};
 
 /// One row: a completion and what it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,16 +126,18 @@ impl RenderOnce for SuggestPopup {
             .child(text(Text::Micro, "↑↓ choose").fg(Fg::Subtle))
             .child(text(Text::Micro, "Tab complete").fg(Fg::Subtle))
             .child(text(Text::Micro, "Esc close").fg(Fg::Subtle));
-        let list = panel(Surface::Overlay)
+        // The popover plane; the lines sit in from its rim so a highlight never meets the rounded corners.
+        let list = div()
             .id(id)
-            .border(Border::Strong)
-            .radius(Radius::Md)
-            .pad_y(Space::S1)
-            .child(hstack().pad_x(Space::S2).child(text(Text::Caption, heading).fg(Fg::Subtle)))
+            .flex()
+            .flex_col()
+            .p(px(crate::props::popup::INSET))
+            .elevated(Elevation::Popover, cx)
+            .child(hstack().pad_x(Space::S2).pad_y(Space::S1).child(text(Text::Micro, heading).fg(Fg::Subtle)))
             .children(rows)
             .children(more)
             .child(hints);
-        let place = div().absolute().left_0().occlude().shadow_md().rounded(Radius::Md.px());
+        let place = div().absolute().left_0().occlude();
         match anchor {
             SuggestAnchor::Below => deferred(place.right_0().top_full().mt(px(2.)).child(list)).into_any_element(),
             SuggestAnchor::Beside { left, width } => {
@@ -160,6 +163,7 @@ fn row(index: usize, entry: &SuggestEntry, selected: bool, pick: Option<PickHand
         .gap(px(8.))
         .h(px(26.))
         .px(px(8.))
+        .rounded(crate::props::popup::row_radius())
         .cursor_pointer()
         .hover(move |s| s.bg(hover))
         // The press must not take the caret out of the box.
@@ -174,8 +178,9 @@ fn row(index: usize, entry: &SuggestEntry, selected: bool, pick: Option<PickHand
             pick(index, window, cx);
         });
     }
+    // The highlight is a fill only, as a menu's is: a bar on its edge would push the row's text along.
     if selected {
-        row = row.bg(p.accent.with_alpha(0.15).hsla()).border_l_2().border_color(p.accent.hsla());
+        row = row.bg(p.accent.with_alpha(0.15).hsla());
     }
     row.into_any_element()
 }

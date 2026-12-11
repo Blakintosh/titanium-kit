@@ -1,4 +1,4 @@
-//! The four fixed themes and the colour roles components draw from.
+//! The five fixed themes and the colour roles components draw from.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -8,7 +8,8 @@ use serde::Deserialize;
 
 use crate::color::Oklch;
 
-/// The fixed themes. There is no theme editor and no fifth theme.
+/// The fixed themes. There is no theme editor. Treyarch is graphite's steps with no hue and the original tools' orange
+/// accent (Datum D-016).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeId {
@@ -16,17 +17,19 @@ pub enum ThemeId {
     Graphite,
     Slate,
     Midnight,
+    Treyarch,
     Light,
 }
 
 impl ThemeId {
-    pub const ALL: [ThemeId; 4] = [ThemeId::Graphite, ThemeId::Slate, ThemeId::Midnight, ThemeId::Light];
+    pub const ALL: [ThemeId; 5] = [ThemeId::Graphite, ThemeId::Slate, ThemeId::Midnight, ThemeId::Treyarch, ThemeId::Light];
 
     pub fn name(self) -> &'static str {
         match self {
             ThemeId::Graphite => "graphite",
             ThemeId::Slate => "slate",
             ThemeId::Midnight => "midnight",
+            ThemeId::Treyarch => "treyarch",
             ThemeId::Light => "light",
         }
     }
@@ -66,6 +69,8 @@ pub struct Palette {
     pub kind_b: Oklch,
     pub kind_c: Oklch,
     pub kind_d: Oklch,
+    pub kind_e: Oklch,
+    pub kind_f: Oklch,
 }
 
 /// Surfaces, back to front.
@@ -109,14 +114,16 @@ pub enum Intent {
     Positive,
 }
 
-/// Four category hues, for telling an app's kinds of thing apart (Apex's asset kinds). They are only ever drawn
-/// as a 6 px dot or bar beside a name, never as text, and they carry no status meaning.
+/// Six category hues, for telling an app's kinds of thing apart (Apex's asset families). Drawn only as small marks
+/// (icons, micro-code badges, 6 px dots or bars) beside a name, never as body text, and carrying no status meaning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     A,
     B,
     C,
     D,
+    E,
+    F,
 }
 
 impl Palette {
@@ -126,6 +133,8 @@ impl Palette {
             Kind::B => self.kind_b,
             Kind::C => self.kind_c,
             Kind::D => self.kind_d,
+            Kind::E => self.kind_e,
+            Kind::F => self.kind_f,
         }
     }
 
@@ -204,6 +213,8 @@ impl Palette {
             kind_b: text,
             kind_c: text,
             kind_d: text,
+            kind_e: text,
+            kind_f: text,
         }
     }
 }
@@ -212,6 +223,12 @@ impl Palette {
 struct ContrastPalette(Palette);
 
 impl Global for ContrastPalette {}
+
+/// Whether the app is drawing in a Windows contrast theme's colours (forced colours): edges carry everything, so
+/// nothing draws a shadow, a tint or a specular edge.
+pub(crate) fn forced_colors(cx: &App) -> bool {
+    cx.has_global::<ContrastPalette>()
+}
 
 /// Follow (`Some`) or stop following (`None`) a Windows contrast theme's colours, and redraw.
 pub fn set_contrast(colors: Option<&winx::accessibility::ContrastColors>, cx: &mut App) {
@@ -445,8 +462,12 @@ impl gpui_kit::base::RootPlugin for RootSurface {
         surface.style().refine(
             &gpui_kit::StyleRefinement::default()
                 .font_family(crate::tokens::Text::Body.family())
-                // Lilex's programming ligatures (`!=`, `::`, `->`) are `calt`: off everywhere, so code and data read
-                // as typed. Barlow barely uses `calt`, so prose is unchanged.
+                // Text with no style of its own is Body, not GPUI's 16 px default: nothing is set in a size outside
+                // the scale by leaving the size out.
+                .text_size(gpui_kit::px(crate::tokens::Text::Body.size_px()))
+                .line_height(gpui_kit::px(crate::tokens::Text::Body.line_px()))
+                // Ligatures off everywhere, so code and data read as typed (`!=`, `::`, `->` never join). Source Code
+                // Pro and Public Sans barely use them, so this is a guard, not a change.
                 .font_features(gpui_kit::FontFeatures::disable_ligatures())
                 .bg(p.card.hsla())
                 .text_color(p.fg.hsla()),

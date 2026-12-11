@@ -2,6 +2,8 @@
 
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::base::input::Escape;
+use crate::textbox::WellExt as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyDownEvent,
     MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -11,7 +13,7 @@ use gpui_kit::{
 use super::line_list::LineListEditor;
 use super::popup;
 use crate::theme::Theme;
-use crate::tokens::{Radius, Text};
+use crate::tokens::Text;
 
 /// How wide the popup is: a list of lines, or of pairs (two columns).
 const WIDTH: f32 = 360.;
@@ -184,10 +186,8 @@ impl Render for LineSummary {
             .px(px(8.))
             .flex()
             .items_center()
-            .rounded(Radius::Sm.px())
-            .bg(p.sunken.hsla())
-            .border_1()
-            .border_color(if focused { p.accent.hsla() } else { p.border.hsla() })
+            .well(crate::textbox::Well { ghost: false, ring: focused, live: enabled, dim: false }, cx)
+            .when(focused, |d| d.border_color(p.accent.hsla()))
             .font_family(face.family())
             .text_size(size)
             .line_height(line)

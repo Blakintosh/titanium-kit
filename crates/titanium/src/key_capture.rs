@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, Keystroke, KeystrokeEvent, ParentElement as _, Render,
     Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
@@ -9,8 +10,9 @@ use gpui_kit::{
 
 use crate::menu::MenuEntry;
 use crate::menu_view::ContextMenuExt as _;
+use crate::textbox::WellExt as _;
 use crate::theme::Theme;
-use crate::tokens::{Radius, Text};
+use crate::tokens::Text;
 
 /// What a [`KeyCapture`] tells the app. It never changes its own value: the app checks the shortcut and calls [`KeyCapture::set_value`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -120,10 +122,9 @@ impl Render for KeyCapture {
             .flex()
             .items_center()
             .px(px(8.))
-            .rounded(Radius::Sm.px())
-            .border_1()
-            .border_color(if focused { p.accent.hsla() } else { p.border_strong.hsla() })
-            .bg(p.raised.hsla())
+            // A well like any field: what it captures is typed in, not clicked.
+            .well(crate::textbox::Well { ghost: false, ring: focused, live: true, dim: false }, cx)
+            .when(focused, |d| d.border_color(p.accent.hsla()))
             .text_size(size)
             .line_height(line)
             .font_family(face.family())

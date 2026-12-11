@@ -1,5 +1,6 @@
 //! Title-bar pieces: `UpdateChip` (a chip that opens a flyout), `ToolButton` (a launcher with the program's own
-//! icon and a right-click menu) and `DropOverlay` (an overlay that takes dropped files).
+//! icon and a right-click menu), `SearchTrigger` (a button dressed as a search field that opens a palette) and
+//! `DropOverlay` (an overlay that takes dropped files).
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -17,7 +18,7 @@ use crate::focus::FocusRing as _;
 use crate::icon::Icon;
 use crate::menu::MenuEntry;
 use crate::theme::{Intent, Theme};
-use crate::tokens::{Radius, Text};
+use crate::tokens::{ControlSize, Radius, Space, Text, Width};
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 type OpenHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
@@ -277,6 +278,99 @@ impl RenderOnce for ToolButton {
     }
 }
 
+/// A button dressed as a search field: a recessed well with a search glyph, a faint placeholder and the shortcut that
+/// does the same. Pressing it (a click, Enter or Space) opens the app's real search, a palette, rather than taking
+/// typing itself.
+///
+/// # Use when
+/// The title bar's centre ([`crate::shell::TitleBar::center`]) offers "Go to asset…" and the like, opening a palette.
+/// # Don't use when
+/// Typing should filter the list right there: use `SearchField`. A plain command: use `Button`.
+/// # Example
+/// ```ignore
+/// SearchTrigger::new("go-to", "Go to asset…").shortcut("Ctrl+P").width(Width::FieldMedium).on_click(|window, cx| …)
+/// ```
+#[derive(IntoElement)]
+pub struct SearchTrigger {
+    id: ElementId,
+    placeholder: SharedString,
+    shortcut: Option<SharedString>,
+    width: Width,
+    on_click: Option<Handler>,
+}
+
+impl SearchTrigger {
+    /// `placeholder` is the faint text in the well ("Go to asset…") and the button's accessible name.
+    pub fn new(id: impl Into<ElementId>, placeholder: impl Into<SharedString>) -> Self {
+        SearchTrigger { id: id.into(), placeholder: placeholder.into(), shortcut: None, width: Width::FieldMedium, on_click: None }
+    }
+    /// The keys that open the same search, shown at the well's end ("Ctrl+P").
+    pub fn shortcut(mut self, keys: impl Into<SharedString>) -> Self {
+        self.shortcut = Some(keys.into());
+        self
+    }
+    /// The well's width (default `FieldMedium`). It narrows, never widens, when its slot is tighter.
+    pub fn width(mut self, width: Width) -> Self {
+        self.width = width;
+        self
+    }
+    pub fn on_click(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_click = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl RenderOnce for SearchTrigger {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focus = crate::focus::handle(&self.id, true, window, cx);
+        let p = Theme::get(cx).palette;
+        // The ring wins over the hover edge. GPUI applies a hover style after a focus one, so it is decided here.
+        let ring = focus.is_focused(window) && window.last_input_was_keyboard();
+        let strong = p.border_strong.hsla();
+        let tip = match &self.shortcut {
+            Some(keys) => SharedString::from(format!("{} ({keys})", self.placeholder.trim_end_matches('…'))),
+            None => self.placeholder.clone(),
+        };
+        let mut el = div()
+            .id(self.id)
+            .role(Role::Button)
+            .aria_label(self.placeholder.clone())
+            .test_support()
+            .track_focus(&focus)
+            .flex()
+            .flex_shrink(1.)
+            .min_w_0()
+            .items_center()
+            .gap(Space::S1_5.px())
+            .w(px(self.width.px()))
+            .h(ControlSize::Default.height())
+            .pl(Space::S2.px())
+            .pr(Space::S1.px())
+            .rounded(Radius::Sm.px())
+            // A well milled into the bar it sits in: the recessed depth under a quiet rim that firms under the pointer.
+            .bg(p.sunken.hsla())
+            .shadow(crate::elevation::recessed(cx))
+            .border_1()
+            .border_color(if ring { p.accent.hsla() } else { crate::elevation::pane_rim(cx) })
+            .when(!ring, |el| el.hover(move |s| s.border_color(strong)))
+            .cursor_pointer()
+            .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx))
+            .child(div().flex_none().text_color(p.subtle.hsla()).child(Icon::Search.small()))
+            .child(div().flex_1().min_w_0().child(crate::primitives::text(Text::Body, self.placeholder).fg(crate::theme::Fg::Subtle).truncate()))
+            .children(self.shortcut.map(crate::controls::Kbd::chord));
+        if let Some(click) = self.on_click {
+            let keyboard = click.clone();
+            el = el.on_click(move |_, window, cx| click(window, cx)).on_key_down(move |event, window, cx| {
+                if crate::focus::is_press(event, &["enter", "space"]) {
+                    cx.stop_propagation();
+                    keyboard(window, cx);
+                }
+            });
+        }
+        el
+    }
+}
+
 /// Wraps a region that takes dropped files. While a file it accepts is dragged over, an overlay with `message`
 /// covers the region; dropping hands the accepted paths to the app.
 ///
@@ -337,7 +431,7 @@ impl RenderOnce for DropOverlay {
             .border_1()
             .border_color(p.accent.hsla())
             .bg(p.overlay.hsla())
-            .text_size(px(12.))
+            .text_size(px(crate::tokens::Text::Caption.size_px()))
             .text_color(p.fg.hsla())
             .opacity(0.)
             .child(div().text_color(p.accent.hsla()).child(Icon::Plus.small()))
@@ -357,16 +451,7 @@ impl RenderOnce for DropOverlay {
     }
 }
 
-/// A small glyph in an intent's colour (a row's state: ready, needs attention, missing).
-///
-/// # Use when
-/// A status mark beside a row's text.
-/// # Don't use when
-/// The glyph is clickable: use `IconButton`.
-/// # Example
-/// ```ignore
-/// crate::lists::Glyph::new(Icon::CircleCheck, Some(Intent::Positive), "")
-/// Stories for the chips, tool buttons and the drop overlay.
+/// Stories for the chips, tool buttons, the search trigger and the drop overlay.
 pub fn stories() -> crate::story::Stories {
     use crate::primitives::{hstack, text};
     use crate::story::Story;
@@ -421,6 +506,17 @@ pub fn stories() -> crate::story::Stories {
                             .message("Dragon isn't installed, so only the stock linker is available."),
                     )
                     .child(hstack().gap(Space::S2).child(crate::lists::Glyph::new(Icon::CircleCheck, Some(Intent::Positive), "")).child(crate::lists::Glyph::new(Icon::Warning, Some(Intent::Caution), "")).child(crate::lists::Glyph::new(Icon::CircleDashed, None, "")))
+                    .into_any_element()
+            },
+        },
+        Story {
+            name: "search-trigger/widths",
+            render: |_, _| {
+                crate::primitives::vstack()
+                    .gap(Space::S3)
+                    .child(SearchTrigger::new("search-short", "Search\u{2026}").width(Width::FieldShort))
+                    .child(SearchTrigger::new("search-medium", "Go to asset\u{2026}").shortcut("Ctrl+P"))
+                    .child(SearchTrigger::new("search-wide", "Search commands and assets\u{2026}").shortcut("Ctrl+Shift+P").width(Width::Picker380))
                     .into_any_element()
             },
         },

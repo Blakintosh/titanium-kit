@@ -33,8 +33,8 @@ pub fn gap(width: f32) -> impl IntoElement {
     div().flex_none().w(px(width))
 }
 
-/// The row under the title bar: a sidebar, then one card that runs to the window's right and bottom edges. The card's
-/// own hairline is its seam with the sidebar and the title bar; the right and bottom ones fall just outside the window.
+/// The row under the title bar: a sidebar, then one card, each a framed plate on the window's `Surface::Base`, with a
+/// 6 px gutter between them and to the window's left, right and bottom edges.
 #[derive(IntoElement)]
 pub struct WorkArea {
     sidebar: AnyElement,
@@ -47,6 +47,9 @@ impl WorkArea {
     }
 }
 
+/// The chassis showing between the work area's plates and around them.
+const CHASSIS_GUTTER: f32 = 6.;
+
 impl RenderOnce for WorkArea {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         div()
@@ -55,8 +58,11 @@ impl RenderOnce for WorkArea {
             .min_h_0()
             .w_full()
             .overflow_hidden()
+            .px(px(CHASSIS_GUTTER))
+            .pb(px(CHASSIS_GUTTER))
+            .gap(px(CHASSIS_GUTTER))
             .child(self.sidebar)
-            .child(div().flex().flex_1().min_w_0().mr(px(-1.)).mb(px(-1.)).child(self.card))
+            .child(div().flex().flex_1().min_w_0().child(self.card))
     }
 }
 
@@ -85,23 +91,42 @@ impl TopRow {
 
 impl RenderOnce for TopRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let line = Theme::get(cx).palette.border.hsla();
+        let p = Theme::get(cx).palette;
+        let has_trailing = !self.trailing.is_empty();
         div()
+            .relative()
             .flex()
             .flex_none()
-            .items_center()
             .w_full()
             .h(px(self.height))
-            .px(px(8.))
+            // The row sits a step below the card it heads, as the tab strip in it does; the selected tab is the card's
+            // own colour. Top corners match the framed Card so the bar's fill never pokes past GPUI's rectangular clip.
+            .rounded_tl(crate::tokens::Radius::Md.px())
+            .rounded_tr(crate::tokens::Radius::Md.px())
+            .bg(p.base.hsla())
+            // The tabs start at the card's edge, as cells of the bar; the controls keep their inset. A little air above
+            // them, clear of the card's top edge.
+            .pt(px(2.))
+            .pr(px(8.))
             .gap(px(8.))
-            .border_b_1()
-            .border_color(line)
             .window_control_area(WindowControlArea::Drag)
-            // The tabs take the row's whole height, so they read as cells of the bar.
-            .child(div().flex().flex_1().min_w_0().h_full().items_center().overflow_hidden().children(self.tabs))
+            // The hairline under the row is drawn first, under the tabs: a strip one pixel shorter than the row sits on
+            // it, and its selected tab covers its stretch of the line, so the tab and the editor below are one surface.
+            .child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(crate::elevation::pane_rim(cx)))
+            // The tabs take the row's whole height, standing on its foot, so they read as cells of the bar.
+            .child(div().flex().flex_1().min_w_0().h_full().items_end().overflow_hidden().children(self.tabs))
             // Each control blocks the drag region behind it, or Windows takes a press on it for a window drag and the
-            // click never arrives (the same reason as the tab strip's).
-            .children(self.trailing.into_iter().map(|c| div().flex().flex_none().occlude().child(c)))
+            // click never arrives (the same reason as the tab strip's). They centre on the row above its hairline.
+            .children(has_trailing.then(|| {
+                div()
+                    .flex()
+                    .flex_none()
+                    .h_full()
+                    .pb(px(1.))
+                    .items_center()
+                    .gap(px(8.))
+                    .children(self.trailing.into_iter().map(|c| div().flex().flex_none().occlude().child(c)))
+            }))
     }
 }
 
@@ -146,7 +171,7 @@ pub fn seam(handle: impl IntoElement) -> impl IntoElement {
 
 /// The 8 px strip between two panes that can't be dragged (the Preview layout's editor edge): the hairline alone.
 pub fn static_handle(cx: &App) -> impl IntoElement + use<> {
-    let line = Theme::get(cx).palette.border.hsla();
+    let line = crate::elevation::pane_rim(cx);
     div()
         .id("pane-line")
         .flex()

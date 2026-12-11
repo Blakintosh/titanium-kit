@@ -4,6 +4,7 @@
 use std::rc::Rc;
 
 use gpui_kit::base::input::{Enter, Escape, MoveDown, MovePageDown, MovePageUp, MoveUp};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, Focusable as _, InteractiveElement as _, IntoElement, MouseButton,
     MouseDownEvent, ParentElement as _, Render, Role, ScrollEvent, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -211,6 +212,9 @@ impl SpinBox {
 
     fn arrow(id: &'static str, icon: Icon, label: &'static str, direction: f64, enabled: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let p = Theme::get(cx).palette;
+        // The cells fill the box's right edge, so their hover fill follows its rounded corner (GPUI clips to the
+        // rectangle, not the radius).
+        let inner = crate::tokens::Radius::Sm.px() - px(1.);
         let cell = div()
             .id(id)
             .role(Role::Button)
@@ -221,6 +225,8 @@ impl SpinBox {
             .flex()
             .items_center()
             .justify_center()
+            .when(direction > 0., |d| d.rounded_tr(inner))
+            .when(direction < 0., |d| d.rounded_br(inner))
             .child(icon.xsmall());
         if !enabled {
             return cell.text_color(p.border_strong.hsla()).cursor_default().into_any_element();
@@ -249,18 +255,16 @@ impl Render for SpinBox {
         if !self.input.read(cx).focus_handle(cx).contains_focused(window, cx) {
             self.show(window, cx);
         }
-        let p = Theme::get(cx).palette;
+        // In the box's trailing slot: flush with its edge behind a hairline, and out of the text's press handling.
         let arrows = div()
             .flex_none()
             .h_full()
             .flex()
             .flex_col()
-            .border_l_1()
-            .border_color(p.border.hsla())
             .child(Self::arrow("spin-up", Icon::ChevronUp, "Increase", 1., self.value < self.rules.max, cx))
             .child(Self::arrow("spin-down", Icon::ChevronDown, "Decrease", -1., self.value > self.rules.min, cx));
         let input = crate::props::mono_input(TextBox::new(&self.input).aria_label(self.label.clone()), crate::props::field_height())
-            .suffix(arrows);
+            .trailing(arrows);
         div()
             .id(self.label.clone())
             .role(Role::SpinButton)

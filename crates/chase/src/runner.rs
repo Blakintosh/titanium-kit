@@ -24,7 +24,7 @@
 //!
 //! [golden]
 //! scenario = "scenarios/golden/screens.chase"
-//! themes = ["graphite", "slate", "midnight", "light"]
+//! themes = ["graphite", "slate", "midnight", "treyarch", "light"]
 //! ```
 
 use std::collections::BTreeMap;

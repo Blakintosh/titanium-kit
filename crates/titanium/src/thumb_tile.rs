@@ -15,7 +15,7 @@ use crate::menu_view::ContextMenuExt as _;
 use crate::preview_parts::CheckerImage;
 use crate::primitives::text;
 use crate::theme::{Fg, Intent, Theme};
-use crate::tokens::Text;
+use crate::tokens::{Radius, Text};
 
 /// The look of one line under the picture.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -154,8 +154,8 @@ impl RenderOnce for ThumbTile {
             .items_center()
             .gap(px(4.0))
             .pt(px(8.0))
+            .rounded(Radius::Xs.px())
             .cursor_pointer()
-            .hover(move |s| s.bg(p.hover.hsla()))
             .child(picture)
             .child(labels);
         if let Some(handler) = self.on_click {
@@ -165,7 +165,11 @@ impl RenderOnce for ThumbTile {
             cell = item_drag(cell, payload);
         }
         if self.selected {
-            cell = cell.bg(if solid { p.accent.hsla() } else { p.accent.with_alpha(0.15).hsla() });
+            cell = cell.bg(if solid { p.accent.hsla() } else { crate::primitives::selection_wash(cx) });
+        } else {
+            // A whisper under the pointer and the stronger wash while pressed; the selected tile keeps its own fill.
+            let (hover, pressed) = (crate::primitives::whisper(cx), crate::primitives::neutral_wash(cx));
+            cell = cell.hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed));
         }
         if self.outlined {
             cell = cell.border_3().border_color(p.accent.hsla());

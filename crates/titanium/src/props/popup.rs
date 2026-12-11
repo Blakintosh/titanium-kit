@@ -9,7 +9,7 @@ use gpui_kit::{
     Styled as _, anchored, deferred, div, px,
 };
 
-use crate::theme::Theme;
+use crate::elevation::{Elevate as _, Elevation};
 use crate::tokens::Radius;
 
 /// One line's height.
@@ -68,21 +68,20 @@ pub(crate) fn wheel_lines(event: &ScrollEvent) -> f32 {
     }
 }
 
-/// The card a drop-down sits on: the overlay surface, a hairline, a shadow, and it stops clicks reaching what is
-/// under it.
+/// How far a drop-down's lines sit in from its rim, all round: a line's highlight is an inset rounded fill
+/// ([`row_radius`]), as a menu's is, and never meets the card's rounded corner.
+pub(crate) const INSET: f32 = 4.;
+
+/// The radius of a line's highlight inside a drop-down or menu.
+pub(crate) fn row_radius() -> gpui_kit::Pixels {
+    Radius::Xs.px()
+}
+
+/// The card a drop-down sits on: the popover plane (overlay fill, rim, radius, shadow), its lines inset from the rim,
+/// and it stops clicks reaching what is under it. GPUI clips to the rectangle, not the radius: the inset is what keeps
+/// a line's fill out of the corners.
 pub(crate) fn card(cx: &App) -> Div {
-    let p = &Theme::get(cx).palette;
-    div()
-        .occlude()
-        .flex()
-        .flex_col()
-        .py(px(4.))
-        .bg(p.overlay.hsla())
-        .border_1()
-        .border_color(p.border.hsla())
-        .rounded(Radius::Md.px())
-        .shadow_md()
-        .overflow_hidden()
+    div().occlude().flex().flex_col().p(px(INSET)).elevated(Elevation::Popover, cx).overflow_hidden()
 }
 
 /// The visible window of a list's lines: `rows` are the lines from `visible().0`, shifted up by the fraction.

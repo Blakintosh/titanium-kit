@@ -1,4 +1,5 @@
-//! Stories for the Apex shell parts: the editor tab strip, the chip search field, and the nested Explorer tree.
+//! Stories for the Apex shell parts: the editor tab strip over its card, the title bar's search, the chip search
+//! field, and the Explorer tree (nested, with marks, and headerless).
 
 use std::collections::BTreeSet;
 
@@ -20,8 +21,40 @@ pub fn stories() -> Stories {
     vec![
         Story { name: "shell/tab-strip", render: |window, cx| tab_strip(window, cx, 14) },
         Story { name: "shell/tab-strip-few", render: |window, cx| tab_strip(window, cx, 3) },
+        Story { name: "shell/tab-strip-icons", render: tab_strip_icons },
+        Story { name: "shell/title-search", render: title_search },
         Story { name: "shell/chip-search", render: chip_search },
         Story { name: "shell/tree-nested", render: tree_nested },
+        Story { name: "shell/tree-headerless", render: tree_headerless },
+        Story {
+            name: "shell/dividers",
+            // The upright hairline between groups in a bar, and the flat one between rows.
+            render: |_, _| {
+                use crate::primitives::{Align, Divider, divider, divider_vertical};
+                let bar = hstack()
+                    .pad_x(Space::S2)
+                    .gap(Space::S2)
+                    .align(Align::Center)
+                    .min_height(ControlSize::Large)
+                    .child(text(Text::Body, "Undo"))
+                    .child(text(Text::Body, "Redo"))
+                    .child(divider_vertical())
+                    .child(text(Text::Body, "Copy"))
+                    .child(text(Text::Body, "Paste"))
+                    .child(Divider::vertical())
+                    .child(text(Text::Body, "Lock view"));
+                vstack()
+                    .width(Width::Picker430)
+                    .child(
+                        panel(Surface::Card)
+                            .border(crate::theme::Border::Default)
+                            .child(bar)
+                            .child(divider())
+                            .child(vstack().pad(Space::S3).child(text(Text::Body, "Rows below a flat divider").fg(Fg::Muted))),
+                    )
+                    .into_any_element()
+            },
+        },
         Story { name: "shell/collapsed-pane", render: collapsed_pane },
         Story { name: "shell/status-fields", render: status_fields },
         Story { name: "shell/overflow-toolbar", render: overflow_toolbar },
@@ -230,16 +263,15 @@ fn tab_strip(window: &mut Window, cx: &mut App, count: usize) -> AnyElement {
     let (selected, last) = (demo.selected, demo.last.clone());
     let on_event = state.clone();
     let add = state.clone();
+    let strip = TabStrip::new("tabs", "Open assets", tabs, selected).height(TOP_ROW - 1.).on_event(move |event, _, cx| {
+        on_event.update(cx, |s, cx| {
+            s.apply(event);
+            cx.notify();
+        });
+    });
     vstack()
         .gap(Space::S3)
-        .child(
-            TabStrip::new("tabs", "Open assets", tabs, selected).on_event(move |event, _, cx| {
-                on_event.update(cx, |s, cx| {
-                    s.apply(event);
-                    cx.notify();
-                });
-            }),
-        )
+        .child(editor_card(strip.into_any_element(), Some(Button::new("save", "Save").size(ControlSize::Compact).into_any_element())))
         .child(
             hstack()
                 .gap(Space::S3)
@@ -251,6 +283,68 @@ fn tab_strip(window: &mut Window, cx: &mut App, count: usize) -> AnyElement {
                 }))
                 .child(text(Text::Caption, format!("Last event: {last}")).fg(Fg::Muted)),
         )
+        .into_any_element()
+}
+
+/// The card's top row in these stories, as Apex draws it: the strip is a pixel shorter and stands on the row's hairline.
+const TOP_ROW: f32 = 36.;
+
+/// An editor card headed by a top row holding `tabs`: the selected tab is the top of the editor under it.
+fn editor_card(tabs: AnyElement, trailing: Option<AnyElement>) -> AnyElement {
+    let mut row = crate::workspace::TopRow::new(TOP_ROW).tabs(Some(tabs));
+    if let Some(t) = trailing {
+        row = row.trailing(t);
+    }
+    crate::shell::Card::new()
+        .height(170.)
+        .child(row)
+        .child(vstack().pad(Space::S4).gap(Space::S2).child(text(Text::BodyStrong, "Properties")).child(text(Text::Body, "The selected tab's editor").fg(Fg::Muted)))
+        .into_any_element()
+}
+
+/// Tabs with a type icon each (an icon wins over a glyph), in their kind's colour; a stock one and a preview one.
+fn tab_strip_icons(window: &mut Window, cx: &mut App) -> AnyElement {
+    let selected = window.use_keyed_state("story-tab-icons", cx, |_, _| 1usize);
+    let at = *selected.read(cx);
+    let tabs = vec![
+        Tab::new("ar_standard_t7").icon(Icon::Play).kind(Kind::C).changed(true),
+        Tab::new("mtl_banner_torn").icon(Icon::Material).kind(Kind::B).problems(2),
+        Tab::new("castle_sky").icon(Icon::Sun).glyph("\u{25C8}"),
+        Tab::new("p7_zm_der_banner").icon(Icon::Folder).stock(true),
+        Tab::new("fx_zm_castle_ambient_smoke").icon(Icon::Sun).kind(Kind::A).preview(true),
+    ];
+    let pick = selected.clone();
+    let strip = TabStrip::new("tabs-icons", "Open assets", tabs, at).height(TOP_ROW - 1.).on_event(move |event, _, cx| {
+        if let TabEvent::Select(i) = event {
+            pick.update(cx, |s, cx| {
+                *s = i;
+                cx.notify();
+            });
+        }
+    });
+    vstack().gap(Space::S3).child(editor_card(strip.into_any_element(), None)).into_any_element()
+}
+
+// --- Title bar search --------------------------------------------------------------------------------------
+
+/// The title bar with Go to asset centred on the window: once at full width, once in a bar too narrow for it, where
+/// it gives way rather than crowding the menus.
+fn title_search(_: &mut Window, _: &mut App) -> AnyElement {
+    use crate::shell::TitleBar;
+    use crate::titlebar_parts::{SearchTrigger, ToolButton};
+    let menus = || hstack().gap(Space::S3).child(text(Text::Body, "File")).child(text(Text::Body, "Edit")).child(text(Text::Body, "View")).child(text(Text::Body, "Go"));
+    let bar = |id: &'static str| {
+        TitleBar::new()
+            .caption(40.)
+            .left(menus())
+            .center(SearchTrigger::new(id, "Go to asset\u{2026}").shortcut("Ctrl+P").width(Width::FieldMedium))
+            .right(ToolButton::new(SharedString::from(format!("{id}-save")), "Save").icon(Icon::Save))
+    };
+    vstack()
+        .gap(Space::S4)
+        .child(bar("go-to"))
+        .child(text(Text::Caption, "Too narrow for it: the search gives way").fg(Fg::Subtle))
+        .child(crate::shell::Card::new().width_px(360.).child(bar("go-to-narrow")))
         .into_any_element()
 }
 
@@ -429,13 +523,25 @@ impl TreeSource for TreeDemo {
         Some(match self.entries.get(i)?.clone() {
             Entry::Group { label, tip, depth, count } => {
                 let mut group = TreeGroup::new(label, self.closed.contains(&i)).depth(depth).count(count);
+                // A GDT's marks: how many under it changed this session and have problems.
+                if label == "zm_castle" {
+                    group = group.counts(2, 1);
+                }
                 if let Some(tip) = tip {
                     group = group.tooltip(tip);
                 }
                 TreeRow::Group(group)
             }
             Entry::Asset { title, suffix, kind, depth, matched, cells } => {
-                let mut node = TreeNode::new(title, title).kind(kind).depth(depth).selected(self.selected == Some(i));
+                let mut node = TreeNode::new(title, title)
+                    .kind(kind)
+                    .depth(depth)
+                    .selected(self.selected == Some(i))
+                    .changed(matches!(title, "ar_standard_t7" | "smg_fastfire_t7"))
+                    .problem(title == "p7_zm_der_banner");
+                if title == "camo_gold_diamond" {
+                    node = node.tag("overrides stock").italic(true);
+                }
                 if let Some(s) = suffix {
                     node = node.suffix(s);
                 }
@@ -482,6 +588,64 @@ fn tree_nested(window: &mut Window, cx: &mut App) -> AnyElement {
                 }
                 cx.notify();
             });
+        }))
+        .into_any_element()
+}
+
+// --- Headerless tree ---------------------------------------------------------------------------------------
+
+/// A one-column tree under its pane's own title, so it has no header row: type icons, marks and a selection.
+struct SidebarDemo {
+    selected: usize,
+}
+
+impl TreeSource for SidebarDemo {
+    fn row_count(&self) -> usize {
+        8
+    }
+
+    fn row(&self, index: usize, _: &App) -> Option<TreeRow> {
+        let node = |title: &'static str, icon: Icon, kind: Option<Kind>| {
+            let n = TreeNode::new(title, title).icon(icon).depth(1).selected(self.selected == index);
+            match kind {
+                Some(k) => n.kind(k),
+                None => n,
+            }
+        };
+        Some(match index {
+            0 => TreeRow::Group(TreeGroup::heading("Pinned")),
+            1 => TreeRow::Group(TreeGroup::new("zm_castle", false).count(4).counts(1, 2).pinned(true)),
+            2 => TreeRow::Node(node("ar_standard_t7", Icon::Play, Some(Kind::C)).changed(true)),
+            3 => TreeRow::Node(node("mtl_banner_torn", Icon::Material, Some(Kind::B)).problem(true)),
+            4 => TreeRow::Node(node("p7_zm_der_banner", Icon::Folder, None).tag("overrides stock").italic(true)),
+            5 => TreeRow::Node(node("castle_sky", Icon::Sun, Some(Kind::A)).changed(true).problem(true)),
+            6 => TreeRow::Group(TreeGroup::heading("All assets")),
+            7 => TreeRow::Group(TreeGroup::new("mp_common", true).count(212).counts(0, 56)),
+            _ => return None,
+        })
+    }
+
+    fn context_menu(&self, _: usize, _: &App) -> Vec<MenuEntry> {
+        Vec::new()
+    }
+}
+
+fn tree_headerless(window: &mut Window, cx: &mut App) -> AnyElement {
+    let source = window.use_keyed_state("story-tree-headerless", cx, |_, _| SidebarDemo { selected: 3 });
+    let scroll = window.use_keyed_state("story-tree-headerless-scroll", cx, |_, _| UniformListScrollHandle::new()).read(cx).clone();
+    let on_event = source.clone();
+    let columns = Columns { first: "Assets".into(), rest: vec![] };
+    crate::shell::Card::new()
+        .width(Width::Sidebar)
+        .height(300.)
+        .child(vstack().pad_x(Space::S3).pad_y(Space::S2).child(text(Text::Caption, "Explorer").fg(Fg::Subtle)))
+        .child(TreeTable::new("tree-headerless", "Assets", &source, &scroll, columns).headerless().on_event(move |event, _, cx| {
+            if let TreeEvent::Select { index, .. } = event {
+                on_event.update(cx, |s, cx| {
+                    s.selected = index;
+                    cx.notify();
+                });
+            }
         }))
         .into_any_element()
 }

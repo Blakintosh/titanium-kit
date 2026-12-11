@@ -5,6 +5,7 @@ use std::rc::Rc;
 use crate::chrome_button::{ChromeButton, Colors, Size};
 use gpui_kit::{AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _, Window, div, px};
 
+use crate::elevation::{Elevate as _, Elevation};
 use crate::icon::Icon;
 use crate::theme::{Fg, Theme};
 use crate::tokens::Radius;
@@ -68,7 +69,7 @@ impl RenderOnce for FlyoutButton {
         let p = &Theme::get(cx).palette;
         let rest = Theme::hsla(p.base.with_alpha(0.));
         let variant = Colors { color: rest, foreground: Theme::hsla(p.fg(if self.active { Fg::Default } else { Fg::Muted })), hover: Theme::hsla(p.hover), active: Theme::hsla(p.hover) };
-        let mut button = ChromeButton::new(self.id.clone()).custom(variant).with_size(Size::Small).rounded(Radius::Sm.px());
+        let mut button = ChromeButton::new(self.id.clone()).custom(variant).with_size(Size::Small).rounded(Radius::Sm.px()).cursor_pointer();
         if self.active {
             button = button.bg(Theme::hsla(p.accent.with_alpha(0.2)));
         }
@@ -85,7 +86,8 @@ impl RenderOnce for FlyoutButton {
 }
 
 /// A trigger with a panel of content under it, aligned to its right edge: base's `Popover` owns the open state,
-/// dismissal, focus and placement; this is its surface (the overlay fill, the popup ring and shadow, 12 px in).
+/// dismissal, focus and placement; this is its surface (the popover plane, 12 px in, which keeps the content clear of
+/// the rounded corners).
 /// `gap` is the space between the content's children.
 /// The trigger is told when the panel is open, so a button shows itself pressed while its panel is up.
 pub(crate) fn panel<T: gpui_kit::base::Selectable + IntoElement + 'static>(
@@ -97,7 +99,7 @@ pub(crate) fn panel<T: gpui_kit::base::Selectable + IntoElement + 'static>(
     cx: &App,
 ) -> gpui_kit::base::Popover {
     let p = Theme::get(cx).palette;
-    let (surface, fg, ring) = (Theme::hsla(p.overlay), Theme::hsla(p.fg), Theme::hsla(p.fg).alpha(0.1));
+    let fg = Theme::hsla(p.fg);
     gpui_kit::base::Popover::new(id)
         .anchor(gpui_kit::Anchor::TopRight)
         .offset(px(4.))
@@ -110,10 +112,8 @@ pub(crate) fn panel<T: gpui_kit::base::Selectable + IntoElement + 'static>(
                 .tab_group()
                 .flex()
                 .flex_col()
-                .bg(surface)
+                .elevated(Elevation::Popover, cx)
                 .text_color(fg)
-                .shadow(crate::menu_view::surface_shadow(ring))
-                .rounded(Radius::Md.px())
                 .p_3()
                 .child(body)
         })

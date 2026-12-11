@@ -35,16 +35,20 @@ pub enum LogTone {
 }
 
 impl LogTone {
-    fn hsla(self, p: &Palette) -> gpui_kit::Hsla {
+    fn oklch(self, p: &Palette) -> crate::color::Oklch {
         match self {
-            LogTone::Danger => p.danger.hsla(),
-            LogTone::Positive => p.positive.hsla(),
-            LogTone::Caution => p.caution.hsla(),
-            LogTone::Blue => crate::color::Oklch { l: p.accent.l, c: 0.10, h: 250.0, alpha: 1.0 }.hsla(),
-            LogTone::Accent => p.accent.hsla(),
-            LogTone::Magenta => crate::color::Oklch { l: p.accent.l, c: 0.11, h: 340.0, alpha: 1.0 }.hsla(),
-            LogTone::Bright => p.fg.hsla(),
+            LogTone::Danger => p.danger,
+            LogTone::Positive => p.positive,
+            LogTone::Caution => p.caution,
+            LogTone::Blue => crate::color::Oklch { l: p.accent.l, c: 0.10, h: 250.0, alpha: 1.0 },
+            LogTone::Accent => p.accent,
+            LogTone::Magenta => crate::color::Oklch { l: p.accent.l, c: 0.11, h: 340.0, alpha: 1.0 },
+            LogTone::Bright => p.fg,
         }
+    }
+
+    fn hsla(self, p: &Palette) -> gpui_kit::Hsla {
+        self.oklch(p).hsla()
     }
 }
 
@@ -428,6 +432,28 @@ mod tests {
         assert_eq!(selected_text(&rows, (spot(2, 1), spot(4, 2))), "wo\r\nfo");
         assert_eq!(selected_text(&rows, (spot(3, 0), spot(5, 99))), "four\r\nfive", "an end on a hidden line still copies");
         assert_eq!(ends(&rows), Some((spot(1, 0), spot(5, 4))));
+    }
+
+    /// WCAG 2 contrast ratio of two opaque colours.
+    fn ratio(a: crate::color::Oklch, b: crate::color::Oklch) -> f32 {
+        let lum = |c: crate::color::Oklch| {
+            let [r, g, b] = c.srgb().map(|v| if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) });
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        };
+        let (x, y) = (lum(a), lum(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn every_tone_reads_at_aa_on_the_well_in_every_theme() {
+        // The log is a sunken well, the darkest surface in a dark theme: each colour must still read at 4.5:1 on it.
+        let tones = [LogTone::Danger, LogTone::Positive, LogTone::Caution, LogTone::Blue, LogTone::Accent, LogTone::Magenta, LogTone::Bright];
+        for (id, p) in crate::theme::palettes() {
+            for tone in tones {
+                let r = ratio(tone.oklch(p), p.sunken);
+                assert!(r >= 4.5, "{tone:?} in {id:?} is {r:.2}:1 on the well");
+            }
+        }
     }
 
     #[test]

@@ -43,18 +43,16 @@ pub struct ReorderDrag {
     label: SharedString,
 }
 
-/// The text under the pointer while an item is dragged.
+/// The text under the pointer while an item is dragged, on a small chip lifted off the bench.
 struct ReorderGhost(SharedString);
 
 impl Render for ReorderGhost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = &Theme::get(cx).palette;
+        use crate::elevation::Elevate as _;
         div()
             .px(Space::S2.px())
-            .rounded(Radius::Sm.px())
-            .border_1()
-            .border_color(p.accent.hsla())
-            .bg(p.card.hsla())
+            .py(Space::S0_5.px())
+            .elevated(crate::elevation::Elevation::Popover, cx)
             .child(crate::primitives::text(Text::Caption, self.0.clone()))
     }
 }
@@ -163,7 +161,7 @@ impl ReorderRow {
 impl RenderOnce for ReorderRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = Theme::get(cx).palette;
-        let (accent, target_bg) = (p.accent.hsla(), p.accent.with_alpha(0.16).hsla());
+        let (accent, target_bg) = (p.accent.hsla(), crate::primitives::selection_wash(cx));
         let len = self.items.len();
         let mut row = div().id(ElementId::from(self.id.clone())).role(Role::Group).test_support().flex().flex_none().items_center().gap(px(2.));
         let (placement, on_drag_end) = (self.placement, self.on_drag_end.clone());

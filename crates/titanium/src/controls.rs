@@ -31,6 +31,7 @@ pub struct Checkbox {
     checked: bool,
     disabled: Option<SharedString>,
     mono: bool,
+    dimmed: bool,
     label_hidden: bool,
     mixed: bool,
     switch: bool,
@@ -48,6 +49,7 @@ impl Checkbox {
             checked,
             disabled: None,
             mono: false,
+            dimmed: false,
             label_hidden: false,
             mixed: false,
             switch: false,
@@ -95,6 +97,11 @@ impl Checkbox {
         self.mono = true;
         self
     }
+    /// Draws the label quietly (`subtle`) while still clickable (an inactive filter row whose checkbox is off).
+    pub fn dimmed(mut self, dimmed: bool) -> Self {
+        self.dimmed = dimmed;
+        self
+    }
     pub fn disabled(mut self, reason: impl Into<SharedString>) -> Self {
         self.disabled = Some(reason.into());
         self
@@ -105,6 +112,94 @@ impl Checkbox {
     }
 }
 
+/// The group name a control's parts read the pointer from: the whole row is the hit area, its mark shows the state.
+const MARK_GROUP: &str = "titanium-mark";
+
+/// Whether `focus` shows its ring now (keyboard focus). The ring is the control's always-present border in the accent;
+/// hover and press restyle that border too and GPUI applies them after focus, so a control decides the ring itself.
+fn ring(focus: &gpui_kit::FocusHandle, window: &Window) -> bool {
+    focus.is_focused(window) && window.last_input_was_keyboard()
+}
+
+/// A checkbox's mark: the box (checked, mixed or empty) or, for `switch`, the track and its knob. Each answers the row's
+/// pointer through [`MARK_GROUP`]: a firmer edge under it, a notch deeper while pressed.
+fn check_mark(switch: bool, checked: bool, mixed: bool, cx: &App) -> gpui_kit::AnyElement {
+    let on = checked || mixed;
+    let theme = Theme::get(cx);
+    let (p, dark) = (theme.palette, theme.id.is_dark());
+    let highlight = crate::button::fill_highlight(cx);
+    // A 14 px mark, whole pixels at 100%: a 1 px edge round a 12 px well, or the accent fill with a 12 px glyph.
+    if switch {
+        // A 30 × 16 pill and a 12 px knob, 2 px in from either end (the 1 px edge and 1 px of padding): off it is a
+        // recessed well with a quiet knob, on it is the accent with a soft halo and a white knob that stands on it.
+        let forced = crate::theme::forced_colors(cx);
+        let mut knob = div().id("knob").flex_none().size(px(12.)).rounded(Radius::Full.px());
+        knob = if checked {
+            if forced {
+                knob.bg(p.on(Intent::Accent).hsla())
+            } else {
+                knob.bg(gpui_kit::hsla(0., 0., 1., 0.96)).shadow(vec![gpui_kit::BoxShadow {
+                    color: gpui_kit::hsla(0., 0., 0., 0.35),
+                    offset: gpui_kit::point(px(0.), px(1.)),
+                    blur_radius: px(2.),
+                    spread_radius: px(0.),
+                    inset: false,
+                }])
+            }
+        } else {
+            knob.bg(p.muted.hsla()).shadow(crate::elevation::control(cx)).group_hover(MARK_GROUP, move |s| s.bg(p.fg.hsla()))
+        };
+        let mut track = div().id("track").w(px(30.)).h(px(16.)).flex_none().rounded(Radius::Full.px()).px(px(1.)).flex().items_center().border_1();
+        track = if checked {
+            let mut track = track.justify_end().bg(p.accent.hsla()).border_color(p.accent.hsla());
+            if !forced {
+                let mut glow = vec![gpui_kit::BoxShadow {
+                    color: p.accent.with_alpha(0.28).hsla(),
+                    offset: gpui_kit::point(px(0.), px(0.)),
+                    blur_radius: px(8.),
+                    spread_radius: px(0.),
+                    inset: false,
+                }];
+                glow.extend(highlight.clone());
+                track = track.shadow(glow);
+            }
+            track.group_active(MARK_GROUP, move |s| s.bg(crate::button::notch(p.accent, -1.).hsla()).border_color(crate::button::notch(p.accent, -1.).hsla()).shadow(Vec::new()))
+        } else {
+            track
+                .justify_start()
+                .bg(p.sunken.hsla())
+                .border_color(crate::elevation::pane_rim(cx))
+                .shadow(crate::elevation::recessed(cx))
+                .group_hover(MARK_GROUP, move |s| s.border_color(p.muted.hsla()))
+                .group_active(MARK_GROUP, move |s| s.bg(crate::button::pressed_fill(&p, dark).hsla()))
+        };
+        track.child(knob).into_any_element()
+    } else {
+        let boxed = div().id("box").flex_none().size(px(14.)).rounded(Radius::Xs.px()).border_1().flex().items_center().justify_center();
+        if on {
+            let deeper = crate::button::notch(p.accent, -1.).hsla();
+            let mut boxed = boxed
+                .bg(p.accent.hsla())
+                .border_color(p.accent.hsla())
+                .text_color(p.on(Intent::Accent).hsla())
+                .group_hover(MARK_GROUP, move |s| s.bg(crate::button::notch(p.accent, 1.).hsla()).border_color(crate::button::notch(p.accent, 1.).hsla()))
+                .group_active(MARK_GROUP, move |s| s.bg(deeper).border_color(deeper).shadow(Vec::new()));
+            if let Some(edge) = highlight {
+                boxed = boxed.shadow(vec![edge]);
+            }
+            boxed.child(if mixed { Icon::Minus.xsmall() } else { Icon::Check.xsmall() }).into_any_element()
+        } else {
+            let edge = if dark { p.border_strong } else { p.subtle.with_alpha(0.55) };
+            boxed
+                .bg(p.sunken.hsla())
+                .border_color(edge.hsla())
+                .group_hover(MARK_GROUP, move |s| s.border_color(p.muted.hsla()))
+                .group_active(MARK_GROUP, move |s| s.bg(crate::button::pressed_fill(&p, dark).hsla()).border_color(p.muted.hsla()))
+                .into_any_element()
+        }
+    }
+}
+
 impl RenderOnce for Checkbox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let can_toggle = self.disabled.is_none() && self.on_toggle.is_some();
@@ -112,26 +207,12 @@ impl RenderOnce for Checkbox {
             Some(h) => h.clone().tab_index(0).tab_stop(can_toggle),
             None => crate::focus::handle(&self.id, can_toggle, window, cx),
         };
-        let p = &Theme::get(cx).palette;
+        let p = Theme::get(cx).palette;
         let (size, line, weight, face) = if self.mono { Text::Mono.metrics() } else { Text::Body.metrics() };
-        let mut boxed = div().size(px(14.)).rounded(Radius::Xs.px()).flex().items_center().justify_center();
-        boxed = if self.switch {
-            // A 24 × 14 pill; the knob sits at the end when on.
-            let knob = div().size(px(10.)).rounded(px(5.)).bg(if self.checked { p.on(Intent::Accent).hsla() } else { p.muted.hsla() });
-            let mut track = div().w(px(24.)).h(px(14.)).rounded(px(7.)).px(px(2.)).flex().items_center();
-            track = if self.checked {
-                track.justify_end().bg(p.accent.hsla())
-            } else {
-                track.justify_start().border_1().border_color(p.border_strong.hsla()).bg(p.raised.hsla())
-            };
-            track.child(knob)
-        } else if self.mixed {
-            boxed.bg(p.accent.hsla()).text_color(p.on(Intent::Accent).hsla()).child(Icon::Minus.xsmall())
-        } else if self.checked {
-            boxed.bg(p.accent.hsla()).text_color(p.on(Intent::Accent).hsla()).child(Icon::Check.xsmall())
-        } else {
-            boxed.border_1().border_color(p.border_strong.hsla()).bg(p.raised.hsla())
-        };
+        let on = self.checked || self.mixed;
+        let mark = check_mark(self.switch, self.checked, self.mixed, cx);
+        // An On/Off cell (a toggle's mono label) says Off quietly, so the rows that are on stand out down a column.
+        let quiet = self.dimmed || (self.mono && !on && self.label.as_ref() == "Off");
         let (checked, mixed) = (self.checked, self.mixed);
         let mut el = div()
             .id(self.id)
@@ -147,7 +228,7 @@ impl RenderOnce for Checkbox {
             .test_support()
             .track_focus(&focus)
             .focus_ring(cx)
-                        .rounded(Radius::Xs.px())
+            .rounded(Radius::Xs.px())
             .flex()
             .items_center()
             .gap(Space::S2.px())
@@ -156,9 +237,12 @@ impl RenderOnce for Checkbox {
             .line_height(line)
             .font_weight(weight)
             .font_family(face.family())
-            .text_color(p.fg.hsla())
-            .child(boxed)
+            .text_color(if quiet { p.subtle.hsla() } else { p.fg.hsla() })
+            .child(mark)
             .children((!self.label_hidden).then_some(self.label));
+        if can_toggle {
+            el = el.group(MARK_GROUP);
+        }
         if let Some(tip) = self.tooltip {
             el = el.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
         }
@@ -211,11 +295,29 @@ impl Radio {
 
 impl RenderOnce for Radio {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let focus = crate::focus::handle(&self.id, self.on_pick.is_some(), window, cx);
-        let p = &Theme::get(cx).palette;
+        let can_pick = self.on_pick.is_some();
+        let focus = crate::focus::handle(&self.id, can_pick, window, cx);
+        let theme = Theme::get(cx);
+        let (p, dark) = (theme.palette, theme.id.is_dark());
         let (size, line, weight, face) = Text::Body.metrics();
-        let ring = div().size(px(14.)).rounded(px(7.)).flex().items_center().justify_center().border_1().border_color(p.border_strong.hsla()).bg(p.raised.hsla());
-        let ring = if self.chosen { ring.border_color(p.accent.hsla()).child(div().size(px(8.)).rounded(px(4.)).bg(p.accent.hsla())) } else { ring };
+        // The checkbox's mark made round: a 14 px well with a 1 px edge, or the accent with a 6 px centre in the text
+        // colour that sits on it.
+        let ring = div().id("ring").flex_none().size(px(14.)).rounded(Radius::Full.px()).flex().items_center().justify_center().border_1();
+        let ring = if self.chosen {
+            let mut ring = ring
+                .bg(p.accent.hsla())
+                .border_color(p.accent.hsla())
+                .child(div().size(px(6.)).rounded(Radius::Full.px()).bg(p.on(Intent::Accent).hsla()));
+            if let Some(edge) = crate::button::fill_highlight(cx) {
+                ring = ring.shadow(vec![edge]);
+            }
+            ring
+        } else {
+            ring.bg(p.sunken.hsla())
+                .border_color(p.border_strong.hsla())
+                .group_hover(MARK_GROUP, move |s| s.border_color(p.muted.hsla()))
+                .group_active(MARK_GROUP, move |s| s.bg(crate::button::pressed_fill(&p, dark).hsla()).border_color(p.muted.hsla()))
+        };
         let chosen = self.chosen;
         let mut el = div()
             .id(self.id)
@@ -240,7 +342,7 @@ impl RenderOnce for Radio {
             .child(self.label);
         if let Some(handler) = self.on_pick {
             let keyboard = handler.clone();
-            el = el.cursor_pointer().on_click(move |_, window, cx| {
+            el = el.group(MARK_GROUP).cursor_pointer().on_click(move |_, window, cx| {
                 if !chosen {
                     handler(window, cx);
                 }
@@ -265,13 +367,14 @@ pub struct Segmented {
     selected: usize,
     compact: bool,
     counts: Vec<usize>,
+    intents: Vec<Option<Intent>>,
     on_pick: Option<PickHandler>,
 }
 
 impl Segmented {
     /// `label` names the choice for accessibility ("Compile mode").
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, options: Vec<SharedString>, selected: usize) -> Self {
-        Segmented { id: id.into(), label: label.into(), options, selected, compact: false, counts: Vec::new(), on_pick: None }
+        Segmented { id: id.into(), label: label.into(), options, selected, compact: false, counts: Vec::new(), intents: Vec::new(), on_pick: None }
     }
     pub fn compact(mut self) -> Self {
         self.compact = true;
@@ -283,25 +386,54 @@ impl Segmented {
         self.counts = counts;
         self
     }
+    /// A state per option, in order: a 6 px mark in the intent's colour after the option's label and count (a
+    /// "Changed" tab with changes in it, amber; "Problems" with problems, rose). `None`, or no entry, draws nothing; the
+    /// count beside it still says how many, so the colour never carries the meaning alone.
+    pub fn intents(mut self, intents: Vec<Option<Intent>>) -> Self {
+        self.intents = intents;
+        self
+    }
     pub fn on_pick(mut self, handler: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_pick = Some(Rc::new(handler));
         self
     }
 }
 
+/// The group each segment is, so its thumb answers the pointer anywhere on the segment.
+const SEGMENT_GROUP: &str = "titanium-segment";
+
 impl RenderOnce for Segmented {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (selected, count, keys) = (self.selected, self.options.len(), self.on_pick.clone());
         let focus = crate::focus::handle(&self.id, keys.is_some(), window, cx);
-        let p = Theme::get(cx).palette;
+        let theme = Theme::get(cx);
+        let (p, dark) = (theme.palette, theme.id.is_dark());
+        let wear = crate::elevation::control(cx);
+        // The tray's edge, the thumb's edge and the separators are one gossamer rim.
+        let rim = crate::elevation::pane_rim(cx);
+        let (whisper, clear) = (crate::primitives::whisper(cx), gpui_kit::transparent_black());
+        // A press previews the choice: the thumb's raised fill without its edge in a dark theme, the hover fill in a
+        // light one (where the thumb is white on a near-white track).
+        let pressed = if dark { p.raised.hsla() } else { p.hover.hsla() };
         let height = if self.compact { px(24.) } else { px(28.) };
         let (size, line, _, face) = if self.compact { Text::Caption.metrics() } else { Text::Body.metrics() };
-        let counts = self.counts;
+        let (counts, intents) = (self.counts, self.intents);
         let options = self.options.into_iter().enumerate().map(|(i, option)| {
             let selected = i == self.selected;
             let count = counts.get(i).copied();
+            let intent = intents.get(i).copied().flatten();
             let name = count.map_or_else(|| option.clone(), |n| SharedString::from(format!("{option} {n}")));
             let handler = self.on_pick.clone();
+            // The thumb is inset 2 px in the segment and drawn under its label, so the whole segment height stays the
+            // hit area while the choice reads as a raised key in a sunken track.
+            let mut thumb = div().id("thumb").absolute().top(px(2.)).bottom(px(2.)).left(px(2.)).right(px(2.)).rounded(Radius::Xs.px()).border_1();
+            thumb = if selected {
+                thumb.bg(p.raised.hsla()).border_color(rim).shadow(wear.clone())
+            } else if handler.is_some() {
+                thumb.border_color(clear).group_hover(SEGMENT_GROUP, move |s| s.bg(whisper)).group_active(SEGMENT_GROUP, move |s| s.bg(pressed))
+            } else {
+                thumb.border_color(clear)
+            };
             let mut seg = div()
                 .id(i)
                 .role(Role::RadioButton)
@@ -310,29 +442,34 @@ impl RenderOnce for Segmented {
                 // UI Automation's SelectionItem for a radio button comes from its toggled state, not aria-selected.
                 .aria_toggled(if selected { Toggled::True } else { Toggled::False })
                 .test_support()
+                .relative()
                 .h_full()
                 .px(px(if self.compact { 8. } else { 10. }))
                 .flex()
                 .items_center()
-                .text_color(if selected { p.accent.hsla() } else { p.muted.hsla() })
+                .text_color(if selected { p.fg.hsla() } else { p.muted.hsla() })
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .child(option)
+                .child(thumb)
+                .child(div().relative().child(option))
                 .children(count.map(|n| {
                     div()
+                        .relative()
                         .ml(px(6.))
                         .font_family(Text::MonoSmall.family())
                         .font_weight(gpui_kit::FontWeight::NORMAL)
-                        .text_size(px(12.5))
+                        .text_size(px(crate::tokens::Text::Mono.size_px()))
                         .text_color(p.subtle.hsla())
                         .child(n.to_string())
-                }));
-            if i > 0 {
-                seg = seg.border_l_1().border_color(p.border.hsla());
+                }))
+                // A state beside the count (changed, problems): a 6 px mark in the intent's colour, only where there
+                // is one, so the same input always lays out the same.
+                .children(intent.map(|intent| div().relative().ml(px(6.)).flex_none().size(px(6.)).bg(p.intent(intent).hsla())));
+            // A hairline between two segments neither of which is the choice; beside the thumb it would only crowd it.
+            if i > 0 && !selected && i != self.selected + 1 {
+                seg = seg.child(div().absolute().left_0().top(px(7.)).bottom(px(7.)).w(px(1.)).bg(rim));
             }
-            if selected {
-                seg = seg.bg(p.accent.with_alpha(0.15).hsla());
-            } else if let Some(handler) = handler {
-                seg = seg.cursor_pointer().hover(move |s| s.bg(p.hover.hsla())).on_click(move |_, w, cx| handler(i, w, cx));
+            if !selected && let Some(handler) = handler {
+                seg = seg.group(SEGMENT_GROUP).cursor_pointer().hover(move |s| s.text_color(p.fg.hsla())).on_click(move |_, w, cx| handler(i, w, cx));
             }
             seg
         });
@@ -345,7 +482,7 @@ impl RenderOnce for Segmented {
             .test_support()
             .track_focus(&focus)
             .focus_ring(cx)
-                        // A radio group is one tab stop; the arrows pick within it, as in any Windows dialog.
+            // A radio group is one tab stop; the arrows pick within it, as in any Windows dialog.
             .on_key_down(move |event, window, cx| {
                 let Some(pick) = &keys else { return };
                 let next = match event.keystroke.key.as_str() {
@@ -362,8 +499,10 @@ impl RenderOnce for Segmented {
             .h(height)
             .rounded(Radius::Sm.px())
             .border_1()
-            .border_color(p.border_strong.hsla())
-            .bg(p.raised.hsla())
+            .border_color(rim)
+            .bg(p.sunken.hsla())
+            // A milled tray: the thumb is a key lifted out of it.
+            .shadow(crate::elevation::recessed(cx))
             .overflow_hidden()
             .text_size(size)
             .line_height(line)
@@ -393,22 +532,30 @@ impl Badge {
 impl RenderOnce for Badge {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = &Theme::get(cx).palette;
-        let (bg, fg) = match self.intent {
-            Some(i) => (p.intent(i).with_alpha(0.16), p.intent(i)),
-            None => (p.hover, p.muted),
+        let forced = crate::theme::forced_colors(cx);
+        // A frosted pill: a wash of its colour under a firmer edge of the same colour; without an intent, the raised
+        // surface under the pane rim. A contrast theme gets whole colours, no washes.
+        let (bg, border, fg) = match self.intent {
+            Some(i) => {
+                let c = p.intent(i);
+                (c.with_alpha(0.14).hsla(), if forced { c.hsla() } else { c.with_alpha(0.28).hsla() }, c.hsla())
+            }
+            None => (if forced { p.hover.hsla() } else { p.raised.with_alpha(0.75).hsla() }, crate::elevation::pane_rim(cx), p.muted.hsla()),
         };
         let (_, _, _, face) = Text::MonoSmall.metrics();
         div()
             .flex_none()
             .self_center()
-            .h(px(18.))
+            .h(px(19.))
             .flex()
             .items_center()
-            .px(px(5.))
-            .rounded(Radius::Xs.px())
-            .bg(bg.hsla())
-            .text_color(fg.hsla())
-            .text_size(px(10.5))
+            .px(px(6.))
+            .rounded(Radius::Sm.px())
+            .border_1()
+            .border_color(border)
+            .bg(bg)
+            .text_color(fg)
+            .text_size(px(crate::tokens::Text::Overline.size_px()))
             .line_height(px(14.))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .font_family(face.family())
@@ -505,10 +652,22 @@ impl RenderOnce for FilterChip {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let can_toggle = self.enabled && self.on_toggle.is_some();
         let focus = crate::focus::handle(&self.id, can_toggle, window, cx);
-        let p = Theme::get(cx).palette;
+        let theme = Theme::get(cx);
+        let (p, dark) = (theme.palette, theme.id.is_dark());
         let faint = self.faint && !self.active;
         let color = if faint { p.subtle } else { p.intent(self.intent) };
         let (size, line, _, face) = Text::Body.metrics();
+        // A toggle: off it is a quiet outline, on a wash of its colour with the text in it. The 1 px edge is always
+        // there (it is also the focus ring), so switching never moves the count.
+        let lit = can_toggle && ring(&focus, window);
+        let accent = p.accent.hsla();
+        let edge = move |c: gpui_kit::Hsla| if lit { accent } else { c };
+        let (rest, hover, pressed, border, hover_border) = if self.active {
+            let wash = |a: f32| color.with_alpha(a).hsla();
+            (wash(0.14), wash(0.2), wash(0.26), gpui_kit::transparent_black(), gpui_kit::transparent_black())
+        } else {
+            (gpui_kit::transparent_black(), crate::primitives::whisper(cx), crate::button::pressed_fill(&p, dark).hsla(), p.border.hsla(), p.border_strong.hsla())
+        };
         let mut el = div()
             .id(self.id)
             .role(Role::Button)
@@ -516,13 +675,15 @@ impl RenderOnce for FilterChip {
             .aria_toggled(if self.active { Toggled::True } else { Toggled::False })
             .test_support()
             .track_focus(&focus)
-            .focus_ring(cx)
-                        .h(px(24.))
+            .h(px(24.))
             .px(px(8.))
             .flex()
             .items_center()
             .gap(px(6.))
             .rounded(Radius::Xs.px())
+            .border_1()
+            .border_color(edge(border))
+            .bg(rest)
             .text_size(size)
             .line_height(line)
             .font_family(face.family())
@@ -530,21 +691,22 @@ impl RenderOnce for FilterChip {
             .text_color(if self.active { color.hsla() } else if faint { p.subtle.hsla() } else { p.fg.hsla() })
             .child(div().size(px(6.)).bg(color.hsla()))
             .child(self.text);
-        if self.active {
-            el = el.bg(color.with_alpha(0.15).hsla());
-        }
         if !self.enabled {
             el = el.opacity(0.45);
         } else if let Some(handler) = self.on_toggle {
             let keyboard = handler.clone();
-            el = el.cursor_pointer().hover(move |s| s.bg(p.hover.hsla())).on_click(move |_, w, cx| handler(w, cx)).on_key_down(
-                move |event, window, cx| {
+            let (hover_edge, pressed_edge) = (edge(hover_border), edge(hover_border));
+            el = el
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover).border_color(hover_edge))
+                .active(move |s| s.bg(pressed).border_color(pressed_edge))
+                .on_click(move |_, w, cx| handler(w, cx))
+                .on_key_down(move |event, window, cx| {
                     if crate::focus::is_press(event, &["enter", "space"]) {
                         cx.stop_propagation();
                         keyboard(window, cx);
                     }
-                },
-            );
+                });
         }
         el
     }
@@ -582,7 +744,7 @@ impl RenderOnce for StatusPill {
             .pl(px(8.))
             .pr(px(if self.action.is_some() { 2. } else { 8. }))
             .rounded(Radius::Xs.px())
-            .bg(color.with_alpha(0.15).hsla())
+            .bg(color.with_alpha(0.14).hsla())
             .text_color(color.hsla())
             .text_size(size)
             .line_height(line)
@@ -594,38 +756,92 @@ impl RenderOnce for StatusPill {
     }
 }
 
-/// A keyboard shortcut, e.g. `Ctrl B`.
+/// A keyboard shortcut, e.g. `Ctrl B`: one keycap. [`Kbd::chord`] draws a whole shortcut as a row of caps.
 #[derive(IntoElement)]
 pub struct Kbd {
     keys: SharedString,
+    chord: bool,
 }
 
 impl Kbd {
     pub fn new(keys: impl Into<SharedString>) -> Self {
-        Kbd { keys: keys.into() }
+        Kbd { keys: keys.into(), chord: false }
     }
+
+    /// A whole shortcut, one cap per key: `Ctrl+Shift+P` is three caps 2 px apart, and a sequence (`Ctrl+K Ctrl+S`)
+    /// puts a wider gap between its steps. `Ctrl++` is Ctrl and the plus key.
+    pub fn chord(keys: impl Into<SharedString>) -> Self {
+        Kbd { keys: keys.into(), chord: true }
+    }
+}
+
+/// A shortcut's steps (split on spaces) and each step's keys (split on `+`, where an empty key is the plus key itself).
+fn chord_steps(keys: &str) -> Vec<Vec<&str>> {
+    keys.split_whitespace()
+        .map(|step| {
+            let mut out: Vec<&str> = Vec::new();
+            let mut rest = step;
+            while !rest.is_empty() {
+                match rest.find('+') {
+                    // A leading `+`, or one straight after a separator, is the plus key.
+                    Some(0) => {
+                        out.push("+");
+                        rest = rest[1..].strip_prefix('+').unwrap_or(&rest[1..]);
+                    }
+                    Some(at) => {
+                        out.push(&rest[..at]);
+                        rest = &rest[at + 1..];
+                    }
+                    None => {
+                        out.push(rest);
+                        rest = "";
+                    }
+                }
+            }
+            out
+        })
+        .filter(|keys| !keys.is_empty())
+        .collect()
+}
+
+/// One keycap: the raised fill, the pane rim, and the keycap's depth (a specular top edge and a 1 px lip along its foot,
+/// so it stands on the surface like a key rather than a tag; nothing under a contrast theme). At least as wide as it is
+/// tall.
+fn keycap(keys: SharedString, cx: &App) -> gpui_kit::Div {
+    let p = &Theme::get(cx).palette;
+    let (_, _, _, face) = Text::MonoSmall.metrics();
+    div()
+        .flex_none()
+        .self_center()
+        .h(px(18.))
+        .min_w(px(18.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .px(px(4.))
+        .rounded(Radius::Xs.px())
+        .border_1()
+        .border_color(crate::elevation::pane_rim(cx))
+        .bg(p.raised.hsla())
+        .shadow(crate::elevation::keycap(cx))
+        .text_color(p.muted.hsla())
+        .text_size(px(crate::tokens::Text::Overline.size_px()))
+        .line_height(px(14.))
+        .font_family(face.family())
+        .child(keys)
 }
 
 impl RenderOnce for Kbd {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = &Theme::get(cx).palette;
-        let (_, _, _, face) = Text::MonoSmall.metrics();
-        div()
-            .flex_none()
-            .self_center()
-            .h(px(18.))
-            .flex()
-            .items_center()
-            .px(px(5.))
-            .rounded(Radius::Xs.px())
-            .border_1()
-            .border_color(p.border_strong.hsla())
-            .bg(p.card.hsla())
-            .text_color(p.muted.hsla())
-            .text_size(px(10.5))
-            .line_height(px(14.))
-            .font_family(face.family())
-            .child(self.keys)
+        if !self.chord {
+            return keycap(self.keys, cx).into_any_element();
+        }
+        let steps = chord_steps(&self.keys);
+        let mut row = div().flex_none().self_center().flex().items_center().gap(px(6.));
+        for keys in steps {
+            row = row.child(div().flex().items_center().gap(px(2.)).children(keys.into_iter().map(|k| keycap(SharedString::from(k.to_owned()), cx))));
+        }
+        row.into_any_element()
     }
 }
 
@@ -681,7 +897,6 @@ impl RenderOnce for EmptyState {
         let p = &Theme::get(cx).palette;
         let mark = div()
             .size(px(96.))
-            
             .bg(p.sunken.hsla())
             .border_1()
             .border_color(p.border.hsla())
@@ -690,20 +905,54 @@ impl RenderOnce for EmptyState {
             .justify_center()
             .text_color(p.muted.hsla())
             .child(crate::mark::mark(crate::mark::MarkSize::Large, cx));
+        // Calm and roomy: the mark, then the title and its one sentence as a pair, then the action well clear of them.
+        let words = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(Space::S2.px())
+            .max_w(px(460.))
+            .text_center()
+            .child(crate::primitives::text(Text::Display, self.title.clone()))
+            .children(self.message.map(|m| crate::primitives::text(Text::Subhead, m).fg(Fg::Muted)));
         div()
             .id(self.id)
             .role(Role::Group)
-            .aria_label(self.title.clone())
+            .aria_label(self.title)
             .test_support()
             .size_full()
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
-            .gap(Space::S3.px())
+            .gap(Space::S5.px())
+            .p(Space::S6.px())
             .child(mark)
-            .child(crate::primitives::text(Text::Display, self.title))
-            .children(self.message.map(|m| div().max_w(px(460.)).child(crate::primitives::text(Text::Body, m).fg(Fg::Muted))))
-            .children(self.action)
+            .child(words)
+            .children(self.action.map(|a| div().pt(Space::S1.px()).child(a)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::chord_steps;
+
+    #[test]
+    fn a_shortcut_splits_into_one_cap_per_key() {
+        assert_eq!(chord_steps("Ctrl+Shift+P"), vec![vec!["Ctrl", "Shift", "P"]]);
+        assert_eq!(chord_steps("F2"), vec![vec!["F2"]]);
+        assert_eq!(chord_steps(""), Vec::<Vec<&str>>::new());
+    }
+
+    #[test]
+    fn a_sequence_splits_into_steps() {
+        assert_eq!(chord_steps("Ctrl+K  Ctrl+S"), vec![vec!["Ctrl", "K"], vec!["Ctrl", "S"]]);
+    }
+
+    #[test]
+    fn the_plus_key_is_a_key() {
+        assert_eq!(chord_steps("Ctrl++"), vec![vec!["Ctrl", "+"]]);
+        assert_eq!(chord_steps("+"), vec![vec!["+"]]);
+        assert_eq!(chord_steps("Ctrl+++B"), vec![vec!["Ctrl", "+", "B"]]);
     }
 }

@@ -7,6 +7,7 @@ use std::time::Duration;
 use gpui_kit::{AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Role, SharedString, Styled as _, Task, Window};
 use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _, TestSupportExt as _};
 
+use crate::plot::{Plot, PlotDot, PlotLine, PlotTone};
 use crate::primitives::{hstack, text, vstack};
 use crate::props::{
     CollapsibleHeader, FormSubheading, RailItem, SectionHeading,
@@ -430,7 +431,227 @@ pub fn stories() -> Stories {
         Story { name: "props/line-list", render: |window, cx| demo(Show::Lines, "props-lines", window, cx) },
         Story { name: "props/sections", render: |window, cx| demo(Show::Sections, "props-sections", window, cx) },
         Story { name: "props/key-matrix", render: |window, cx| window.use_keyed_state("props-matrix", cx, |_, _| MatrixDemo { at: (0, 1), cleared: Vec::new() }).into_any_element() },
+        Story { name: "props/at-rest", render: |window, cx| window.use_keyed_state("props-at-rest", cx, CraftDemo::new).into_any_element() },
+        Story { name: "props/ladder", render: ladder_story },
+        Story { name: "props/trailing-combo", render: combo_story },
+        Story { name: "props/telemetry", render: |window, cx| telemetry_story(lod_plot(), window, cx) },
     ]
+}
+
+/// A bounded number, which fills to its place between its limits.
+struct TelemetryDemo {
+    percent: Entity<ScrubNumber>,
+    _subscription: gpui_kit::Subscription,
+}
+
+impl TelemetryDemo {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let percent = cx.new(|cx| {
+            let mut f = ScrubNumber::new("Triangle Percentage", "50", window, cx);
+            f.set_integer(true);
+            f.set_bounds(Some(0.), Some(100.), cx);
+            f.set_range(Some("Range 0 – 100".into()), cx);
+            f
+        });
+        let subscription = cx.subscribe_in(&percent, window, |_, field, event: &ScrubEvent, window, cx| {
+            let value = field.read(cx).value().clone();
+            let next: SharedString = match event {
+                ScrubEvent::Step { steps, .. } => {
+                    let v = value.replace(',', "").parse::<f64>().unwrap_or(0.);
+                    format!("{}", (v + steps).clamp(0., 100.).round()).into()
+                }
+                ScrubEvent::Commit(text) => text.clone(),
+                ScrubEvent::Cancel => return,
+            };
+            field.update(cx, |f, cx| f.set_value(next, window, cx));
+        });
+        TelemetryDemo { percent, _subscription: subscription }
+    }
+}
+
+impl Render for TelemetryDemo {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        PropertyRow::new("t-percent", "Triangle percentage", Width::FieldShort).editor(&self.percent)
+    }
+}
+
+/// A model's LOD chain as a step curve: each level keeps half the triangles of the one before (100%, 50%, 25%, 12%).
+fn lod_plot() -> Plot {
+    const SHARES: [f32; 4] = [1.0, 0.5, 0.25, 0.12];
+    const PAD: f32 = 10.;
+    Plot::new(120., |w, h| {
+        let step = (w - PAD * 2.) / SHARES.len() as f32;
+        let y = |share: f32| h - PAD - share * (h - PAD * 2.);
+        let mut points = Vec::new();
+        let mut dots = Vec::new();
+        for (i, share) in SHARES.iter().enumerate() {
+            let x = PAD + step * i as f32;
+            points.push([x, y(*share)]);
+            points.push([x + step, y(*share)]);
+            dots.push(PlotDot { centre: [x, y(*share)], radius: 2.5, picked: i == 1 });
+        }
+        vec![PlotLine { tone: PlotTone::Accent, points, dots }]
+    })
+    .grid_lines(3)
+    .fill_under(true)
+}
+
+/// A bounded number with its proportional fill, over a plot with reference lines and the area under its curve filled.
+fn telemetry_story(plot: Plot, window: &mut Window, cx: &mut gpui_kit::App) -> gpui_kit::AnyElement {
+    let demo = window.use_keyed_state("props-telemetry", cx, TelemetryDemo::new);
+    vstack()
+        .gap(Space::S3)
+        .width(Width::Picker430)
+        .child(SectionHeading::new("LOD 1").first(true).detail("50% of LOD 0"))
+        .child(demo)
+        .child(text(Text::Caption, "Triangles kept per LOD").fg(Fg::Muted))
+        .child(plot)
+        .into_any_element()
+}
+
+/// Every property editor at rest, as a form shows it (quiet: values on a whisper of a recess, chrome only under the
+/// pointer) beside the same editors boxed (`set_boxed`), as they sit outside a `PropertyRow`. Empty, filled, changed
+/// and inherited values in each.
+struct CraftDemo {
+    damage: Entity<ScrubNumber>,
+    spread: Entity<ScrubNumber>,
+    class: Entity<ChoiceField>,
+    path: Entity<crate::props::PathField>,
+    path_empty: Entity<crate::props::PathField>,
+    model: Entity<RefField>,
+    model_empty: Entity<RefField>,
+    bone: Entity<crate::props::SuggestField>,
+    boxed_damage: Entity<ScrubNumber>,
+    boxed_class: Entity<ChoiceField>,
+    boxed_path: Entity<crate::props::PathField>,
+    boxed_model: Entity<RefField>,
+    boxed_bone: Entity<crate::props::SuggestField>,
+}
+
+impl CraftDemo {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        use crate::props::{Browse, PathField, SuggestField};
+        let number = |label: &'static str, value: &'static str, boxed: bool, window: &mut Window, cx: &mut gpui_kit::App| {
+            cx.new(|cx| {
+                let mut f = ScrubNumber::new(label, value, window, cx);
+                f.set_boxed(boxed, cx);
+                f
+            })
+        };
+        let options = || vec![ChoiceOption::labelled("pistol", "Pistol"), ChoiceOption::labelled("rifle", "Rifle"), ChoiceOption::labelled("smg", "SMG")];
+        let choice = |boxed: bool, window: &mut Window, cx: &mut gpui_kit::App| {
+            cx.new(|cx| {
+                let mut f = ChoiceField::new("Weapon class", options(), Some(1), window, cx);
+                f.set_boxed(boxed, cx);
+                f
+            })
+        };
+        let path = |value: &'static str, boxed: bool, window: &mut Window, cx: &mut gpui_kit::App| {
+            cx.new(|cx| {
+                let mut f = PathField::new("Model file", value, "default.xmodel_bin", window, cx);
+                f.set_browse(Browse::Ready("Choose a file in model_export".into()), cx);
+                f.set_boxed(boxed, cx);
+                f
+            })
+        };
+        let source: RefSource = Rc::new(|query, _, _| Task::ready(suggest(&query)));
+        let reference = |value: &'static str, boxed: bool, window: &mut Window, cx: &mut gpui_kit::App| {
+            let source = source.clone();
+            cx.new(|cx| {
+                let mut f = RefField::new("World model", Kind::A, "xmodel", value, source, window, cx);
+                f.set_can_follow(!value.is_empty(), cx);
+                f.set_boxed(boxed, cx);
+                f
+            })
+        };
+        let bone = |boxed: bool, window: &mut Window, cx: &mut gpui_kit::App| {
+            cx.new(|cx| {
+                let mut f = SuggestField::new("Bone", "", "tag_origin", window, cx);
+                f.set_boxed(boxed, cx);
+                f
+            })
+        };
+        let spread = number("Spread", "0.25", false, window, cx);
+        spread.update(cx, |f, cx| f.set_inherited(true, cx));
+        CraftDemo {
+            damage: number("Damage", "12", false, window, cx),
+            spread,
+            class: choice(false, window, cx),
+            path: path("weapons\\\\ar\\\\ar_standard_world.xmodel_bin", false, window, cx),
+            path_empty: path("", false, window, cx),
+            model: reference("p7_zm_der_barrel", false, window, cx),
+            model_empty: reference("", false, window, cx),
+            bone: bone(false, window, cx),
+            boxed_damage: number("Damage", "12", true, window, cx),
+            boxed_class: choice(true, window, cx),
+            boxed_path: path("weapons\\\\ar\\\\ar_standard_world.xmodel_bin", true, window, cx),
+            boxed_model: reference("p7_zm_der_barrel", true, window, cx),
+            boxed_bone: bone(true, window, cx),
+        }
+    }
+}
+
+impl Render for CraftDemo {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let form = vstack()
+            .width(Width::Picker430)
+            .child(SectionHeading::new("In a form: quiet at rest").first(true))
+            .child(PropertyRow::new("r-damage", "Damage", Width::FieldShort).editor(&self.damage).changed("10").on_undo(|_, _| {}))
+            .child(PropertyRow::new("r-spread", "Spread (inherited)", Width::FieldShort).editor(&self.spread))
+            .child(PropertyRow::new("r-class", "Weapon class", Width::FieldShort).editor(&self.class))
+            .child(PropertyRow::new("r-path", "Model file", Width::FieldShort).editor(&self.path))
+            .child(PropertyRow::new("r-path-empty", "Model file (empty)", Width::FieldShort).editor(&self.path_empty))
+            .child(PropertyRow::new("r-model", "World model", Width::FieldShort).editor(&self.model))
+            .child(PropertyRow::new("r-model-empty", "View model (empty)", Width::FieldShort).editor(&self.model_empty))
+            .child(PropertyRow::new("r-bone", "Bone (empty)", Width::FieldShort).editor(&self.bone));
+        let labelled = |label: &'static str, field: gpui_kit::AnyElement| vstack().gap(Space::S1).child(text(Text::Caption, label).fg(Fg::Muted)).child(field);
+        let boxed = vstack()
+            .gap(Space::S3)
+            .width(Width::FieldMedium)
+            .child(SectionHeading::new("Boxed: outside a row").first(true))
+            .child(labelled("Damage", self.boxed_damage.clone().into_any_element()))
+            .child(labelled("Weapon class", self.boxed_class.clone().into_any_element()))
+            .child(labelled("Model file", self.boxed_path.clone().into_any_element()))
+            .child(labelled("World model", self.boxed_model.clone().into_any_element()))
+            .child(labelled("Bone", self.boxed_bone.clone().into_any_element()));
+        hstack().gap(Space::S6).align(crate::primitives::Align::Start).child(form).child(boxed)
+    }
+}
+
+/// The ladder a middle press on a number opens, drawn as it looks mid-drag: the 10 row picked.
+fn ladder_story(_: &mut Window, cx: &mut gpui_kit::App) -> gpui_kit::AnyElement {
+    let steps = crate::props::Ladder::rows(false, 2, None);
+    hstack()
+        .gap(Space::S6)
+        .align(crate::primitives::Align::Start)
+        .child(ScrubNumber::ladder_preview(&steps, Some(2), cx))
+        .child(ScrubNumber::ladder_preview(&crate::props::Ladder::rows(true, 0, Some(255.)), None, cx))
+        .into_any_element()
+}
+
+/// A text field with a picker's button in its trailing slot: one combo box, the button behind a hairline inside the
+/// field's edge.
+fn combo_story(window: &mut Window, cx: &mut gpui_kit::App) -> gpui_kit::AnyElement {
+    use crate::field::{SearchField, TextField};
+    use crate::flyout::FlyoutButton;
+    use crate::icon::Icon;
+    let name = window.use_keyed_state("combo-name", cx, |window, cx| {
+        let mut input = crate::field::text_input("Asset name", window, cx);
+        input.set_value("zm_castle_banner", window, cx);
+        input
+    });
+    let empty = window.use_keyed_state("combo-empty", cx, |window, cx| crate::field::text_input("Pick or type a GDT", window, cx));
+    let find = window.use_keyed_state("combo-find", cx, |window, cx| crate::field::text_input("Find", window, cx));
+    let picker = |id: &'static str| {
+        FlyoutButton::new(id, "Pick from the list").icon(Icon::ChevronDown).width(220.).content(|_, _| text(Text::Body, "Recent GDTs").into_any_element())
+    };
+    vstack()
+        .gap(Space::S3)
+        .width(Width::FieldMedium)
+        .child(TextField::new(&name).mono().accessible_name("Asset name").trailing(picker("combo-pick")))
+        .child(TextField::new(&empty).mono().accessible_name("GDT").trailing(picker("combo-pick-empty")))
+        .child(SearchField::new(&find).trailing(picker("combo-scope")))
+        .into_any_element()
 }
 
 /// A damage-by-location grid: values, a changed square, a problem, and squares with no property.

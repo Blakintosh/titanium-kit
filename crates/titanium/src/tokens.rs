@@ -38,21 +38,22 @@ impl Space {
     }
 }
 
-/// Corner radii by role: square panes, cards, menus and dialogs; 2 px on the controls a hand presses.
+/// Corner radii by plane: docked panes are square, controls are chamfered, and what floats is rounded.
 ///
-/// Titanium is sharp: panes meet at hairlines rather than floating as rounded cards, and only controls keep a
-/// softening, so they still read as things to press.
+/// Titanium is sharp where it is fixed: panes meet at hairlines rather than floating as rounded cards. A control a hand
+/// presses is milled (3 and 4 px, enough to anti-alias cleanly at every scale factor), and a surface on the floating
+/// plane (a menu, a tooltip, a dialog, the palette) is rounded, so it reads as lifted off the bench.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Radius {
-    /// 2 px: chips, kbd.
+    /// 3 px: chips, kbd, a row's highlight.
     Xs,
-    /// 2 px: inputs, buttons.
+    /// 4 px: inputs, buttons.
     Sm,
-    /// 0: menus, popovers.
+    /// 6 px: floating menus, popovers, flyouts, tooltips.
     Md,
-    /// 0: dialogs.
+    /// 8 px: floating dialogs and the palette.
     Lg,
-    /// 0: the content card.
+    /// 0: docked panes and the content card.
     Xl,
     /// Round: a switch's and a slider's track and knob, a resize grip and a colour picker's handle. Never a dot or a pill.
     Full,
@@ -66,10 +67,10 @@ impl Radius {
 
     pub(crate) fn px(self) -> Pixels {
         px(match self {
-            Radius::Xs => 2.,
-            Radius::Sm => 2.,
-            Radius::Md => 0.,
-            Radius::Lg => 0.,
+            Radius::Xs => 3.,
+            Radius::Sm => 4.,
+            Radius::Md => 6.,
+            Radius::Lg => 8.,
             Radius::Xl => 0.,
             Radius::Full => 9999.,
         })
@@ -123,13 +124,13 @@ pub enum Text {
     Body,
     BodyStrong,
     Subhead,
-    /// 14.5 semibold: a form's category heading.
+    /// 15 semibold: a form's category heading and a dialog's title.
     SectionHeading,
-    /// 10.5 medium mono: a small group label inside a category (FormSubheading shows it uppercase).
+    /// 11 semibold mono: a small group label inside a category (FormSubheading shows it uppercase).
     Overline,
-    /// Dialog titles. Sora.
+    /// The editor's asset name and a window's headline.
     Title,
-    /// Empty states. Sora.
+    /// Empty states.
     Display,
     Mono,
     MonoSmall,
@@ -138,25 +139,29 @@ pub enum Text {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Face {
     Ui,
-    Display,
     Mono,
 }
 
 impl Text {
     pub(crate) fn metrics(self) -> (Pixels, Pixels, FontWeight, Face) {
+        // Whole pixels on the brand's steps (11, 12, 13, 15 for text; 18 and 22 for titles), so DirectWrite hints every
+        // stem and baseline to the grid: a fractional size (the x-height-matched 12.6, 12.9) blurs its horizontals at
+        // 100% scale. Public Sans runs a little large on its em, which the steps absorb; code is set at the text's own
+        // 13 so a value and its label share a baseline grid. Line heights are the steps' own.
+        // `tests/type_scale.rs` holds the rule.
         let (size, line, weight, face) = match self {
-            Text::Micro => (12., 16., FontWeight::NORMAL, Face::Ui),
-            Text::Caption => (13., 18., FontWeight::NORMAL, Face::Ui),
-            // 14/20: Barlow is narrow with a short x-height, so it reads a size smaller than Segoe did at 13.
-            Text::Body => (14., 20., FontWeight::NORMAL, Face::Ui),
-            Text::BodyStrong => (14., 20., FontWeight::SEMIBOLD, Face::Ui),
+            Text::Micro => (11., 14., FontWeight::NORMAL, Face::Ui),
+            Text::Caption => (12., 16., FontWeight::NORMAL, Face::Ui),
+            Text::Body => (13., 18., FontWeight::NORMAL, Face::Ui),
+            Text::BodyStrong => (13., 18., FontWeight::SEMIBOLD, Face::Ui),
             Text::Subhead => (15., 20., FontWeight::MEDIUM, Face::Ui),
-            Text::SectionHeading => (14.5, 20., FontWeight::SEMIBOLD, Face::Ui),
+            Text::SectionHeading => (15., 20., FontWeight::SEMIBOLD, Face::Ui),
             // SemiBold, as Datum's mono labels and overlines are.
-            Text::Overline => (10.5, 14., FontWeight::SEMIBOLD, Face::Mono),
-            Text::Title => (19., 26., FontWeight::SEMIBOLD, Face::Display),
-            Text::Display => (22., 30., FontWeight::SEMIBOLD, Face::Display),
-            Text::Mono => (12.5, 20., FontWeight::NORMAL, Face::Mono),
+            Text::Overline => (11., 14., FontWeight::SEMIBOLD, Face::Mono),
+            // Headings stay in the text face (Datum D-016: no heading signature).
+            Text::Title => (18., 24., FontWeight::SEMIBOLD, Face::Ui),
+            Text::Display => (22., 28., FontWeight::SEMIBOLD, Face::Ui),
+            Text::Mono => (13., 18., FontWeight::NORMAL, Face::Mono),
             Text::MonoSmall => (12., 16., FontWeight::NORMAL, Face::Mono),
         };
         (px(size), px(line), weight, face)
@@ -181,14 +186,11 @@ impl Text {
 }
 
 impl Face {
-    /// Font families. Barlow and Lilex are bundled (`init`); Sora will be once a TTF is added, and until then the
-    /// Segoe fallback applies.
+    /// Font families, all bundled (`init`).
     pub(crate) fn family(self) -> &'static str {
         match self {
-            Face::Ui => "Barlow",
-            // Sora once a TTF is bundled; until then the matching Segoe display optical size.
-            Face::Display => "Segoe UI Variable Display",
-            Face::Mono => "Lilex",
+            Face::Ui => "Public Sans",
+            Face::Mono => "Source Code Pro",
         }
     }
 }

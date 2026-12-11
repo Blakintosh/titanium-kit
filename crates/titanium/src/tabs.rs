@@ -16,7 +16,6 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Subscription, TestSupportExt, TextRun, Window, anchored, deferred, div, point, px,
 };
 
-use crate::focus::FocusRing as _;
 use crate::icon::Icon;
 use crate::menu::{MenuButton, MenuEntry};
 use crate::theme::{Kind, Palette, Theme};
@@ -24,8 +23,9 @@ use crate::tokens::{ControlSize, Radius, Text};
 
 /// A tab title is shown whole up to this many characters, then trimmed in the middle (AP-EDT-05).
 pub const TITLE_LIMIT: usize = 26;
-/// The widest a tab gets, in px.
-const MAX_TAB: f32 = 180.0;
+/// The widest a tab gets, in px: room for a title trimmed to [`TITLE_LIMIT`] characters with its glyph, marks and
+/// close button, so a trimmed title is never cut a second time ("t7_loot_melee…......").
+const MAX_TAB: f32 = 264.0;
 const HEIGHT: f32 = 32.0;
 
 /// A title as the tab shows it: past 26 characters, the first 13, "…" and the last 12, so both ends of a long
@@ -46,6 +46,8 @@ pub struct Tab {
     title: SharedString,
     kind: Option<Kind>,
     glyph: Option<SharedString>,
+    icon: Option<Icon>,
+    code: Option<SharedString>,
     preview: bool,
     /// A shipped asset (Apex's stock assets): its title is italic and the tab is never replaced by a preview.
     stock: bool,
@@ -57,7 +59,7 @@ pub struct Tab {
 
 impl Tab {
     pub fn new(title: impl Into<SharedString>) -> Self {
-        Tab { title: title.into(), kind: None, glyph: None, preview: false, stock: false, changed: false, problems: 0, menu: Vec::new(), closable: true }
+        Tab { title: title.into(), kind: None, glyph: None, icon: None, code: None, preview: false, stock: false, changed: false, problems: 0, menu: Vec::new(), closable: true }
     }
     /// The category dot before the title (an asset's kind).
     pub fn kind(mut self, kind: Kind) -> Self {
@@ -67,6 +69,18 @@ impl Tab {
     /// A 13 px type glyph before the title, in the kind's colour; it replaces the kind's dot.
     pub fn glyph(mut self, glyph: impl Into<SharedString>) -> Self {
         self.glyph = Some(glyph.into());
+        self
+    }
+    /// A 14 px icon before the title, in the kind's colour when there is one; it replaces the kind's dot and wins over
+    /// a code tile or glyph.
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+    /// A 2-character micro-code tile before the title, in the kind's colour when there is one; wins over a glyph when
+    /// no icon is set.
+    pub fn code(mut self, code: impl Into<SharedString>) -> Self {
+        self.code = Some(code.into());
         self
     }
     /// A preview tab: its title is italic, and the next preview replaces it.
@@ -157,23 +171,21 @@ pub struct TabDrag {
     pub title: SharedString,
 }
 
-/// What is drawn under the pointer while a tab is dragged: the title in a small chip.
+/// What is drawn under the pointer while a tab is dragged: the title on a small chip lifted off the bench.
 struct TabGhost(SharedString);
 
 impl Render for TabGhost {
     fn render(&mut self, _: &mut Window, cx: &mut gpui_kit::Context<Self>) -> impl IntoElement {
+        use crate::elevation::Elevate as _;
         let p = Theme::get(cx).palette;
         div()
             .px(px(PAD_LEFT))
-            .h(px(HEIGHT))
+            .h(ControlSize::Default.height())
             .flex()
             .items_center()
-            .rounded(crate::tokens::Radius::Md.px())
-            .border_1()
-            .border_color(p.accent.hsla())
-            .bg(p.card.hsla())
+            .elevated(crate::elevation::Elevation::Popover, cx)
             .text_color(p.fg.hsla())
-            .text_size(px(13.))
+            .text_size(px(Text::Body.size_px()))
             .child(self.0.clone())
     }
 }
@@ -339,10 +351,12 @@ const GLYPH: f32 = 14.0;
 const TYPE_GLYPH: f32 = 13.0;
 const CLOSE: f32 = 18.0;
 
-/// A tab's width: its parts plus the title as drawn, never more than 180.
+/// A tab's width: its parts plus the title as drawn, never more than `MAX_TAB`.
 fn tab_width(window: &Window, tab: &Tab, shown: &str) -> f32 {
     let mut w = PAD_LEFT + PAD_RIGHT + 1.0 + if tab.closable { GAP + CLOSE } else { 0.0 };
-    if tab.glyph.is_some() {
+    if tab.icon.is_some() {
+        w += GLYPH + GAP;
+    } else if tab.glyph.is_some() {
         w += TYPE_GLYPH + GAP;
     } else if tab.kind.is_some() {
         w += DOT + GAP;
@@ -353,7 +367,7 @@ fn tab_width(window: &Window, tab: &Tab, shown: &str) -> f32 {
     if tab.problems > 0 {
         w += GAP + GLYPH;
     }
-    (w + measure(window, shown, 13.0, FontWeight::NORMAL, tab.preview || tab.stock) + 1.0).min(MAX_TAB)
+    (w + measure(window, shown, Text::Body.size_px(), FontWeight::NORMAL, tab.preview || tab.stock) + 1.0).min(MAX_TAB)
 }
 
 impl RenderOnce for TabStrip {
@@ -389,6 +403,7 @@ impl RenderOnce for TabStrip {
 
         // The keyboard is on the strip: the selected tab shows its close mark, as a hovered one does (AP-SHELL-14).
         let strip_focused = focus.is_focused(window);
+        let look = Look::new(cx);
         let tabs: Vec<AnyElement> = self
             .tabs
             .iter()
@@ -397,7 +412,21 @@ impl RenderOnce for TabStrip {
             .take(run.end - run.start)
             .map(|(i, tab)| {
                 draw_tab(
-                    DrawTab { index: i, tab, shown: &shown[i], selected: i == selected, focused: i == selected && strip_focused, width: widths[i], strip: &self.id, anchor: &anchor, drop: self.moves.as_ref() },
+                    DrawTab {
+                        index: i,
+                        tab,
+                        shown: &shown[i],
+                        selected: i == selected,
+                        focused: i == selected && strip_focused,
+                        // The tab before the selected one leaves the line between them to the selected tab's own edge.
+                        separator: i != selected && i + 1 != selected,
+                        first: i == run.start,
+                        width: widths[i],
+                        strip: &self.id,
+                        anchor: &anchor,
+                        drop: self.moves.as_ref(),
+                    },
+                    &look,
                     &p,
                     emit.clone(),
                 )
@@ -439,22 +468,32 @@ impl RenderOnce for TabStrip {
         let keys_emit = emit.clone();
         let run_focus = focus.clone();
         let append = self.moves.clone();
+        // The ring is drawn over the strip rather than as its border: a border would hold the tabs 1 px off the strip's
+        // foot, and the selected tab must reach it to cover the hairline there.
+        let ring = (strip_focused && window.last_input_was_keyboard()).then(|| {
+            div().absolute().inset_0().border_1().border_color(p.accent.hsla())
+        });
         let strip = div()
             .id(self.id)
             .role(Role::TabList)
             .aria_label(self.label)
             .test_support()
             .track_focus(&focus)
-            .focus_ring(cx)
+            .relative()
             .flex()
             .flex_none()
             .items_center()
             .w_full()
             .h(px(strip_height))
             .overflow_hidden()
-            .bg(p.sunken.hsla())
+            // The strip sits a step below the card it heads; the selected tab is the card's own colour, so it reads as
+            // the top of the editor under it.
+            .bg(p.base.hsla())
+            // The hairline along the foot, under everything: the selected tab covers its stretch of it, so the tab and
+            // the editor below are one surface.
+            .child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(look.rim))
             .on_prepaint(move |bounds, _, cx| {
-                let inner = f32::from(bounds.size.width) - 2.0;
+                let inner = f32::from(bounds.size.width);
                 state_for_width.update(cx, |s, cx| {
                     if (s.width - inner).abs() > 0.5 {
                         s.width = inner;
@@ -484,7 +523,8 @@ impl RenderOnce for TabStrip {
                     .on_mouse_down(MouseButton::Left, move |_, window, cx| run_focus.focus(window, cx))
                     .children(tabs),
             )
-            .children(more_right);
+            .children(more_right)
+            .children(ring);
         // The list opened by Show all tabs hangs from the strip's right end.
         let list = popup.map(|popup| {
             div().absolute().top(px(strip_height - 2.)).right(px(8.)).child(deferred(
@@ -575,6 +615,10 @@ struct DrawTab<'a> {
     shown: &'a str,
     selected: bool,
     focused: bool,
+    /// A short hairline at the right end: between two tabs that aren't selected.
+    separator: bool,
+    /// The first tab drawn: at the strip's start, where the pane's own edge is.
+    first: bool,
     width: f32,
     strip: &'a SharedString,
     anchor: &'a Entity<Option<Bounds<Pixels>>>,
@@ -650,10 +694,35 @@ fn with_drag<E: StatefulInteractiveElement + InteractiveElement>(el: E, moves: O
     }
 }
 
-fn draw_tab(d: DrawTab<'_>, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &mut App) + Clone + 'static) -> AnyElement {
-    let DrawTab { index: i, tab, shown, selected, focused, width, strip, anchor, drop } = d;
+/// The fills a tab draws with, worked out once per strip.
+struct Look {
+    /// Under the pointer: a faint neutral, never a block of colour.
+    hover: gpui_kit::Hsla,
+    /// The hairlines: the selected tab's sides, the short separators, the strip's foot. The panes' own rim.
+    rim: gpui_kit::Hsla,
+    /// The catchlight under the selected tab's top bar, as on the card it heads. Empty in a light theme and under a
+    /// contrast theme.
+    sheen: Vec<gpui_kit::BoxShadow>,
+    forced: bool,
+}
+
+impl Look {
+    fn new(cx: &App) -> Self {
+        // The pane's sheen starts under a 1 px border; the tab's top bar is 2 px, so the line sits one pixel lower.
+        // Only the inner line: a drop shadow would fall on the editor the tab is part of.
+        let sheen = crate::elevation::pane_sheen(cx)
+            .into_iter()
+            .filter(|s| s.inset)
+            .map(|s| gpui_kit::BoxShadow { offset: point(s.offset.x, s.offset.y + px(1.)), ..s })
+            .collect();
+        Look { hover: crate::primitives::whisper(cx), rim: crate::elevation::pane_rim(cx), sheen, forced: crate::theme::forced_colors(cx) }
+    }
+}
+
+fn draw_tab(d: DrawTab<'_>, look: &Look, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &mut App) + Clone + 'static) -> AnyElement {
+    let DrawTab { index: i, tab, shown, selected, focused, separator, first, width, strip, anchor, drop } = d;
     let group = SharedString::from(format!("{strip}-tab-{i}"));
-    let hover = p.hover;
+    let (hover, close_hover) = (look.hover, p.hover);
     let (fg, muted) = (p.fg.hsla(), p.muted.hsla());
 
     let close = {
@@ -671,9 +740,10 @@ fn draw_tab(d: DrawTab<'_>, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &m
             .justify_center()
             .cursor_pointer()
             .text_color(muted)
-            .opacity(if focused { 1.0 } else { 0.0 })
+            // Its slot is always kept; it shows on the selected tab and under the pointer.
+            .opacity(if focused || selected { 1.0 } else { 0.0 })
             .group_hover(group.clone(), |s| s.opacity(1.0))
-            .hover(move |s| s.bg(hover.hsla()).text_color(fg))
+            .hover(move |s| s.bg(close_hover.hsla()).text_color(fg))
             .tooltip(tooltip("Close".into()))
             .child(Icon::Close.xsmall())
             .on_click(move |_, window, cx| {
@@ -690,6 +760,27 @@ fn draw_tab(d: DrawTab<'_>, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &m
         t
     };
 
+    // What leads the title says what the document is: in its kind's colour, or in the text's own when it has none.
+    let lead_oklch = tab.kind.map_or(if selected { p.fg } else { p.muted }, |k| p.kind(k));
+    let lead_color = lead_oklch.hsla();
+    let lead = match (tab.icon, &tab.code, &tab.glyph, tab.kind) {
+        (Some(icon), _, _, _) => Some(div().flex_none().w(px(GLYPH)).flex().justify_center().text_color(lead_color).child(icon.small()).into_any_element()),
+        (None, Some(code), _, _) => Some(crate::icon::code_badge(code.clone(), lead_oklch, look.forced)),
+        (None, None, Some(g), _) => Some(
+            div()
+                .flex_none()
+                .w(px(TYPE_GLYPH))
+                .text_size(px(Text::Body.size_px()))
+                .text_center()
+                .text_color(lead_color)
+                .child(g.clone())
+                .into_any_element(),
+        ),
+        (None, None, None, Some(k)) => Some(div().flex_none().size(px(DOT)).bg(p.kind(k).hsla()).into_any_element()),
+        (None, None, None, None) => None,
+    };
+
+    let line = look.rim;
     let mut el = div()
         .id(("tab", i))
         .group(group)
@@ -709,38 +800,34 @@ fn draw_tab(d: DrawTab<'_>, p: &Palette, emit: impl Fn(TabEvent, &mut Window, &m
         // The top bar is the selection's 2 px, there on every tab so selecting one moves nothing.
         .border_t_2()
         .border_color(gpui_kit::transparent_black())
-        .text_size(px(13.))
+        .text_size(px(Text::Body.size_px()))
         .cursor_pointer()
         .tooltip(tooltip(tab.title.clone()))
-        .children(match (&tab.glyph, tab.kind) {
-            (Some(g), kind) => Some(
-                div()
-                    .flex_none()
-                    .w(px(TYPE_GLYPH))
-                    .text_size(px(13.))
-                    .text_center()
-                    .text_color(kind.map_or(muted, |k| p.kind(k).hsla()))
-                    .child(g.clone())
-                    .into_any_element(),
-            ),
-            (None, Some(k)) => Some(div().flex_none().size(px(DOT)).bg(p.kind(k).hsla()).into_any_element()),
-            (None, None) => None,
-        })
+        .children(lead)
         .child(title)
         .children(tab.changed.then(|| changed_dot(i, p)))
         .children((tab.problems > 0).then(|| problems_glyph(i, tab.problems, p)))
-        .children(tab.closable.then_some(close))
-        // A full-height hairline between neighbours: each tab is a flat cell.
-        .child(div().absolute().right_0().top_0().bottom_0().w(px(1.)).bg(p.border.hsla()));
+        .children(tab.closable.then_some(close));
 
     el = if selected {
         let anchor = anchor.clone();
+        // The card's own colour, full height over the strip's hairline, with an edge each side: the tab is the top of
+        // the editor under it. At the strip's start the pane's own edge is the left one. Its top corners are chamfered
+        // and it wears the card's catchlight under its accent bar; the side edges start below the corners.
         el.bg(p.card.hsla())
             .text_color(fg)
             .border_color(p.accent.hsla())
+            .rounded_tl(Radius::Sm.px())
+            .rounded_tr(Radius::Sm.px())
+            .shadow(look.sheen.clone())
+            .children((!first).then(|| div().absolute().left_0().top(Radius::Sm.px()).bottom_0().w(px(1.)).bg(line)))
+            .child(div().absolute().right_0().top(Radius::Sm.px()).bottom_0().w(px(1.)).bg(line))
             .on_prepaint(move |bounds, _, cx| anchor.update(cx, |a, _| *a = Some(bounds)))
     } else {
-        el.text_color(muted).hover(move |s| s.bg(hover.hsla()))
+        // A short hairline between neighbours, clear of the strip's foot: the tabs read as a calm run, not boxes.
+        el.text_color(muted)
+            .hover(move |s| s.bg(hover).text_color(fg))
+            .children(separator.then(|| div().absolute().right_0().top(px(9.)).bottom(px(9.)).w(px(1.)).bg(line)))
     };
     let el = el.on_click({
         let emit = emit.clone();
