@@ -99,8 +99,14 @@ fn component_text(v: f32) -> SharedString {
     SharedString::from(if text.is_empty() || text == "-" { "0".to_string() } else { text.to_string() })
 }
 
-fn hsla([r, g, b]: [f32; 3], a: f32) -> Hsla {
+pub(super) fn hsla([r, g, b]: [f32; 3], a: f32) -> Hsla {
     Rgba { r: r.clamp(0., 1.), g: g.clamp(0., 1.), b: b.clamp(0., 1.), a: a.clamp(0., 1.) }.into()
+}
+
+/// A colour as a row writes it: its hex, and its alpha as a percent when alpha is shown and isn't full ("#0A26B4 · 50%").
+pub(super) fn value_text(rgba: [f32; 4], show_alpha: bool) -> String {
+    let hex = to_hex(rgba);
+    if show_alpha && rgba[3] < 1. - SAME_COLOUR { format!("{hex} · {:.0}%", rgba[3].clamp(0., 1.) * 100.) } else { hex }
 }
 
 /// Two colours are the same entry in a [`RecentColors`] when every component (alpha too) is within this.
@@ -195,6 +201,9 @@ const RECENT_WELL: f32 = 24.;
 /// [`RecentColors`]. The row is read when the picker opens, so taking a recent colour moves nothing; the swatch
 /// itself stays 36 px wide in any row.
 ///
+/// [`Self::set_hex_shown`] writes the colour's hex beside the swatch (and its alpha as a percent when alpha is
+/// shown), for a property row with room for it: the value reads without opening the picker.
+///
 /// # Use when
 /// A colour property (`r g b a` floats).
 /// # Don't use when
@@ -207,6 +216,8 @@ pub struct ColorSwatch {
     label: SharedString,
     rgba: [f32; 4],
     show_alpha: bool,
+    /// The hex is written beside the swatch.
+    show_hex: bool,
     disabled: Option<SharedString>,
     focus: FocusHandle,
     open: bool,
@@ -289,6 +300,7 @@ impl ColorSwatch {
             label: label.into(),
             rgba,
             show_alpha,
+            show_hex: false,
             disabled: None,
             focus,
             open: false,
@@ -333,6 +345,15 @@ impl ColorSwatch {
     /// spells those with six significant digits, as a game tool reads them).
     pub fn from_hex(&self) -> bool {
         self.from_hex
+    }
+
+    /// Writes the colour's hex beside the swatch ("#9EC5E3", and "· 50%" after it when alpha is shown and isn't
+    /// full). Off by default: the swatch alone is 36 px wide.
+    pub fn set_hex_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if self.show_hex != shown {
+            self.show_hex = shown;
+            cx.notify();
+        }
     }
 
     /// This swatch's history of recent colours. Hand it to the document's other swatches to share one row.
@@ -542,7 +563,7 @@ impl ColorSwatch {
     }
 
     /// The checkerboard behind anything with alpha: two quiet tones of the theme, 4 px cells.
-    fn checker(p: &Palette, window: &Window) -> gpui_kit::Div {
+    pub(super) fn checker(p: &Palette, window: &Window) -> gpui_kit::Div {
         div().bg(p.raised.hsla()).child(
             div().absolute().inset_0().bg(checkerboard(p.border_strong.hsla(), 4. * window.scale_factor())),
         )
@@ -1023,7 +1044,20 @@ impl Render for ColorSwatch {
         if self.open {
             swatch = swatch.child(super::popup::below(self.render_picker(window, cx)));
         }
-        swatch
+        // The value in words beside the well: mono, quieter than a typed value, and never a second target.
+        let hex = self.show_hex.then(|| {
+            let (size, line, _, mono) = Text::MonoSmall.metrics();
+            div()
+                .id("swatch-hex")
+                .test_support()
+                .flex_none()
+                .text_size(size)
+                .line_height(line)
+                .font_family(mono.family())
+                .text_color(if enabled { p.muted.hsla() } else { p.subtle.hsla() })
+                .child(SharedString::from(value_text(self.rgba, self.show_alpha)))
+        });
+        div().flex().items_center().gap(Space::S2.px()).child(swatch).children(hex)
     }
 }
 
@@ -1089,6 +1123,13 @@ mod tests {
         assert!(!RecentColors::new().is_shared_with(&recent), "a new one is its own");
         recent.clear();
         assert!(recent.colors().is_empty());
+    }
+
+    #[test]
+    fn a_rows_colour_reads_as_hex_with_its_alpha_only_when_that_says_something() {
+        assert_eq!(value_text([0.039, 0.149, 0.706, 0.5], true), "#0A26B4 · 50%");
+        assert_eq!(value_text([0.039, 0.149, 0.706, 0.5], false), "#0A26B4", "a colour without alpha shows none");
+        assert_eq!(value_text([1., 1., 1., 1.], true), "#FFFFFF", "full alpha goes without saying");
     }
 
     #[test]

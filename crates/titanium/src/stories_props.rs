@@ -232,7 +232,11 @@ impl PropsDemo {
         for rgba in [[0.902, 0.224, 0.275, 1.], [0.18, 0.8, 0.443, 0.6], [1., 0.843, 0., 1.], [1., 1., 1., 1.], [0., 0., 0., 0.25]] {
             recent.remember(rgba);
         }
-        glow.update(cx, |s, cx| s.set_recent_colors(recent, cx));
+        glow.update(cx, |s, cx| {
+            s.set_recent_colors(recent, cx);
+            // In a row there is room to say the colour in words.
+            s.set_hex_shown(true, cx);
+        });
         for swatch in [&tint, &glow] {
             subscriptions.push(cx.subscribe_in(swatch, window, |this: &mut Self, swatch, ColorEvent::Change { rgba, continuous }, window, cx| {
                 this.last = format!(
@@ -380,7 +384,10 @@ impl Render for PropsDemo {
                 .gap(Space::S3)
                 .child(vstack().width(Width::FieldMedium).child(self.model.clone()))
                 .child(vstack().width(Width::FieldMedium).child(self.slow_model.clone())),
-            Show::Colour => vstack().gap(Space::S3).child(self.tint.clone()).child(self.glow.clone()),
+            // The bare swatch, and one in a changed row: its hex beside it, the old colour as a chip.
+            Show::Colour => vstack().gap(Space::S3).width(Width::Picker430).child(self.tint.clone()).child(
+                PropertyRow::new("r-glow", "Glow", Width::FieldShort).editor(&self.glow).changed_color([1., 0.843, 0., 1.], false).on_undo(|_, _| {}),
+            ),
             Show::ColourOpen => vstack().gap(Space::S3).child(self.tint.clone()),
             Show::Sections => {
                 let names = ["Crosshair Options", "Lock On Options", "Movement, Sprint and Lean", "Aim Assist ( Console )", "Strafe Movement Settings", "WallRun Movement Settings"];

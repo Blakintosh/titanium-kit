@@ -108,6 +108,8 @@ pub struct PropertyRow {
     parent_value: Option<SharedString>,
     editor: Option<(AnyElement, Option<FocusOf>)>,
     was: Option<SharedString>,
+    /// The old value was a colour: its chip stands before the struck text.
+    was_color: Option<[f32; 4]>,
     strike: bool,
     problem: Option<SharedString>,
     disabled: Option<SharedString>,
@@ -146,6 +148,7 @@ impl PropertyRow {
             parent_value: None,
             editor: None,
             was: None,
+            was_color: None,
             strike: true,
             problem: None,
             disabled: None,
@@ -207,6 +210,14 @@ impl PropertyRow {
     /// The value changed this session: a caution bar, the old value struck through, and ↶ when `on_undo` is set.
     pub fn changed(mut self, was: impl Into<SharedString>) -> Self {
         self.was = Some(was.into());
+        self
+    }
+
+    /// [`Self::changed`] for a colour: the old colour as a 12 px chip and its hex (its alpha too, as a percent, when
+    /// `show_alpha` and it isn't full), in place of the stored `r g b a` text. ↶'s tooltip names the same hex.
+    pub fn changed_color(mut self, was: [f32; 4], show_alpha: bool) -> Self {
+        self.was = Some(super::color::value_text(was, show_alpha).into());
+        self.was_color = Some(if show_alpha { was } else { [was[0], was[1], was[2], 1.] });
         self
     }
 
@@ -368,7 +379,7 @@ impl PropertyRow {
 }
 
 impl RenderOnce for PropertyRow {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = Theme::get(cx).palette;
         let forced = crate::theme::forced_colors(cx);
         let changed = self.was.is_some();
@@ -381,7 +392,20 @@ impl RenderOnce for PropertyRow {
         // Where the editor is drawn: the row's own menu leaves a right press there to the editor.
         let editor_zone: crate::menu_view::MenuExcept = Rc::default();
         let zone = editor_zone.clone();
-        let was = self.was.clone().filter(|_| self.strike).map(|was| struck(was, cx));
+        let was_chip = self.was_color.map(|[r, g, b, a]| {
+            div()
+                .relative()
+                .flex_none()
+                .size(px(12.))
+                .rounded(px(2.))
+                .overflow_hidden()
+                .border_1()
+                .border_color(p.border_strong.hsla())
+                .child(super::color::ColorSwatch::checker(&p, window).absolute().inset_0())
+                .child(div().absolute().inset_0().bg(super::color::hsla([r, g, b], a)))
+                .into_any_element()
+        });
+        let was = self.was.clone().filter(|_| self.strike).map(|was| struck(was, was_chip, cx));
         let value = div()
             .flex_1()
             .min_w_0()
@@ -641,26 +665,35 @@ fn flash_alpha(elapsed: std::time::Duration) -> f32 {
 const INHERITED: &str = "Inherited — matches the parent chain value.";
 
 /// The value before this session's change, struck through.
-fn struck(was: SharedString, cx: &App) -> impl IntoElement + use<> {
+fn struck(was: SharedString, chip: Option<AnyElement>, cx: &App) -> impl IntoElement + use<> {
     let p = Theme::get(cx).palette;
     let (size, line, _, mono) = Text::MonoSmall.metrics();
     let shown = if was.is_empty() { SharedString::from("(empty)") } else { was };
+    // The chip (a colour's old value) is never struck or clipped: the text beside it gives way.
     div()
         .id("was")
+        .flex()
+        .items_center()
+        .gap(Space::S1.px())
         .flex_shrink(1.)
         .min_w_0()
         .max_w(px(160.))
-        .truncate()
-        .text_size(size)
-        .line_height(line)
-        .font_family(mono.family())
-        .text_color(p.subtle.hsla())
-        .line_through()
         .role(Role::Label)
         .aria_label(SharedString::from(format!("Was {shown}")))
         .test_support()
         .tooltip(super::tip(format!("Was {shown}")))
-        .child(shown)
+        .children(chip)
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(size)
+                .line_height(line)
+                .font_family(mono.family())
+                .text_color(p.subtle.hsla())
+                .line_through()
+                .child(shown),
+        )
 }
 
 /// The 22 px mark slot: ⚠ with the problem, or ⊘ with the reason the row is disabled.
