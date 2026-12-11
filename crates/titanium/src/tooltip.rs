@@ -7,7 +7,7 @@ use gpui_kit::{AnyView, App, AppContext as _, Context, IntoElement, ParentElemen
 
 use crate::elevation::{Elevate as _, Elevation};
 use crate::theme::Theme;
-use crate::tokens::Text;
+use crate::tokens::{Space, Text, Width};
 
 /// A text tooltip, for `.tooltip(move |window, cx| tooltip::view(text.clone(), window, cx))`.
 pub(crate) fn view(text: impl Into<SharedString>, _: &mut Window, cx: &mut App) -> AnyView {
@@ -47,9 +47,10 @@ pub(crate) fn surface<E: Styled>(tip: E, cx: &App) -> E {
         .font_family(face.family())
         .text_size(size)
         .line_height(line)
-        .py(px(3.))
-        .px(px(8.))
-        .gap_3()
+        .max_w(px(Width::Picker430.px()))
+        .py(Space::S1.px())
+        .px(Space::S2.px())
+        .gap(Space::S3.px())
 }
 
 /// A tooltip drawn in place, for the gallery.

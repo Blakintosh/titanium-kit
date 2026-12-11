@@ -27,7 +27,7 @@ use crate::theme::Theme;
 use crate::tokens::{Radius, Text};
 
 /// A line's height. Headers are a little shorter and sit their label on the bottom, close to what they head.
-const LINE: f32 = 26.;
+const LINE: f32 = 28.;
 const HEADER: f32 = 24.;
 /// How far the lines sit in from the surface's rim, all round, so a highlight never meets the rounded corner.
 pub(crate) const INSET: f32 = 4.;
@@ -417,7 +417,7 @@ impl Render for MenuView {
             };
             let icon_slot = |icon: Option<AnyElement>| -> Option<AnyElement> {
                 // One column for ticks, dots and glyphs, the same width on every line, so labels start together.
-                has_icon_column.then(|| div().size(px(14.)).flex_none().flex().items_center().justify_center().children(icon).into_any_element())
+                has_icon_column.then(|| div().size(px(16.)).flex_none().flex().items_center().justify_center().children(icon).into_any_element())
             };
             let row = match entry {
                 // A quiet hairline across the lines' own width: inset like the highlights, never touching the rim.
@@ -459,7 +459,7 @@ impl Render for MenuView {
                     };
                     crate::chase_hints::menu_item(&name, *checked, disabled.is_some());
                     let mark = if let Some(icon) = icon {
-                        let view = icon.xsmall();
+                        let view = icon.small();
                         let accent = Theme::hsla(p.accent);
                         Some(if *checked { view.text_color(accent) } else { view }.into_any_element())
                     } else if *checked {
@@ -491,7 +491,7 @@ impl Render for MenuView {
                                 .gap_x_2()
                                 .children(icon_slot(mark))
                                 .child(div().flex().flex_1().gap_6().items_center().justify_between().child(text).children(key.map(|k| {
-                                    div().flex_none().text_color(subtle).text_size(px(Text::Micro.size_px())).font_family(mono.family()).child(k)
+                                    div().flex_none().text_color(muted).text_size(px(Text::MonoSmall.size_px())).font_family(mono.family()).child(k)
                                 }))),
                         )
                         .into_any_element()

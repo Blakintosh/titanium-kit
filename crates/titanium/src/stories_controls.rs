@@ -185,7 +185,7 @@ Added the courtyard.")
                             .child(Segmented::new("s2", "Light quality", vec!["Low".into(), "Medium".into(), "High".into()], 1).compact())
                             .child(Segmented::new("s3", "Links", vec!["Uses".into(), "Used by".into(), "Family".into()], 0).compact().counts(vec![1, 1, 0])),
                     )
-                    // The editor's view tabs: a state mark beside a count that is not zero.
+                    // The editor's view tabs: a count takes the intent ink without moving its neighbours.
                     .child(
                         Segmented::new("s4", "Show", vec!["All".into(), "Changed".into(), "Problems".into(), "Unset".into()], 0)
                             .counts(vec![148, 3, 2, 0])

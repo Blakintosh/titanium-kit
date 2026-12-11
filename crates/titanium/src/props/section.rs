@@ -7,6 +7,8 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
 };
 
+use gpui_kit::prelude::FluentBuilder as _;
+
 use crate::controls::Dot;
 use crate::focus::FocusRing as _;
 use crate::icon::Icon;
@@ -106,6 +108,7 @@ impl RenderOnce for SectionHeading {
                     .role(Role::Button)
                     .aria_label(self.title.clone())
                     .aria_expanded(open)
+                    .when(self.boxed, |s| s.min_h(Space::S6.px()))
                     .track_focus(&focus)
                     .focus_ring(cx)
                     .rounded(Radius::Sm.px())

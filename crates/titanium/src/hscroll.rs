@@ -21,7 +21,7 @@ pub const NOTCH: f32 = 50.;
 /// The thumb is never shorter than this.
 pub const MIN_THUMB: f32 = 24.;
 /// The bar's height.
-pub const BAR: f32 = 10.;
+pub const BAR: f32 = 12.;
 
 #[derive(Default)]
 struct Inner {
@@ -266,7 +266,7 @@ impl RenderOnce for HScrollBar {
                 let track = f32::from(bounds.size.width);
                 let (viewport, content) = (scroll.0.viewport.get(), scroll.0.content.get());
                 let (left, width) = thumb(track, scroll.offset(), viewport, content);
-                let y = bounds.origin.y + px(3.);
+                let y = bounds.origin.y + px((BAR - 4.) / 2.);
                 window.paint_quad(fill(Bounds::new(point(bounds.origin.x, y), size(bounds.size.width, px(4.))), track_colour).corner_radii(px(2.)));
                 scroll.0.hover.set(bounds.contains(&window.mouse_position()));
                 let held = scroll.0.hover.get() || scroll.0.drag.get().is_some();

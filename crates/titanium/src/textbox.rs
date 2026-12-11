@@ -372,8 +372,9 @@ impl RenderOnce for TextBox {
         }
         frame = frame.child(engine);
         if has_suffix {
-            let clear = show_clear.then(|| clear_button(&source, fg));
-            frame = frame.pr(pad_x(self.size)).child(
+            let clear = show_clear.then(|| clear_button(&source, fg, cx));
+            let inset = if show_clear && self.suffix.is_none() { px(2.) } else { pad_x(self.size) };
+            frame = frame.pr(inset).child(
                 div()
                     .id("suffix")
                     .flex()
@@ -393,7 +394,8 @@ impl RenderOnce for TextBox {
 }
 
 /// The clear button inside a box with text. Apex: it had no name for assistive technology.
-fn clear_button(source: &Source, fg: Hsla) -> impl IntoElement {
+fn clear_button(source: &Source, fg: Hsla, cx: &App) -> impl IntoElement + use<> {
+    let hover = crate::primitives::neutral_wash(cx);
     let source = source.clone();
     div()
         .id("clean")
@@ -404,7 +406,10 @@ fn clear_button(source: &Source, fg: Hsla) -> impl IntoElement {
         .flex()
         .items_center()
         .justify_center()
-        .size(px(12.))
+        .size(crate::tokens::ControlSize::Compact.height())
+        .rounded(Radius::Xs.px())
+        .hover(move |s| s.bg(hover))
+        .tooltip(|window, cx| crate::tooltip::view("Clear", window, cx))
         .cursor_pointer()
         .text_color(fg)
         .child(crate::icon::Icon::Close.xsmall())

@@ -15,7 +15,7 @@ use crate::theme::Theme;
 use crate::tokens::Radius;
 
 /// How far either side of its line the handle can be caught (the strip is twice this wide).
-const REACH: f32 = 4.;
+const REACH: f32 = 5.;
 
 /// Which pane the handle sizes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,7 +109,7 @@ impl Splitter {
         self.on_resize = Some(Rc::new(handler));
         self
     }
-    /// The 8 px strip carries a line at rest (the hairline between two panes of one card); it thickens to 3 px in the
+    /// The 10 px strip carries a line at rest (the hairline between two panes of one card); it thickens to 3 px in the
     /// accent colour under the pointer and while dragged.
     pub fn hairline(mut self) -> Self {
         self.hairline = true;

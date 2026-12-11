@@ -11,7 +11,7 @@ use gpui_kit::{
 use crate::color::Oklch;
 use crate::icon::Icon;
 use crate::theme::{Fg, Intent, Palette, Theme};
-use crate::tokens::{ControlSize, Radius, Width};
+use crate::tokens::{ControlSize, Radius, Space, Width};
 
 /// The kinds. A dialog has exactly one `Primary`. `Link` is for names that open something (asset names: mono).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -157,7 +157,15 @@ impl Button {
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let stretch = self.width.is_some() || self.hint.is_some();
-        let mut content = div().flex().items_center().gap(px(6.)).children(self.icon.map(|icon| icon.small()));
+        // A glyph carries its own sidebearing. Shift the group two pixels towards it, keeping
+        // the label gap, overall width and busy-state centre unchanged.
+        let mut content = div().flex().items_center().gap(Space::S1_5.px());
+        if let Some(icon) = self.icon {
+            if !stretch && !matches!(self.kind, ButtonKind::Link) {
+                content = content.ml(-Space::S0_5.px()).mr(Space::S0_5.px());
+            }
+            content = content.child(div().flex_none().flex().items_center().child(icon.small()));
+        }
         if stretch {
             let subtle = Theme::get(cx).palette.fg(Fg::Subtle);
             let (hint_size, hint_line, _, _) = crate::tokens::Text::Caption.metrics();

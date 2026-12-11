@@ -157,6 +157,7 @@ impl RenderOnce for SectionCard {
                     .role(Role::Button)
                     .aria_label(self.title.clone())
                     .aria_expanded(open)
+                    .min_h(Space::S6.px())
                     .test_support()
                     .track_focus(&focus)
                     .focus_ring(cx)
@@ -178,12 +179,13 @@ impl RenderOnce for SectionCard {
             }
         };
 
-        let (head_x, head_y) = if self.inset { (Space::S3, Space::S2) } else { (Space::S4, Space::S2_5) };
+        let (head_x, head_y) = if self.inset { (Space::S3, Space::S1_5) } else { (Space::S4, Space::S2) };
         let mut header = div()
             .w_full()
             .flex()
             .items_center()
             .gap(Space::S2.px())
+            .min_h(Space::S6.px() + head_y.px() * 2.)
             .px(head_x.px())
             .py(head_y.px())
             .child(title)
@@ -760,7 +762,20 @@ impl RenderOnce for FlagCell {
         };
         let interactive = self.disabled.is_none() && (self.on_toggle.is_some() || self.on_select.is_some());
 
-        let mut label = div().id("label").flex_1().min_w_0().child(text(Text::Body, self.label.clone()).fg(self.label_fg()).truncate());
+        let mut label = div()
+            .id("label")
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .items_center()
+            .child(text(Text::Body, self.label.clone()).fg(self.label_fg()).truncate());
+        // Keep the marks and restore action outside this target. Keyboard activation stays on
+        // the single labelled checkbox so Tab visits the flag once.
+        if self.disabled.is_none() && let Some(toggle) = self.on_toggle.clone() {
+            let next = !self.checked;
+            label = label.cursor_pointer().on_click(move |_, window, cx| toggle(next, window, cx));
+        }
         if let Some(tip) = self.label_tip() {
             label = label.tooltip(super::tip(tip));
         }

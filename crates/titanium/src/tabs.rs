@@ -349,7 +349,7 @@ const GAP: f32 = 6.0;
 const DOT: f32 = 6.0;
 const GLYPH: f32 = 14.0;
 const TYPE_GLYPH: f32 = 13.0;
-const CLOSE: f32 = 18.0;
+const CLOSE: f32 = 24.0;
 
 /// A tab's width: its parts plus the title as drawn, never more than `MAX_TAB`.
 fn tab_width(window: &Window, tab: &Tab, shown: &str) -> f32 {
@@ -361,13 +361,17 @@ fn tab_width(window: &Window, tab: &Tab, shown: &str) -> f32 {
     } else if tab.kind.is_some() {
         w += DOT + GAP;
     }
-    if tab.changed {
+    if tab.changed || tab.closable {
         w += GAP + DOT;
     }
     if tab.problems > 0 {
         w += GAP + GLYPH;
     }
-    (w + measure(window, shown, Text::Body.size_px(), FontWeight::NORMAL, tab.preview || tab.stock) + 1.0).min(MAX_TAB)
+    // Editing pins a preview tab, changing its title from italic to roman. Account for the
+    // different advances in both faces before it is pinned, even for a short title.
+    let title = |italic| measure(window, shown, Text::Body.size_px(), FontWeight::NORMAL, italic);
+    let advance = if tab.preview || tab.closable { title(false).max(title(true)) } else { title(tab.stock) };
+    (w + advance + 1.0).min(MAX_TAB)
 }
 
 impl RenderOnce for TabStrip {
@@ -753,7 +757,7 @@ fn draw_tab(d: DrawTab<'_>, look: &Look, p: &Palette, emit: impl Fn(TabEvent, &m
     };
 
     let title = {
-        let mut t = div().min_w_0().truncate().child(SharedString::from(shown.to_string()));
+        let mut t = div().flex_1().min_w_0().truncate().child(SharedString::from(shown.to_string()));
         if tab.preview || tab.stock {
             t = t.italic();
         }
@@ -805,7 +809,8 @@ fn draw_tab(d: DrawTab<'_>, look: &Look, p: &Palette, emit: impl Fn(TabEvent, &m
         .tooltip(tooltip(tab.title.clone()))
         .children(lead)
         .child(title)
-        .children(tab.changed.then(|| changed_dot(i, p)))
+        // Reserve the modified mark on document tabs so an edit does not move Close.
+        .children((tab.changed || tab.closable).then(|| div().flex_none().size(px(DOT)).children(tab.changed.then(|| changed_dot(i, p)))))
         .children((tab.problems > 0).then(|| problems_glyph(i, tab.problems, p)))
         .children(tab.closable.then_some(close));
 

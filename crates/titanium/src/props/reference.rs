@@ -714,7 +714,7 @@ impl Render for RefField {
                 .aria_label(label.clone())
                 .test_support()
                 .flex_none()
-                .size(px(20.))
+                .size(crate::tokens::ControlSize::Compact.height())
                 .flex()
                 .items_center()
                 .justify_center()

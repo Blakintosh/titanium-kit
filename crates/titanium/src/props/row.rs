@@ -20,7 +20,7 @@ use gpui_kit::AnimationExt as _;
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 type FocusOf = Rc<dyn Fn(&App) -> FocusHandle>;
 
-/// The label column of a form: as wide as its widest label plus 12 px, between 140 and 300 px. In a narrow pane a
+/// The label column of a form: as wide as its widest label plus both text insets, between 140 and 300 px. In a narrow pane a
 /// row gives it at most 42 % of its width, and never less than 96 px, so the value keeps room.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LabelColumn(f32);
@@ -28,8 +28,8 @@ pub struct LabelColumn(f32);
 impl LabelColumn {
     pub const MIN: f32 = 140.;
     pub const MAX: f32 = 300.;
-    /// Room after the widest label.
-    pub const PAD: f32 = 12.;
+    /// Account for both the 12 px leading and 8 px trailing insets of the label.
+    pub const PAD: f32 = 20.;
     /// The most of a narrow row the label takes.
     pub const NARROW_SHARE: f32 = 0.42;
     /// The least it takes, however narrow the row.
@@ -37,7 +37,7 @@ impl LabelColumn {
 
     /// The column for a widest label `widest` px wide.
     pub fn fit(widest: f32) -> Self {
-        LabelColumn((widest + Self::PAD).clamp(Self::MIN, Self::MAX))
+        LabelColumn((widest.ceil() + Self::PAD).clamp(Self::MIN, Self::MAX))
     }
 
     /// The column for `labels`, measured in the label face. Stops measuring once one reaches the maximum.
@@ -418,9 +418,15 @@ impl RenderOnce for PropertyRow {
                 .size(ControlSize::Compact)
                 .on_click(move |_, window, cx| use_parent(window, cx))
         });
-        let slot = |button: Option<IconButton>| {
-            div().flex_none().w(px(24.)).h(px(PropertyRow::HEIGHT)).flex().items_center().justify_center().children(button)
-        };
+        // Only a clean override can revert to its parent. A changed row uses the same slot for undo.
+        let action = div()
+            .flex_none()
+            .w(ControlSize::Compact.height())
+            .h(px(PropertyRow::HEIGHT))
+            .flex()
+            .items_center()
+            .justify_center()
+            .children(undo.or(use_parent));
 
         // With "Animation effects" off, or under a contrast theme, a jump lands without a flash.
         let flash = self.flash.filter(|_| !forced && !cx.reduce_motion());
@@ -440,8 +446,7 @@ impl RenderOnce for PropertyRow {
             .children((!self.bare).then_some(label))
             .child(value)
             .child(mark_slot)
-            .child(slot(undo))
-            .child(slot(use_parent));
+            .child(action);
         content = if self.tall { content.items_start().py(px(2.)) } else { content.h(px(PropertyRow::HEIGHT)).items_center() };
 
         let select = self.on_select;
@@ -800,9 +805,10 @@ mod tests {
     }
 
     #[test]
-    fn the_label_column_fits_the_widest_label_plus_12_between_140_and_300() {
+    fn label_width_includes_both_insets_and_snaps_up_to_whole_pixels() {
         assert_eq!(LabelColumn::fit(100.).px(), 140.);
-        assert_eq!(LabelColumn::fit(200.).px(), 212.);
+        assert_eq!(LabelColumn::fit(200.).px(), 220.);
+        assert_eq!(LabelColumn::fit(200.2).px(), 221.);
         assert_eq!(LabelColumn::fit(400.).px(), 300.);
         assert_eq!(LabelColumn::from(crate::tokens::Width::FieldShort).px(), 160.);
     }

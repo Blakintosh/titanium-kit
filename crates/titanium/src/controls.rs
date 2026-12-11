@@ -2,6 +2,7 @@
 //! EmptyState.
 
 use std::rc::Rc;
+use gpui_kit::prelude::FluentBuilder as _;
 
 use gpui_kit::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role, SharedString,
@@ -123,7 +124,7 @@ fn ring(focus: &gpui_kit::FocusHandle, window: &Window) -> bool {
 
 /// A checkbox's mark: the box (checked, mixed or empty) or, for `switch`, the track and its knob. Each answers the row's
 /// pointer through [`MARK_GROUP`]: a firmer edge under it, a notch deeper while pressed.
-fn check_mark(switch: bool, checked: bool, mixed: bool, cx: &App) -> gpui_kit::AnyElement {
+fn check_mark(switch: bool, checked: bool, mixed: bool, disabled: bool, cx: &App) -> gpui_kit::AnyElement {
     let on = checked || mixed;
     let theme = Theme::get(cx);
     let (p, dark) = (theme.palette, theme.id.is_dark());
@@ -150,7 +151,10 @@ fn check_mark(switch: bool, checked: bool, mixed: bool, cx: &App) -> gpui_kit::A
             knob.bg(p.muted.hsla()).shadow(crate::elevation::control(cx)).group_hover(MARK_GROUP, move |s| s.bg(p.fg.hsla()))
         };
         let mut track = div().id("track").w(px(30.)).h(px(16.)).flex_none().rounded(Radius::Full.px()).px(px(1.)).flex().items_center().border_1();
-        track = if checked {
+        track = if disabled {
+            knob = knob.bg(p.subtle.hsla()).shadow(Vec::new());
+            track.bg(p.base.hsla()).border_color(p.border_strong.hsla()).when(checked, |t| t.justify_end())
+        } else if checked {
             let mut track = track.justify_end().bg(p.accent.hsla()).border_color(p.accent.hsla());
             if !forced {
                 let mut glow = vec![gpui_kit::BoxShadow {
@@ -176,6 +180,13 @@ fn check_mark(switch: bool, checked: bool, mixed: bool, cx: &App) -> gpui_kit::A
         track.child(knob).into_any_element()
     } else {
         let boxed = div().id("box").flex_none().size(px(14.)).rounded(Radius::Xs.px()).border_1().flex().items_center().justify_center();
+        if disabled {
+            return boxed
+                .border_color(p.border_strong.hsla())
+                .text_color(p.subtle.hsla())
+                .children(on.then(|| if mixed { Icon::Minus.xsmall() } else { Icon::Check.xsmall() }))
+                .into_any_element();
+        }
         if on {
             let deeper = crate::button::notch(p.accent, -1.).hsla();
             let mut boxed = boxed
@@ -210,7 +221,7 @@ impl RenderOnce for Checkbox {
         let p = Theme::get(cx).palette;
         let (size, line, weight, face) = if self.mono { Text::Mono.metrics() } else { Text::Body.metrics() };
         let on = self.checked || self.mixed;
-        let mark = check_mark(self.switch, self.checked, self.mixed, cx);
+        let mark = check_mark(self.switch, self.checked, self.mixed, self.disabled.is_some(), cx);
         // An On/Off cell (a toggle's mono label) says Off quietly, so the rows that are on stand out down a column.
         let quiet = self.dimmed || (self.mono && !on && self.label.as_ref() == "Off");
         let (checked, mixed) = (self.checked, self.mixed);
@@ -243,12 +254,11 @@ impl RenderOnce for Checkbox {
         if can_toggle {
             el = el.group(MARK_GROUP);
         }
-        if let Some(tip) = self.tooltip {
+        if let Some(tip) = self.disabled.clone().or(self.tooltip) {
             el = el.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
         }
         if let Some(reason) = self.disabled {
-            // The reason is for screen readers; a sighted user sees the dimmed label.
-            el = el.opacity(0.45).aria_description(reason);
+            el = el.text_color(p.subtle.hsla()).aria_description(reason);
         } else if let Some(handler) = self.on_toggle {
             let keyboard = handler.clone();
             let next = mixed || !checked;
@@ -386,9 +396,8 @@ impl Segmented {
         self.counts = counts;
         self
     }
-    /// A state per option, in order: a 6 px mark in the intent's colour after the option's label and count (a
-    /// "Changed" tab with changes in it, amber; "Problems" with problems, rose). `None`, or no entry, draws nothing; the
-    /// count beside it still says how many, so the colour never carries the meaning alone.
+    /// Emphasise a count in its intent colour. Without a count, use a small mark.
+    /// The number remains readable with or without colour. Counts never grow a separate mark.
     pub fn intents(mut self, intents: Vec<Option<Intent>>) -> Self {
         self.intents = intents;
         self
@@ -401,6 +410,12 @@ impl Segmented {
 
 /// The group each segment is, so its thumb answers the pointer anywhere on the segment.
 const SEGMENT_GROUP: &str = "titanium-segment";
+
+/// Reserve the width of the largest count (normally All) for a whole filter group. A new
+/// problem, or the tenth edit, must not displace another segment or fold the search box.
+fn count_digits(counts: &[usize]) -> u32 {
+    counts.iter().copied().max().unwrap_or(0).max(10).ilog10() + 1
+}
 
 impl RenderOnce for Segmented {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -418,6 +433,8 @@ impl RenderOnce for Segmented {
         let height = if self.compact { px(24.) } else { px(28.) };
         let (size, line, _, face) = if self.compact { Text::Caption.metrics() } else { Text::Body.metrics() };
         let (counts, intents) = (self.counts, self.intents);
+        // Source Code Pro advances 0.6 em per digit. Round the whole run up once.
+        let count_width = px((count_digits(&counts) as f32 * Text::MonoSmall.size_px() * 0.6).ceil());
         let options = self.options.into_iter().enumerate().map(|(i, option)| {
             let selected = i == self.selected;
             let count = counts.get(i).copied();
@@ -454,16 +471,17 @@ impl RenderOnce for Segmented {
                 .children(count.map(|n| {
                     div()
                         .relative()
-                        .ml(px(6.))
+                        .ml(Space::S1.px())
+                        .min_w(count_width)
+                        .text_center()
                         .font_family(Text::MonoSmall.family())
                         .font_weight(gpui_kit::FontWeight::NORMAL)
-                        .text_size(px(crate::tokens::Text::Mono.size_px()))
-                        .text_color(p.subtle.hsla())
+                        .text_size(px(Text::MonoSmall.size_px()))
+                        .line_height(px(Text::MonoSmall.line_px()))
+                        .text_color(intent.map_or(p.subtle, |i| p.intent(i)).hsla())
                         .child(n.to_string())
                 }))
-                // A state beside the count (changed, problems): a 6 px mark in the intent's colour, only where there
-                // is one, so the same input always lays out the same.
-                .children(intent.map(|intent| div().relative().ml(px(6.)).flex_none().size(px(6.)).bg(p.intent(intent).hsla())));
+                .children(intent.filter(|_| count.is_none()).map(|intent| div().relative().ml(px(6.)).flex_none().size(px(6.)).bg(p.intent(intent).hsla())));
             // A hairline between two segments neither of which is the choice; beside the thumb it would only crowd it.
             if i > 0 && !selected && i != self.selected + 1 {
                 seg = seg.child(div().absolute().left_0().top(px(7.)).bottom(px(7.)).w(px(1.)).bg(rim));
@@ -935,7 +953,16 @@ impl RenderOnce for EmptyState {
 
 #[cfg(test)]
 mod tests {
-    use super::chord_steps;
+    use super::{chord_steps, count_digits};
+
+    #[test]
+    fn counts_reserve_the_same_space_from_clean_to_fully_changed() {
+        for total in [9, 76, 999, 1300] {
+            assert_eq!(count_digits(&[total, 0, 0]), count_digits(&[total, total, 1]));
+        }
+        assert_eq!(count_digits(&[9]), count_digits(&[10]));
+        assert_eq!(count_digits(&[0, 1300]), 4);
+    }
 
     #[test]
     fn a_shortcut_splits_into_one_cap_per_key() {
