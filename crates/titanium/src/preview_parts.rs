@@ -18,6 +18,7 @@ use gpui_kit::{
 };
 
 use crate::theme::Theme;
+use crate::focus::FocusRing as _;
 use crate::tokens::{Radius, Text};
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -127,8 +128,16 @@ impl RenderOnce for CheckerImage {
     }
 }
 
-/// One texture slot: an 84 px card with a 64 px checkerboard thumbnail, the slot's label, the image's name (mono) and a
-/// status. Clicking it opens the image; a disabled one says why in its tooltip.
+/// One texture slot: an 84 × 56 px checkerboard thumbnail, the slot's label, the image's name (mono) and a
+/// status. Clicking it opens the image. The optional side action inspects it without opening a document.
+/// # Use when
+/// A source image and its map role appear together in a material preview.
+/// # Don't use when
+/// Drawing the image itself at full size. Use [`CheckerImage`] for that.
+/// # Example
+/// ```ignore
+/// ImageTile::new("color", "Color map", "wood_c", "1024×512").compact().on_click(open)
+/// ```
 #[derive(IntoElement)]
 pub struct ImageTile {
     id: ElementId,
@@ -139,11 +148,25 @@ pub struct ImageTile {
     tooltip: Option<SharedString>,
     disabled: bool,
     on_click: Option<ClickHandler>,
+    compact: bool,
+    action: Option<crate::button::IconButton>,
 }
 
 impl ImageTile {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, name: impl Into<SharedString>, status: impl Into<SharedString>) -> Self {
-        ImageTile { id: id.into(), image: None, label: label.into(), name: name.into(), status: status.into(), tooltip: None, disabled: false, on_click: None }
+        ImageTile { id: id.into(), image: None, label: label.into(), name: name.into(), status: status.into(), tooltip: None, disabled: false, on_click: None, compact: false, action: None }
+    }
+
+    /// Two lines of detail next to a 32 px thumbnail, for a shallow viewport.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
+
+    /// A separate keyboard target beside the tile. It never activates the main action.
+    pub fn action(mut self, action: crate::button::IconButton) -> Self {
+        self.action = Some(action);
+        self
     }
 
     pub fn image(mut self, image: Option<Arc<RenderImage>>) -> Self {
@@ -173,48 +196,73 @@ fn small_text(s: SharedString, style: Text, color: Hsla) -> impl IntoElement {
     div().text_size(size).line_height(line).font_weight(weight).font_family(face.family()).text_color(color).truncate().child(s)
 }
 
+/// Show both ends. Many sibling maps differ only in the last two characters.
+fn slot_name(name: SharedString) -> SharedString {
+    if name.chars().count() <= 11 {
+        return name;
+    }
+    let prefix = name.char_indices().nth(5).map_or(0, |(at, _)| at);
+    let suffix = name.char_indices().rev().nth(4).map_or(0, |(at, _)| at);
+    format!("{}…{}", &name[..prefix], &name[suffix..]).into()
+}
+
 impl RenderOnce for ImageTile {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = Theme::get(cx).palette;
         let id = self.id.clone();
+        let can_open = !self.disabled && self.on_click.is_some();
+        let focus = crate::focus::handle(&id, can_open, window, cx);
         let thumb = div()
-            .h(px(64.))
-            .w_full()
-            .mb(px(1.))
-            .rounded(Radius::Sm.px())
+            .flex_none()
+            .w(px(if self.compact { 32. } else { 84. }))
+            .h(px(if self.compact { 32. } else { 56. }))
+            .rounded(Radius::Xs.px())
             .border_1()
             .border_color(p.border.hsla())
             .overflow_hidden()
-            .child(CheckerImage::new(SharedString::from(format!("{id:?}-thumb")), self.image).margin(2.));
-        let mut tile = div()
-            .id(self.id)
-            .role(Role::Button)
-            .aria_label(self.name.clone())
-            .test_support()
-            .flex_none()
-            .p(px(5.))
-            .rounded(Radius::Sm.px())
-            .child(
-                div()
-                    .w(px(84.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(thumb)
-                    .child(small_text(self.label, Text::Micro, p.muted.hsla()))
-                    .child(small_text(self.name, Text::MonoSmall, p.subtle.hsla()))
-                    .child(small_text(self.status, Text::Micro, p.subtle.hsla())),
+            .child(CheckerImage::new(SharedString::from(format!("{id:?}-thumb")), self.image).margin(1.));
+        let mut body = div().flex().gap(px(2.));
+        if self.compact {
+            body = body.items_center().gap(px(6.)).child(thumb).child(
+                div().w(px(56.)).flex().flex_col()
+                    .child(small_text(self.label, Text::Caption, p.fg.hsla()))
+                    .child(small_text(self.status, Text::Micro, p.muted.hsla())),
             );
+        } else {
+            body = body.w(px(84.)).flex_col().child(thumb)
+                .child(small_text(self.label, Text::Caption, p.fg.hsla()))
+                .child(small_text(slot_name(self.name.clone()), Text::MonoSmall, p.muted.hsla()))
+                .child(small_text(self.status, Text::Micro, p.subtle.hsla()));
+        }
+        let mut tile = div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(self.name)
+            .test_support()
+            .track_focus(&focus)
+            .focus_ring(cx)
+            .flex_none()
+            .p(px(3.))
+            .rounded(Radius::Sm.px())
+            .child(body);
         if let Some(tip) = self.tooltip {
-            tile = tile.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
+            tile = tile.aria_description(tip.clone()).tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
         }
         if self.disabled {
-            tile = tile.opacity(0.45);
+            tile = tile.opacity(0.65);
         } else if let Some(handler) = self.on_click {
+            let key = handler.clone();
             let (hover, pressed) = (crate::primitives::whisper(cx), crate::primitives::neutral_wash(cx));
-            tile = tile.cursor_pointer().hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed)).on_click(move |e, w, cx| handler(e, w, cx));
+            tile = tile.cursor_pointer().hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed))
+                .on_click(move |e, w, cx| handler(e, w, cx))
+                .on_key_down(move |event, window, cx| {
+                    if crate::focus::is_press(event, &["enter", "space"]) {
+                        cx.stop_propagation();
+                        key(&ClickEvent::default(), window, cx);
+                    }
+                });
         }
-        tile
+        div().flex().flex_none().items_center().child(tile).children(self.action)
     }
 }
 
@@ -928,6 +976,13 @@ impl RenderOnce for ActiveSpacer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn map_names_preserve_the_distinguishing_suffix_even_for_unicode() {
+        assert_eq!(super::slot_name("oak_c".into()).as_ref(), "oak_c");
+        assert_eq!(super::slot_name("i_fan_palm_tree_bark_01_n".into()).as_ref(), "i_fan…_01_n");
+        assert_eq!(super::slot_name("árbol_largo_01_g".into()).as_ref(), "árbol…_01_g");
+    }
 
     #[test]
     fn images_fit_centred_and_down_only_keeps_their_size() {

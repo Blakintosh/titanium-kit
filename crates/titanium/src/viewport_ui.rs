@@ -649,6 +649,18 @@ fn glass_frame(id: &'static str, dark: bool) -> impl IntoElement {
 pub fn stories() -> crate::story::Stories {
     vec![
         crate::story::Story {
+            name: "viewport/material-maps",
+            render: |_, _| {
+                use crate::preview_parts::{ImageTile, ImageTiles};
+                let tiles = vec![
+                    ImageTile::new("color", "Color map", "i_fan_palm_tree_bark_01_c", "1024×512").on_click(|_, _, _| {}),
+                    ImageTile::new("normal", "Normal map", "i_fan_palm_tree_bark_01_n", "Missing").disabled(true).tooltip("No source image"),
+                    ImageTile::new("gloss", "Gloss map", "i_fan_palm_tree_bark_01_g", "1024×512").compact().on_click(|_, _, _| {}),
+                ];
+                div().w(px(420.)).child(ImageTiles::new("material-maps", tiles)).into_any_element()
+            },
+        },
+        crate::story::Story {
             name: "viewport/glass",
             render: |_, _| {
                 div().flex().flex_col().gap(px(12.)).child(glass_frame("glass-dark", true)).child(glass_frame("glass-bright", false)).into_any_element()
