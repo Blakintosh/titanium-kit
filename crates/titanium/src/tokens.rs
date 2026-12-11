@@ -38,22 +38,19 @@ impl Space {
     }
 }
 
-/// Corner radii by plane: docked panes are square, controls are chamfered, and what floats is rounded.
-///
-/// Titanium is sharp where it is fixed: panes meet at hairlines rather than floating as rounded cards. A control a hand
-/// presses is milled (3 and 4 px, enough to anti-alias cleanly at every scale factor), and a surface on the floating
-/// plane (a menu, a tooltip, a dialog, the palette) is rounded, so it reads as lifted off the bench.
+/// Corner radii by plane. Flush joins are square, framed panes use 6 px and controls use 3 or 4 px.
+/// Menus and tooltips use 6 px and a shadow. Dialogs and the palette use 8 px.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Radius {
     /// 3 px: chips, kbd, a row's highlight.
     Xs,
     /// 4 px: inputs, buttons.
     Sm,
-    /// 6 px: floating menus, popovers, flyouts, tooltips.
+    /// 6 px: framed panes, section cards, floating menus, popovers, flyouts, tooltips.
     Md,
     /// 8 px: floating dialogs and the palette.
     Lg,
-    /// 0: docked panes and the content card.
+    /// 0: flush joins and edge-to-edge surfaces.
     Xl,
     /// Round: a switch's and a slider's track and knob, a resize grip and a colour picker's handle. Never a dot or a pill.
     Full,

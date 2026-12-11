@@ -2,7 +2,7 @@
 
 Titanium is the design system of the Rust/GPUI apps (Apex, Blackbird, Lidar): a kit of components over GPUI, five
 OKLCH themes (graphite, slate, midnight, treyarch, light), and the lints that hold an app to them. Its look is a dense Windows
-tool: a Mica window, square panes that meet at hairlines, one accent (aqua; orange in Treyarch), Public Sans for
+tool: a Mica window, framed panes with 6 px gutters and hairline joins, one accent (aqua; orange in Treyarch), Public Sans for
 text and Source Code Pro for data.
 
 This file is the index and the rules that apply to every line of UI. The long form is [docs/titanium.md](docs/titanium.md)
@@ -21,13 +21,13 @@ they are the truth when prose disagrees.
    `StyledExt` method on a plain element (`.p_4()`, `.gap_2()`, `.bg()`, `.text_color()`, `.rounded_md()`). Layout is
    `vstack`, `hstack`, `panel`, `text`, `divider`, `spacer`, `scroll` with token setters.
 4. **Roles by meaning, not by look.** `Fg::Muted` for secondary text, `Intent::Danger` for errors and destruction,
-   `Kind::A..D` only as a 6 px dot or bar. Colour never carries meaning alone: status and errors also carry a word or
+   `Kind::A..F` for small family marks, glyphs and two-character codes. Colour never carries meaning alone: status and errors also carry a word or
    a shape.
 5. **Every theme.** Check each change in graphite, slate, midnight, treyarch and light. A role pair that fails its APCA floor
-   (body Lc 75, muted 60, subtle 45, intents 60) fails `cargo test -p titanium`.
+   (body Lc 75, muted 60, subtle 38, intents 60) fails `cargo test -p titanium`. The guide also specifies WCAG floors by surface.
 6. **Meaning is a constructor argument.** An `id`, and an accessible label wherever there is no visible text
    (`IconButton::new(id, Icon::Close, "Close")`). A disabled control gives its reason (`.disabled(reason)`), shown as a
-   tooltip and exposed to accessibility. There is no `.disabled(true)`.
+   tooltip where needed and exposed to accessibility. There is no `.disabled(true)`.
 7. **Keyboard and focus are part of the control.** Every control that acts is a tab stop while enabled, shows the
    1 px accent ring under keyboard focus (an always-present transparent border, so nothing moves), and answers
    Enter and Space. Hit areas are 24 × 24 minimum. Dialogs move focus in and return it.
@@ -184,7 +184,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `PickListEvent` | `picklist` | `Query`, `Picked` | What a [`PickList`] tells the app. |
 | `PlotMouseKind` | `plot` | `Down`, `Drag`, `Up` | What the pointer did. |
 | `PlotTone` | `plot` | `Accent`, `Strong`, `Muted` | Which palette colour a line takes. |
-| `Radius` | `tokens` | `Xs`, `Sm`, `Md`, `Lg`, `Xl`, `Full` | Corner radii by plane: docked panes are square, controls are chamfered, and what floats is rounded. |
+| `Radius` | `tokens` | `Xs`, `Sm`, `Md`, `Lg`, `Xl`, `Full` | Corner radii by plane. Flush joins are square, framed panes use 6 px and controls use 3 or 4 px. |
 | `RecordAction` | `props::record_table` | `Up`, `Down`, `Remove`, `Add` | A press on the table's own buttons. |
 | `RecordKey` | `props::record_table` | `Up`, `Down`, `MarkUp`, `MarkDown`, `MoveUp`, `MoveDown`, `Remove`, `InsertBelow`, `Copy`, `Paste`, `Escape` | A key the table gives the app, with the row and column the keyboard was in. |
 | `RefEvent` | `props::reference` | `Commit`, `Follow` | What a [`RefField`] asks the app to do. |

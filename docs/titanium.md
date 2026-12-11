@@ -17,7 +17,7 @@ under the hand.
 
 | Trait | What it means in practice |
 |---|---|
-| Matte and sharp | Three planes. **Docked** panes run to the window's edges and meet at 1 px hairlines, never as rounded cards floating on the window: panes and the content card are square. **Controls** a hand presses are milled: 3 and 4 px chamfers, a 1 px specular top edge on a raised button in dark themes, a 1 px contact shadow in light. **Floating** surfaces (menus, popovers, tooltips at 6 px; dialogs and the palette at 8 px) are rounded, wear a 1 px rim and cast a real layered shadow over a scrim (`elevation.rs`). Surfaces separate by tone steps and those hairlines. Dark themes anchor deep (the window at 16% lightness, wells below it, the card at 19%) so text runs from 64% to 95% in three distinct steps; intents stay desaturated so nothing glares on a long session. No gradients and no glass, except the Mica window backdrop and the viewport's smoked-glass HUD, which floats over a 3D render. |
+| Matte and sharp | `WorkArea` separates framed panes with 6 px gutters. The panes and boxed inspector sections use 6 px corners and a hairline rim. Flush edges stay square. Graphite uses OKLCH lightness 0.120 for wells, 0.136 for the chassis and 0.178 for cards. Buttons and inputs use 3 or 4 px corners. Raised controls have a top highlight in dark themes and a contact shadow in light. Floating menus and tooltips use 6 px corners, dialogs and the palette 8 px. A layered shadow distinguishes them from the workspace. Reserve translucency over content for the viewport HUD and the window backdrop. |
 | One colour, one meaning | The accent (aqua; orange in Treyarch) = primary action, focus and selection. Amber = changed or warning. Rose = problem or destructive. Green = succeeded. Neutral = everything else. A hue never decorates. |
 | Data is mono | Paths, asset names, log output, numbers in tables and dvars use Source Code Pro with tabular figures. Prose, labels and titles use Public Sans. |
 | Quiet chrome, loud state | Toolbars and headers recede (muted text, ghost buttons). State that matters (building, errors, the game running) gets the only colour on screen. |
@@ -46,7 +46,7 @@ literal. It sees `Space::S3`, `Fg::Muted` and `Intent::Danger`.
 | Token | Values |
 |---|---|
 | `Space` | `S0`=0, `S0_5`=2, `S1`=4, `S1_5`=6, `S2`=8, `S2_5`=10, `S3`=12, `S4`=16, `S5`=20, `S6`=24, `S8`=32, `S10`=40 px |
-| `Radius` | `Xs`=3 (chips, kbd, a row's highlight), `Sm`=4 (inputs, buttons), `Md`=6 (floating menus, popovers, flyouts, tooltips), `Lg`=8 (floating dialogs, the palette), `Xl`=0 (docked panes, the content card), `Full`=9999 (switch and slider tracks and knobs, a resize grip, a colour picker's handle) |
+| `Radius` | `Xs`=3 (chips, kbd, a row's highlight), `Sm`=4 (inputs, buttons), `Md`=6 (framed panes, section cards, floating menus, popovers, flyouts, tooltips), `Lg`=8 (floating dialogs, the palette), `Xl`=0 (flush joins, edge-to-edge surfaces), `Full`=9999 (switch and slider tracks and knobs, a resize grip, a colour picker's handle) |
 | `ControlSize` | `Compact`=24, `Default`=28, `Large`=32 px height. The hit area is never below 24×24. |
 | `Text` | size/line height in px: `Micro` 11/14, `Caption` 12/16, `Body` 13/18 (default), `BodyStrong` 13/18 (600), `Subhead` 15/20 (500), `SectionHeading` 15/20 (600, a form's category, a dialog's title), `Overline` 11/14 (600 mono, small group labels), `Title` 18/24 (600, the editor's asset name), `Display` 22/28 (600, empty states), `Mono` 13/18, `MonoSmall` 12/16. Whole pixels on the brand steps, so DirectWrite hints every stem and baseline to the grid; text and code share a line and stay within a tenth of each other's x-height (`tests/type_scale.rs`). |
 | `Weight` | 400, 500, 600 only |
@@ -225,7 +225,7 @@ row with a ✓ in its column. Apex adds the rest.
 | `IconButton` | Own (`button.rs`) | ✓ | ✓ | Label required (becomes the tooltip). 24×24 minimum hit area. |
 | `SplitButton` | Own (`menu_view`, base `Popup`) | ✓ | | Build/Run: primary half plus a mode menu. While busy, the label swaps to the cancel verb. |
 | `ToggleButton` | Not built (planned) | ✓ | ✓ | Steps (Compile/Light/Link), segmented filters |
-| `Segmented` | Own | ✓ | ✓ | Ents/Full, Low/Medium/High, All/Local/Stock |
+| `Segmented` | Own | ✓ | ✓ | A counted group reserves at least two digits. Intent colours the number without inserting another glyph. |
 | `MenuButton` | Own (`menu_view`, base `Popup`) | ✓ | ✓ | "⋯" menus, launch config |
 | `MenuBar` | Own (`ChromeButton` names, `MenuView`) | ✓ | ✓ | The title bar's File/Edit/Tools/Help. One menu open at a time; pointing at another while one is open opens it; Left/Right move along the bar. The app owns `MenuBarState` so its access keys (Alt+F, F10) can open a menu. Items show their shortcut from the real binding (`MenuEntry::keys`). |
 | Focus (all controls) | `focus.rs` | ✓ | ✓ | Every Titanium control that acts (Button, IconButton, ToolButton, Checkbox, Segmented, FilterChip, TreeTable) is a tab stop while enabled, shows a 1 px accent ring under keyboard focus (an always-present transparent border, so nothing moves), and answers Enter/Space (a Checkbox Space only). A Segmented is one stop whose arrows choose. |
@@ -239,7 +239,7 @@ row with a ✓ in its column. Apex adds the rest.
 | `RefField` | Own | | ✓ | Asset reference: suggestions from the app's `RefSource` (sync or async, newest wins, "Loading…" after 150 ms), Tab-accept rules, Esc twice to revert, F12 or Ctrl+click to go to the asset |
 | `PathField` | Own | ✓ | ✓ | Text plus Browse…, validated against a predicate with the reason inline |
 | `Checkbox` / `Switch` / `Radio` | Own `Checkbox`; `Switch`, `Radio` not built | ✓ | ✓ | `Switch` is for settings that apply immediately; `Checkbox` is for choices inside forms |
-| `ColorSwatch` (+ picker) | Own | | ✓ | Swatch over a checkerboard; the 232 px picker has the HSV square, hue/alpha strips, was/now, RGBA `ScrubNumber`s, hex. A drag counts as one undo step. |
+| `ColorSwatch` (+ picker) | Own | | ✓ | Swatch over a checkerboard; the 232 px picker has the HSV square, hue/alpha strips, original and current hex values, RGBA `ScrubNumber`s and up to eight recent colours. Choose Original to restore. Share `RecentColors` only within the same editing context. A drag counts as one undo step. |
 | `TagInput` | Own | ✓ | | Workshop tags from a fixed set |
 | `Tooltip` | Own surface on base `Tooltip` | ✓ | ✓ | Text only, never interactive |
 | `Badge` | Own | ✓ | ✓ | `MAP`/`MOD`, `Active`. Neutral or one `Intent`. |
