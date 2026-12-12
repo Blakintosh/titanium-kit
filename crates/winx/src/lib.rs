@@ -49,6 +49,7 @@ pub mod popup_menu;
 pub mod processes;
 pub mod recycle_bin;
 pub mod single_instance;
+pub mod theme;
 pub mod thread_clock;
 
 pub use error::Error;

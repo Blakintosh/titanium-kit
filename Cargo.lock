@@ -8671,6 +8671,8 @@ dependencies = [
 name = "winx"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
+ "notify",
  "windows 0.62.2",
 ]
 

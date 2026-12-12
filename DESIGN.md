@@ -1,7 +1,7 @@
 # Titanium
 
-Titanium is the design system of the Rust/GPUI apps (Apex, Blackbird, Lidar): a kit of components over GPUI, five
-OKLCH themes (graphite, slate, midnight, treyarch, light), and the lints that hold an app to them. Its look is a dense Windows
+Titanium is the design system of the Rust/GPUI apps (Apex, Blackbird, Lidar): a kit of components over GPUI, six
+OKLCH themes (graphite, slate, midnight, treyarch, treyarch-light, light), and the lints that hold an app to them. Its look is a dense Windows
 tool: a Mica window, framed panes with 6 px gutters and hairline joins, one accent (aqua; orange in Treyarch), Public Sans for
 text and Source Code Pro for data.
 
@@ -23,7 +23,7 @@ they are the truth when prose disagrees.
 4. **Roles by meaning, not by look.** `Fg::Muted` for secondary text, `Intent::Danger` for errors and destruction,
    `Kind::A..F` for small family marks, glyphs and two-character codes. Colour never carries meaning alone: status and errors also carry a word or
    a shape.
-5. **Every theme.** Check each change in graphite, slate, midnight, treyarch and light. A role pair that fails its APCA floor
+5. **Every theme.** Check each change in graphite, slate, midnight, treyarch, treyarch-light and light. A role pair that fails its APCA floor
    (body Lc 75, muted 60, subtle 38, intents 60) fails `cargo test -p titanium`. The guide also specifies WCAG floors by surface.
 6. **Meaning is a constructor argument.** An `id`, and an accessible label wherever there is no visible text
    (`IconButton::new(id, Icon::Close, "Close")`). A disabled control gives its reason (`.disabled(reason)`), shown as a
@@ -205,7 +205,7 @@ The complete unions from the code. An unlisted variant, size or option is a bug,
 | `SwatchEvent` | `props::chooser` | `Press`, `Release`, `Move` | What a mouse does to a swatch: Radiant's swatch event filter (`0x140C1F010`) sets the colour on a press, a release and a move (Qt event types 2, 3 and 5). |
 | `TabEvent` | `tabs` | `Select`, `Close`, `Keep`, `Menu` | What the user did on the strip. The index is into the tabs the app passed. |
 | `Text` | `tokens` | `Micro`, `Caption`, `Body`, `BodyStrong`, `Subhead`, `SectionHeading`, `Overline`, `Title`, `Display`, `Mono`, `MonoSmall` | Text styles: size / line height / weight, and the face they use. |
-| `ThemeId` | `theme` | `Graphite`, `Slate`, `Midnight`, `Treyarch`, `Light` | The fixed themes. There is no theme editor. Treyarch is graphite's steps with no hue and the original tools' orange |
+| `ThemeId` | `theme` | `Graphite`, `Slate`, `Midnight`, `Treyarch`, `TreyarchLight`, `Light` | The fixed themes. There is no theme editor. Treyarch is graphite's steps with no hue and the original tools' orange |
 | `ThumbSize` | `media` | `Large`, `Small` | How big a `Thumbnail` is. |
 | `TileTone` | `thumb_tile` | `Normal`, `Danger`, `Dim` | The look of one line under the picture. |
 | `TreeEvent` | `tree` | `Select`, `Activate`, `ToggleGroup`, `Check`, `Context` |  |

@@ -549,7 +549,7 @@ impl TreeSource for TreeDemo {
                     node = node.matched(m);
                 }
                 if cells {
-                    node = node.cells(vec![
+                    node = node.selection_box(None).cells(vec![
                         Cell::Badge { text: "weapon".into(), intent: None },
                         Cell::Status { text: "2 problems".into(), intent: Some(Intent::Danger) },
                     ]);

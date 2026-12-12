@@ -24,11 +24,12 @@ under the hand.
 | Dense, then generous | Tool surfaces use the default 28 px control height and 4 px rhythm. Dialogs and empty states breathe (24 px padding, 20 px titles). |
 | Instant | No motion on content. Overlays fade and slide 4 px in 120 ms ease-out and leave in 80 ms. Everything else changes on the next frame. |
 
-There are five fixed themes, shared by Blackbird and Apex: **Graphite** (a deep dark with a faint zinc tint and an
+There are six fixed themes, shared by Blackbird and Apex: **Graphite** (a deep dark with a faint zinc tint and an
 ice-cyan accent, the default dark), **Slate** (a deep blue dark), **Midnight** (the high-contrast dark: near-black neutral surfaces, every hairline and
 pane edge at 3:1 or more, text near white; what a Windows dark contrast theme maps to), **Treyarch** (graphite's steps
-with no hue and the orange of the original mod tools) and **Light**. By default the app follows Windows, using Graphite
-when dark and Light when light. There is no theme editor.
+with no hue and the orange of the original mod tools), **Treyarch Light** (neutral paper with a burnt orange accent), and **Light**. By default the app follows Windows, using Graphite
+when dark and Light when light. Picking a theme in either app updates the other. They share only the explicit choice
+in `%APPDATA%\Titanium\theme.txt`. Until the first choice, each uses its saved preference. There is no theme editor.
 
 The values come from the BO3 Mod Tools brand in the Datum design system (`brands/bo3-mod-tools`, decisions D-015 and
 D-016): build it with brand-kit and copy `dist/themes.json` over `tokens/themes.json`. The deep dark ramp, the ice-cyan
@@ -37,7 +38,7 @@ into the brand before the next copy, or the copy undoes them.
 
 ## Tokens
 
-Colour tokens live in `crates/titanium/tokens/themes.json` (OKLCH, all five themes), embedded at compile time and
+Colour tokens live in `crates/titanium/tokens/themes.json` (OKLCH, all six themes), embedded at compile time and
 parsed into a `Palette` struct whose fields are all required. Scales are Rust enums in `tokens.rs`. App code never sees a number or a colour
 literal. It sees `Space::S3`, `Fg::Muted` and `Intent::Danger`.
 
@@ -56,27 +57,27 @@ literal. It sees `Space::S3`, `Fg::Muted` and `Intent::Danger`.
 
 ### Colour roles (OKLCH, per theme)
 
-| Role | Graphite | Slate | Midnight | Treyarch | Light | Use |
-|---|---|---|---|---|---|---|
-| `Surface::Base` | 0.136 0.006 268 | 0.146 0.018 255 | 0.100 0.000 250 | 0.136 0.000 65 | 0.945 0.004 264 | Window and outer chassis, title bar, the tab strip's ground |
-| `Surface::Card` | 0.178 0.007 268 | 0.188 0.020 255 | 0.170 0.000 250 | 0.178 0.000 65 | 0.994 0.001 264 | Framed workspace pane plates and content cards |
-| `Surface::Sunken` | 0.120 0.006 268 | 0.130 0.018 255 | 0.135 0.000 250 | 0.120 0.000 65 | 0.960 0.003 264 | Recessed wells: text and number fields, segmented trays, plots, log, code. The darkest surface in a dark theme |
-| `Surface::Raised` | 0.224 0.008 268 | 0.234 0.022 255 | 0.220 0.000 250 | 0.224 0.000 65 | 1.000 0.000 0 | Secondary buttons and other controls a hand presses |
-| `Surface::Overlay` | 0.214 0.008 268 | 0.224 0.022 255 | 0.210 0.000 250 | 0.214 0.000 65 | 1.000 0.000 0 | The floating plane: menus, popovers, tooltips, dialogs, the palette |
-| `Surface::Hover` | 0.256 0.009 268 | 0.266 0.022 255 | 0.270 0.000 250 | 0.256 0.000 65 | 0.925 0.005 264 | A hovered row or control |
-| `Border::Default` | 0.250 0.009 268 | 0.260 0.022 255 | 0.600 0.000 250 | 0.250 0.000 65 | 0.900 0.005 264 | Hairlines between panes and around quiet controls |
-| `Border::Strong` | 0.335 0.011 268 | 0.345 0.024 255 | 0.740 0.000 250 | 0.335 0.000 65 | 0.830 0.008 264 | A hovered field's edge, dividers that carry structure |
-| `Fg::Default` | 0.950 0.004 286 | 0.950 0.010 255 | 0.975 0.000 250 | 0.950 0.000 65 | 0.250 0.012 264 | Text and set values |
-| `Fg::Muted` | 0.778 0.010 286 | 0.782 0.016 255 | 0.890 0.000 250 | 0.778 0.000 65 | 0.440 0.016 264 | Secondary text, property labels, labels in toolbars |
-| `Fg::Subtle` | 0.635 0.012 286 | 0.642 0.016 255 | 0.820 0.000 250 | 0.635 0.000 65 | 0.510 0.016 264 | Line numbers, placeholders, hints, disabled labels |
-| `Intent::Accent` | 0.835 0.122 205 | 0.835 0.118 205 | 0.850 0.120 205 | 0.800 0.152 67 | 0.505 0.085 208 | Primary button, focus ring, selection, links |
-| `Intent::Caution` | 0.830 0.110 80 | 0.830 0.110 80 | 0.860 0.110 80 | 0.870 0.130 100 | 0.500 0.110 70 | Warnings, "changed this session" |
-| `Intent::Danger` | 0.800 0.115 18 | 0.805 0.110 18 | 0.800 0.110 15 | 0.800 0.115 18 | 0.520 0.165 20 | Errors, destructive |
-| `Intent::Positive` | 0.790 0.120 155 | 0.790 0.120 155 | 0.820 0.120 155 | 0.790 0.120 155 | 0.480 0.110 155 | Succeeded |
-| `OnIntent::*` | Dark ink at 0.19–0.21 L for dark themes | same | same (0.12) | same | White for Light | Text on a filled intent |
-| `Kind::A..F` | Six category hues (Apex asset families: sky, violet, magenta, lime, gold, jade) | | | | | Only as small marks (icons, 2-char badges, 6 px dots), never as body text |
+| Role | Graphite | Slate | Midnight | Treyarch | Treyarch Light | Light | Use |
+|---|---|---|---|---|---|---|---|
+| `Surface::Base` | 0.136 0.006 268 | 0.146 0.018 255 | 0.100 0.000 250 | 0.136 0.000 65 | 0.945 0.000 65 | 0.945 0.004 264 | Window and outer chassis, title bar, the tab strip's ground |
+| `Surface::Card` | 0.178 0.007 268 | 0.188 0.020 255 | 0.170 0.000 250 | 0.178 0.000 65 | 0.994 0.000 65 | 0.994 0.001 264 | Framed workspace pane plates and content cards |
+| `Surface::Sunken` | 0.120 0.006 268 | 0.130 0.018 255 | 0.135 0.000 250 | 0.120 0.000 65 | 0.960 0.000 65 | 0.960 0.003 264 | Recessed wells: text and number fields, segmented trays, plots, log, code. The darkest surface in a dark theme |
+| `Surface::Raised` | 0.224 0.008 268 | 0.234 0.022 255 | 0.220 0.000 250 | 0.224 0.000 65 | 1.000 0.000 0 | 1.000 0.000 0 | Secondary buttons and other controls a hand presses |
+| `Surface::Overlay` | 0.214 0.008 268 | 0.224 0.022 255 | 0.210 0.000 250 | 0.214 0.000 65 | 1.000 0.000 0 | 1.000 0.000 0 | The floating plane: menus, popovers, tooltips, dialogs, the palette |
+| `Surface::Hover` | 0.256 0.009 268 | 0.266 0.022 255 | 0.270 0.000 250 | 0.256 0.000 65 | 0.925 0.000 65 | 0.925 0.005 264 | A hovered row or control |
+| `Border::Default` | 0.250 0.009 268 | 0.260 0.022 255 | 0.600 0.000 250 | 0.250 0.000 65 | 0.900 0.000 65 | 0.900 0.005 264 | Hairlines between panes and around quiet controls |
+| `Border::Strong` | 0.335 0.011 268 | 0.345 0.024 255 | 0.740 0.000 250 | 0.335 0.000 65 | 0.830 0.000 65 | 0.830 0.008 264 | A hovered field's edge, dividers that carry structure |
+| `Fg::Default` | 0.950 0.004 286 | 0.950 0.010 255 | 0.975 0.000 250 | 0.950 0.000 65 | 0.250 0.000 65 | 0.250 0.012 264 | Text and set values |
+| `Fg::Muted` | 0.778 0.010 286 | 0.782 0.016 255 | 0.890 0.000 250 | 0.778 0.000 65 | 0.440 0.000 65 | 0.440 0.016 264 | Secondary text, property labels, labels in toolbars |
+| `Fg::Subtle` | 0.635 0.012 286 | 0.642 0.016 255 | 0.820 0.000 250 | 0.635 0.000 65 | 0.495 0.000 65 | 0.510 0.016 264 | Line numbers, placeholders, hints, disabled labels |
+| `Intent::Accent` | 0.835 0.122 205 | 0.835 0.118 205 | 0.850 0.120 205 | 0.800 0.152 67 | 0.505 0.138 66 | 0.505 0.085 208 | Primary button, focus ring, selection, links |
+| `Intent::Caution` | 0.830 0.110 80 | 0.830 0.110 80 | 0.860 0.110 80 | 0.870 0.130 100 | 0.485 0.096 100 | 0.500 0.110 70 | Warnings, "changed this session" |
+| `Intent::Danger` | 0.800 0.115 18 | 0.805 0.110 18 | 0.800 0.110 15 | 0.800 0.115 18 | 0.520 0.165 20 | 0.520 0.165 20 | Errors, destructive |
+| `Intent::Positive` | 0.790 0.120 155 | 0.790 0.120 155 | 0.820 0.120 155 | 0.790 0.120 155 | 0.480 0.110 155 | 0.480 0.110 155 | Succeeded |
+| `OnIntent::*` | Dark ink at 0.19–0.21 L for dark themes | same | same (0.12) | same | White | White for Light | Text on a filled intent |
+| `Kind::A..F` | Six category hues (Apex asset families: sky, violet, magenta, lime, gold, jade) | | | |  | | Only as small marks (icons, 2-char badges, 6 px dots), never as body text |
 
-Every `Fg` × `Surface` pair and every `OnIntent` × `Intent` pair is contrast-tested in all five themes, from two sides:
+Every `Fg` × `Surface` pair and every `OnIntent` × `Intent` pair is contrast-tested in all six themes, from two sides:
 - APCA: body text Lc ≥ 75, muted text Lc ≥ 60, subtle text and line numbers Lc ≥ 38, intents on surfaces Lc ≥ 60.
 - WCAG 2: subtle, muted, accent and danger text ≥ 4.5:1 on base, card, sunken, raised and overlay, and ≥ 4:1 on a hovered
   row; body text ≥ 7:1; text on the accent ≥ 4.5:1 (Apex's `ap_theme_04` holds the same floors, Apex 0.4.4's).
@@ -131,7 +132,7 @@ Each layer may use only the layers below it. Apps get L1–L3 from `titanium::pr
 5. **Keyboard and accessibility are part of the component.** Each component sets its AccessKit role and name, has a
    documented key map, and takes part in Tab order. A story test asserts the role and name exist.
 6. **Story and snapshot.** Each component file ends with `pub fn stories() -> Stories`: the full matrix of kinds ×
-   sizes × states, rendered in the gallery and snapshotted in all five themes.
+   sizes × states, rendered in the gallery and snapshotted in all six themes.
 7. **Performance.** Components are `RenderOnce` unless they must hold state. No allocation in render beyond cheap
    `SharedString` clones. Collections only through `VirtualList` or `DataTable`.
 8. **Documented for agents.** Each public item's rustdoc has `# Use when`, `# Don't use when` and `# Example`
@@ -303,7 +304,7 @@ Blackbird keeps two departures, because each removes friction the official launc
 
 The placement rule behind this is in CLAUDE.md.
 
-The screens map onto Titanium like this. The mockups in the published artifact draw them in all five themes.
+The screens map onto Titanium like this. The original published mockups cover five themes.
 
 | Region | Composition |
 |---|---|
@@ -431,6 +432,6 @@ The kit lints itself the same way: titanium-lint.toml at the root lists its clip
 - **New component or variant:** add it to Titanium with its story, snapshot and rustdoc sections. Then use it. If
   something is needed once, in one screen, it is still a Titanium component; it just lives in
   `titanium::app_specific::<app>`, so the rules still apply.
-- **New token:** add it to the JSON with values for all five themes. Contrast tests must pass. A new hue needs a new
+- **New token:** add it to the JSON with values for all six themes. Contrast tests must pass. A new hue needs a new
   meaning written into the Identity table first.
 - **Breaking change:** bump Titanium's minor version and update both apps in the same change.

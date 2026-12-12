@@ -149,6 +149,7 @@ pub struct ToolButton {
     image: Option<PathBuf>,
     icon: Option<Icon>,
     text_fallback: bool,
+    show_label: bool,
     checked: Option<bool>,
     fallback: Icon,
     disabled: Option<SharedString>,
@@ -165,6 +166,7 @@ impl ToolButton {
             image: None,
             icon: None,
             text_fallback: false,
+            show_label: false,
             checked: None,
             fallback: Icon::AppWindow,
             disabled: None,
@@ -191,6 +193,11 @@ impl ToolButton {
     /// announces itself as checked. Left unset, the button is an ordinary one.
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = Some(checked);
+        self
+    }
+    /// Keep the program name beside its image or fallback icon in a roomy toolbar.
+    pub fn show_label(mut self, show: bool) -> Self {
+        self.show_label = show;
         self
     }
     pub fn fallback(mut self, icon: Icon) -> Self {
@@ -222,6 +229,8 @@ impl RenderOnce for ToolButton {
         let focus = crate::focus::handle(&self.id, self.disabled.is_none(), window, cx);
         let p = Theme::get(cx).palette;
         let text_only = self.image.is_none() && self.icon.is_none() && self.text_fallback;
+        let named = self.show_label && !text_only;
+        let label = named.then(|| crate::primitives::text(Text::Body, self.label.clone()));
         let glyph = match (&self.image, self.icon) {
             (Some(path), _) => img(path.clone()).size(px(18.)).into_any_element(),
             (None, Some(icon)) => div().text_color(p.muted.hsla()).child(icon.view()).into_any_element(),
@@ -242,13 +251,15 @@ impl RenderOnce for ToolButton {
             .justify_center()
             .h(px(28.))
             .when(text_only, |el| el.px(px(8.)).max_w(px(120.)))
-            .when(!text_only, |el| el.w(px(28.)))
+            .when(named, |el| el.px(Space::S2.px()).gap(Space::S1_5.px()))
+            .when(!text_only && !named, |el| el.w(px(28.)))
             .rounded(Radius::Sm.px())
             .when_some(self.checked, |el, on| {
                 el.aria_toggled(if on { gpui_kit::Toggled::True } else { gpui_kit::Toggled::False })
                     .when(on, |el| el.bg(p.accent.with_alpha(0.16).hsla()).text_color(p.fg.hsla()))
             })
             .child(glyph)
+            .children(label)
             .tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
         if self.disabled.is_some() {
             el = el.opacity(0.45);
@@ -482,7 +493,7 @@ pub fn stories() -> crate::story::Stories {
                 hstack()
                     .gap(Space::S1)
                     .child(ToolButton::new("ape", "Asset Editor").tooltip("Asset Editor (Ctrl+Shift+A)"))
-                    .child(ToolButton::new("radiant", "Radiant").fallback(Icon::Sun))
+                    .child(ToolButton::new("radiant", "Radiant").fallback(Icon::Sun).show_label(true))
                     .child(ToolButton::new("save", "Save").icon(Icon::Save).tooltip("Save (Ctrl+S)"))
                     .child(ToolButton::new("text", "Rebuild").text_fallback())
                     .child(ToolButton::new("lock-on", "Lock view").icon(Icon::Lock).checked(true))

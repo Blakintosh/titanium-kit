@@ -1,4 +1,4 @@
-//! The five fixed themes and the colour roles components draw from.
+//! The six fixed themes and the colour roles components draw from.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -18,11 +18,13 @@ pub enum ThemeId {
     Slate,
     Midnight,
     Treyarch,
+    #[serde(rename = "treyarch-light")]
+    TreyarchLight,
     Light,
 }
 
 impl ThemeId {
-    pub const ALL: [ThemeId; 5] = [ThemeId::Graphite, ThemeId::Slate, ThemeId::Midnight, ThemeId::Treyarch, ThemeId::Light];
+    pub const ALL: [ThemeId; 6] = [ThemeId::Graphite, ThemeId::Slate, ThemeId::Midnight, ThemeId::Treyarch, ThemeId::TreyarchLight, ThemeId::Light];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -30,6 +32,7 @@ impl ThemeId {
             ThemeId::Slate => "slate",
             ThemeId::Midnight => "midnight",
             ThemeId::Treyarch => "treyarch",
+            ThemeId::TreyarchLight => "treyarch-light",
             ThemeId::Light => "light",
         }
     }
@@ -39,8 +42,40 @@ impl ThemeId {
     }
 
     pub fn is_dark(self) -> bool {
-        self != ThemeId::Light
+        !matches!(self, ThemeId::Light | ThemeId::TreyarchLight)
     }
+}
+
+/// Opt in to a shared preference. The caller validates names, resolves System, and updates its
+/// own settings. Only explicit menu or palette commands should call [`publish_choice`].
+pub fn share_choice(isolated: bool, cx: &mut App, apply: impl Fn(&str, &mut App) + 'static) {
+    let Some(file) = winx::theme::Preference::for_user(isolated) else { return };
+    let changes = file.watch();
+    if let Some(name) = file.read() {
+        apply(&name, cx);
+    }
+    cx.set_global(SharedChoice(file.clone()));
+    let Ok(changes) = changes else { return };
+    // The subscription lives as long as the application. No timer or per-frame file access.
+    cx.spawn(async move |cx| {
+        while changes.changed().await {
+            if let Some(name) = file.read() {
+                cx.update(|cx| apply(&name, cx));
+            }
+        }
+    })
+    .detach();
+}
+
+struct SharedChoice(winx::theme::Preference);
+impl Global for SharedChoice {}
+
+/// Store the preference itself (including System), never the palette resolved from Windows.
+pub fn publish_choice(name: &str, cx: &App) -> std::io::Result<()> {
+    if let Some(shared) = cx.try_global::<SharedChoice>() {
+        shared.0.save(name)?;
+    }
+    Ok(())
 }
 
 /// One theme's palette as written in `tokens/themes.json`. Every field is required, so a theme that
@@ -246,7 +281,7 @@ pub fn set_contrast(colors: Option<&winx::accessibility::ContrastColors>, cx: &m
 
 const THEMES_JSON: &str = include_str!("../tokens/themes.json");
 
-/// All four palettes, parsed once from the embedded token file.
+/// All palettes, parsed once from the embedded token file.
 pub fn palettes() -> &'static BTreeMap<ThemeId, Palette> {
     static PALETTES: OnceLock<BTreeMap<ThemeId, Palette>> = OnceLock::new();
     PALETTES.get_or_init(|| match serde_json::from_str(THEMES_JSON) {

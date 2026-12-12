@@ -251,6 +251,9 @@ impl RenderOnce for Checkbox {
             .text_color(if quiet { p.subtle.hsla() } else { p.fg.hsla() })
             .child(mark)
             .children((!self.label_hidden).then_some(self.label));
+        if self.label_hidden {
+            el = el.min_w(px(24.)).justify_center();
+        }
         if can_toggle {
             el = el.group(MARK_GROUP);
         }

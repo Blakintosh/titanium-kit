@@ -67,6 +67,9 @@ pub struct TreeNode {
     pub suffix: Option<SharedString>,
     pub favourite: bool,
     pub selected: bool,
+    /// Optional selection checkbox, with a reason when selection is locked.
+    pub selection_box: bool,
+    pub selection_locked: Option<SharedString>,
     /// The category dot before the title.
     pub kind: Option<Kind>,
     /// Nesting level; each level indents [`INDENT`].
@@ -144,6 +147,14 @@ impl TreeNode {
         self.favourite = favourite;
         self
     }
+    /// A separate hit target for adding or removing this row without a modifier. The box reflects
+    /// `selected` and emits the same toggle event as Ctrl+click. Space toggles it when focused.
+    pub fn selection_box(mut self, locked: Option<SharedString>) -> Self {
+        self.selection_box = true;
+        self.selection_locked = locked;
+        self
+    }
+
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -708,13 +719,26 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
             with_menu(header_row(index, group, on_cursor, ctx.row_height, &look, &p).on_click(emit(TreeEvent::ToggleGroup { index })), menu)
         }
         row @ (TreeRow::Item { .. } | TreeRow::Node(_)) => {
-            let TreeNode { key, title, subtitle, suffix, favourite, selected, kind, depth, glyph, icon, code, derived, match_range, cells, italic, tag, changed, problem, chevron, chevron_gap } = match row {
+            let TreeNode { key, title, subtitle, suffix, favourite, selected, kind, depth, glyph, icon, code, derived, match_range, cells, italic, tag, changed, problem, chevron, chevron_gap, selection_box, selection_locked } = match row {
                 TreeRow::Item { key, title, subtitle, favourite, selected, cells } => {
                     TreeNode { key, title, subtitle, favourite, selected, cells, ..Default::default() }
                 }
                 TreeRow::Node(node) => node,
                 _ => return div().into_any_element(),
             };
+            let check = selection_box.then(|| {
+                let toggle = emit(TreeEvent::Select { index, toggle: true, range: false });
+                let check = crate::controls::Checkbox::new(SharedString::from(format!("select:{key}")), title.clone(), selected)
+                    .label_hidden()
+                    .on_toggle(move |_, window, cx| {
+                        cx.stop_propagation();
+                        toggle(&ClickEvent::default(), window, cx);
+                    });
+                match selection_locked {
+                    Some(reason) => check.disabled(reason),
+                    None => check,
+                }
+            });
             let first = first_column(&title, match_range, Lead { favourite, kind, glyph, icon, code, derived }, suffix, subtitle, italic, tag, selected, &look, &p);
             let mut el = div()
                 .id(SharedString::from(format!("p:{key}")))
@@ -737,6 +761,7 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
                 .border_color(gpui_kit::transparent_black())
                 .children(chevron.map(|collapsed| chevron_button(index, collapsed, emit(TreeEvent::ToggleGroup { index }), &p)))
                 .children((chevron.is_none() && chevron_gap).then(|| div().flex_none().w(px(16.))))
+                .children(check)
                 .child(first)
                 .children(cells.into_iter().zip(widths.iter()).map(|(cell, w)| div().flex_none().w(px(*w)).child(render_cell(cell, cx))))
                 .children((changed || problem).then(|| marks(Marks { changed, problem, ..Marks::default() }, &look, &p)));
@@ -988,6 +1013,15 @@ fn keyboard<S: TreeSource>(
             "end" => Some(count - 1),
             "pagedown" => Some(at.map_or(0, |a| (a + page).min(count - 1))),
             "pageup" => Some(at.map_or(0, |a| a.saturating_sub(page))),
+            "space" => {
+                let Some(index) = at else { return };
+                let row = source.read(cx).row(index, cx);
+                if !matches!(row, Some(TreeRow::Node(n)) if n.selection_box && n.selection_locked.is_none()) {
+                    return;
+                }
+                step(TreeEvent::Select { index, toggle: true, range: false }, window, cx);
+                None
+            }
             "right" | "left" | "enter" => {
                 let Some(a) = at else { return };
                 let row = source.read(cx).row(a, cx);
