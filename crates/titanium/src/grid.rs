@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Hsla, Rgba, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, UniformListScrollHandle, Window, div, px, uniform_list,
+    AnyElement, Hsla, Rgba, App, ElementId, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, RenderOnce, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, UniformListScrollHandle, Window, div, px, uniform_list,
 };
 
 use crate::hscroll::{HScroll, HScrollBar};
@@ -179,6 +179,7 @@ pub struct DataGrid {
     on_row_double_click: Option<RowHandler>,
     menu: Option<MenuSource>,
     buffer: f32,
+    editing: Option<(usize, usize)>,
 }
 
 impl DataGrid {
@@ -216,6 +217,7 @@ impl DataGrid {
             menu: None,
             // Columns this far either side of the pane are built too, so a sideways scroll shows them at once.
             buffer: widest.max(240.),
+            editing: None,
         }
     }
 
@@ -304,6 +306,32 @@ impl DataGrid {
         self.empty = Some(message.into());
         self
     }
+
+    /// The cell (row, column) whose editor is open: an in-place field the `cell` closure returns for it. The grid
+    /// gives that element the cell's whole width (a field sizes to its text otherwise) and keeps a left press in it
+    /// to itself, so the row under it never starts a click: `on_row_click` would select the row, or close the editor
+    /// the press was aimed at. The cell's fill is not drawn while it edits. Chase finds it as `#cell-editor-{row}-{col}`.
+    pub fn editing(mut self, cell: Option<(usize, usize)>) -> Self {
+        self.editing = cell;
+        self
+    }
+}
+
+/// The open editor of cell (`r`, `c`) ([`DataGrid::editing`]): the cell's width and height, its control stretched
+/// across, and a left press that goes no further (the control under the pointer has had it first).
+fn edit_host(r: usize, c: usize, editor: AnyElement) -> AnyElement {
+    div()
+        .id(SharedString::from(format!("cell-editor-{r}-{c}")))
+        .test_support()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .flex()
+        .flex_col()
+        .justify_center()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(editor)
+        .into_any_element()
 }
 
 impl RenderOnce for DataGrid {
@@ -327,7 +355,7 @@ impl RenderOnce for DataGrid {
         // The scrolling part of a row (or the header): the cells in view, shifted by the offset.
         let strip = Rc::new({
             let range = range.clone();
-            move |cells: Vec<AnyElement>, names: Option<(usize, &Name, Option<&Marks>, &App)>, fills: Option<(&Fills, bool)>| {
+            move |cells: Vec<AnyElement>, names: Option<(usize, &Name, Option<&Marks>, &App)>, fills: Option<(&Fills, bool)>, editing: Option<usize>| {
                 let mut inner =
                     div().flex().flex_row().flex_none().h_full().ml(px(-offset)).child(div().flex_none().w(px(before)));
                 for (cell, c) in cells.into_iter().zip(range.clone()) {
@@ -345,8 +373,9 @@ impl RenderOnce for DataGrid {
                         .border_r_1()
                         .border_color(hairline);
                     let help = mark.problem.clone();
+                    // The cell being edited shows its editor, never a fill over it.
                     let fill = match (names, fills) {
-                        (Some((r, _, _, cx)), Some((f, selected))) => f(r, c, cx).map(|fill| (fill, selected, r)),
+                        (Some((r, _, _, cx)), Some((f, selected))) if editing != Some(c) => f(r, c, cx).map(|fill| (fill, selected, r)),
                         _ => None,
                     };
                     // A fill with text replaces the cell's element; a fill without text keeps it (its button, its
@@ -430,7 +459,7 @@ impl RenderOnce for DataGrid {
                     .min_w_0()
                     .h_full()
                     .overflow_hidden()
-                    .child(strip(header_cells, None, None))
+                    .child(strip(header_cells, None, None, None))
                     .child(crate::hscroll::measure(scroll.clone(), content)),
             );
 
@@ -454,6 +483,7 @@ impl RenderOnce for DataGrid {
             let marks = self.marks.clone();
             let fills = self.fills.clone();
             let (on_click, on_double) = (self.on_row_click.clone(), self.on_row_double_click.clone());
+            let editing = self.editing;
             let row_height = self.row_height;
             let range = range.clone();
             // A selected row: the accent wash and a 3 px bar at its left edge (the bar is what reaches 3:1 in every
@@ -463,8 +493,15 @@ impl RenderOnce for DataGrid {
             let list = uniform_list("grid-rows", self.rows, move |rows, window, cx| {
                 rows.map(|r| {
                     let first = lead.as_ref().map_or_else(|| div().into_any_element(), |l| l(r, window, cx));
+                    let editing_col = editing.filter(|(er, _)| *er == r).map(|(_, ec)| ec);
                     let cells: Vec<AnyElement> = match &cell {
-                        Some(f) => range.clone().map(|c| f(r, c, window, cx)).collect(),
+                        Some(f) => range
+                            .clone()
+                            .map(|c| {
+                                let element = f(r, c, window, cx);
+                                if editing_col == Some(c) { edit_host(r, c, element) } else { element }
+                            })
+                            .collect(),
                         None => range.clone().map(|_| div().into_any_element()).collect(),
                     };
                     let mut row = div()
@@ -496,7 +533,7 @@ impl RenderOnce for DataGrid {
                         });
                     }
                     row.child(lead_cell(first))
-                        .child(div().flex_1().min_w_0().h_full().overflow_hidden().child(strip(cells, names.as_ref().map(|n| (r, n, marks.as_ref(), &*cx)), fills.as_ref().map(|f| (f, is_selected)))))
+                        .child(div().flex_1().min_w_0().h_full().overflow_hidden().child(strip(cells, names.as_ref().map(|n| (r, n, marks.as_ref(), &*cx)), fills.as_ref().map(|f| (f, is_selected)), editing_col)))
                         .into_any_element()
                 })
                 .collect()
