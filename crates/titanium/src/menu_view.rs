@@ -6,6 +6,10 @@
 //! - an item stays invocable for UI Automation: it never sets an aria selected state, so AccessKit gives it Invoke;
 //! - a submenu line opens on a click, so it has an action for UI Automation too;
 //! - Enter or a click on an element line that has a `confirm` handler runs it and leaves the menu open.
+//!
+//! A menu never runs off the window. One taller than the room it has scrolls (the wheel, its scroll bar, and the
+//! keyboard, which keeps the highlighted line in view): under a menu bar or a drop-down button that room is what is
+//! below the trigger; anywhere else (a right-click, a submenu) it is the window's height, and the menu moves up to fit.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -17,8 +21,8 @@ use gpui_kit::{
     Action, Anchor, AnyElement, App, AppContext as _, Bounds, ClickEvent, Context, DismissEvent, Element, ElementId, Entity,
     EventEmitter, FocusHandle, Focusable, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, InteractiveElement,
     IntoElement, KeyBinding, Keystroke, LayoutId, MouseButton, MouseDownEvent, ParentElement, Pixels, Point, Position, Render,
-    Role, SharedString, StatefulInteractiveElement, Style, StyleRefinement, Styled, Subscription, WeakEntity, Window, anchored,
-    deferred, div, px,
+    Role, ScrollEvent, ScrollHandle, SharedString, StatefulInteractiveElement, Style, StyleRefinement, Styled, Subscription,
+    WeakEntity, Window, anchored, deferred, div, px,
 };
 
 use crate::elevation::{Elevate as _, Elevation};
@@ -33,6 +37,20 @@ const HEADER: f32 = 24.;
 pub(crate) const INSET: f32 = 4.;
 /// The submenu's first line lines up with the line it hangs from: back by the rim and the inset.
 const SUB_SHIFT: f32 = 1. + INSET;
+/// A separator line's height: its hairline and the space either side.
+const SEPARATOR: f32 = 1. + 3. * 2.;
+/// The gap between lines.
+const GAP: f32 = 1.;
+/// The surface's rim, one side.
+const RIM: f32 = 1.;
+/// Room kept clear of the scroll bar on a menu that scrolls, so it never covers a shortcut or a chevron.
+const SCROLLBAR_ROOM: f32 = 10.;
+/// How far a menu keeps from the window's edges (as the menu bar and right-click menus are snapped).
+const WINDOW_MARGIN: f32 = 8.;
+/// How far below its trigger a menu drops (the menu bar's `top_1`, a drop-down's `mt`).
+const DROP: f32 = 4.;
+/// Under a trigger with less room below than this, a menu takes the window's height and moves up instead.
+const MIN_ROOM_BELOW: f32 = 6. * (LINE + GAP) + 2. * (INSET + RIM);
 
 const CONTEXT: &str = "TiMenu";
 
@@ -63,9 +81,18 @@ pub(crate) struct MenuView {
     submenu: Option<(usize, Entity<MenuView>)>,
     /// Which side and how far in the open submenu hangs, worked out from where this menu sits in the window.
     sub_anchor: (Anchor, Pixels),
+    /// The lines' box as drawn: what shows of it, not the whole of a menu that scrolls.
     bounds: Bounds<Pixels>,
     /// A press inside this area (the trigger that opened the menu) is not "outside": the trigger handles it itself.
     keep_area: Option<Rc<Cell<Bounds<Pixels>>>>,
+    /// What the menu drops below (a menu bar, a drop-down button): it gets the room under that.
+    under: Option<Rc<Cell<Bounds<Pixels>>>>,
+    /// The lines scroll in this when the menu is taller than its room.
+    scroll: ScrollHandle,
+    /// The tallest the surface may be, as last drawn.
+    room: Pixels,
+    /// The lines' full height as last measured (`None` until drawn): whether the menu scrolls.
+    natural: Option<Pixels>,
     priority: usize,
     _subs: Vec<Subscription>,
 }
@@ -91,12 +118,16 @@ impl MenuView {
             sub_anchor: (Anchor::TopLeft, px(0.)),
             bounds: Bounds::default(),
             keep_area: None,
+            under: None,
+            scroll: ScrollHandle::new(),
+            room: px(0.),
+            natural: None,
             priority: PRIORITY,
             _subs: Vec::new(),
         }
     }
 
-    /// Builds a menu entity and gives it the keyboard.
+    /// Builds a menu entity and gives it the keyboard. `keep_area` is the trigger: a menu drops below it.
     pub(crate) fn open(
         entries: Rc<Vec<MenuEntry>>,
         action_context: Option<FocusHandle>,
@@ -106,11 +137,71 @@ impl MenuView {
     ) -> Entity<MenuView> {
         let menu = cx.new(|cx| {
             let mut menu = MenuView::new(entries, action_context, window, cx);
+            menu.under = keep_area.clone();
             menu.keep_area = keep_area;
             menu
         });
         menu.focus_handle(cx).focus(window, cx);
         menu
+    }
+
+    /// The menu drops below `area` (where a menu bar was drawn), so it gets the room under it rather than sliding up
+    /// over it.
+    pub(crate) fn hang_under(&mut self, area: Rc<Cell<Bounds<Pixels>>>) {
+        self.under = Some(area);
+    }
+
+    /// The tallest the surface may be in `window`: below the trigger it drops from when there is a fair room there,
+    /// otherwise the window's height less its margins (the menu then moves up as far as it needs).
+    fn room(&self, window: &Window) -> Pixels {
+        let height = window.viewport_size().height;
+        let margin = px(WINDOW_MARGIN) + window.client_inset().unwrap_or(px(0.));
+        let whole = (height - margin * 2.).max(px(LINE + 2. * (INSET + RIM)));
+        let below = self
+            .under
+            .as_ref()
+            .map(|area| area.get())
+            .filter(|area| area.size.height > px(0.))
+            .map(|area| height - margin - area.bottom() - px(DROP));
+        match below {
+            Some(below) if below >= px(MIN_ROOM_BELOW) => below.min(whole),
+            _ => whole,
+        }
+    }
+
+    /// The lines' height worked out from their kinds, for the first frame, before they have been measured. A line
+    /// an app draws itself counts as one line; the measured height takes over from the next frame.
+    fn estimated_height(&self) -> Pixels {
+        let last = self.entries.len().saturating_sub(1);
+        let lines = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(ix, e)| !(*ix == last && matches!(e, MenuEntry::Separator)))
+            .map(|(_, e)| match e {
+                MenuEntry::Separator => SEPARATOR,
+                MenuEntry::Header(_) => HEADER,
+                MenuEntry::Item { .. } | MenuEntry::Element { .. } | MenuEntry::Submenu { .. } => LINE,
+            });
+        // Each line and the gap after it, less the last line's gap.
+        let height = lines.fold(2. * INSET - GAP, |height, line| height + line + GAP);
+        px(height.max(2. * INSET))
+    }
+
+    /// Whether the lines, `natural` tall, need to scroll in `room`.
+    fn scrolls(natural: Pixels, room: Pixels) -> bool {
+        natural + px(2. * RIM) > room + px(0.5)
+    }
+
+    /// Notes the lines' box and full height as drawn. False when the frame was drawn on a guess (the first one) or
+    /// with a room that has since been measured (a drop-down's trigger is placed after the menu is laid out), and
+    /// that changes the menu's height: it has to be drawn again.
+    fn measure(&mut self, scrolled: bool, window: &Window) -> bool {
+        self.bounds = self.scroll.bounds();
+        let natural = self.scroll.max_offset().y + self.bounds.size.height;
+        self.natural = Some(natural);
+        let room = self.room(window);
+        Self::scrolls(natural, room) == scrolled && (!scrolled || (room - self.room).abs() < px(0.5))
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -135,8 +226,14 @@ impl MenuView {
         self.action_context.clone().or_else(|| self.parent.as_ref()?.upgrade()?.read(cx).context(cx))
     }
 
+    fn is_submenu_line(&self, ix: usize) -> bool {
+        matches!(self.entries.get(ix), Some(MenuEntry::Submenu { .. }))
+    }
+
     fn select(&mut self, ix: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selected == ix {
+        // The same line again changes nothing, unless it is a submenu line whose submenu was closed (by the wheel).
+        let reopen = ix.is_some_and(|i| self.is_submenu_line(i)) && self.submenu.is_none();
+        if self.selected == ix && !reopen {
             return;
         }
         self.selected = ix;
@@ -164,6 +261,15 @@ impl MenuView {
         cx.notify();
     }
 
+    /// Closes the open submenu, keeping the highlight on its line; the keyboard comes back here if the submenu had it.
+    fn close_submenu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((_, child)) = self.submenu.take() else { return };
+        if child.focus_handle(cx).contains_focused(window, cx) {
+            self.focus.focus(window, cx);
+        }
+        cx.notify();
+    }
+
     fn move_by(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let clickable: Vec<usize> = self.entries.iter().enumerate().filter(|(_, e)| Self::clickable(e)).map(|(i, _)| i).collect();
         if clickable.is_empty() {
@@ -176,6 +282,9 @@ impl MenuView {
             (Some(at), false) => clickable.iter().rev().copied().find(|i| *i < at).unwrap_or(*clickable.last().unwrap_or(&0)),
         };
         self.select(Some(next), window, cx);
+        // The keyboard's line is always in view: a menu that scrolls moves it the least it needs. The lines are the
+        // scroller's children in order (only a trailing separator is left out), so a line's index is its child's.
+        self.scroll.scroll_to_item(next);
     }
 
     fn select_up(&mut self, _: &SelectUp, window: &mut Window, cx: &mut Context<Self>) {
@@ -190,7 +299,7 @@ impl MenuView {
 
     /// Right on a submenu line enters it. Elsewhere the key goes on to the menu bar, which moves along its names.
     fn select_right(&mut self, _: &SelectRight, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sub_anchor.0 == Anchor::TopLeft || self.sub_anchor.0 == Anchor::BottomLeft {
+        if self.sub_anchor.0 == Anchor::TopLeft {
             if self.enter_submenu(window, cx) {
                 return;
             }
@@ -203,7 +312,7 @@ impl MenuView {
     }
 
     fn select_left(&mut self, _: &SelectLeft, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sub_anchor.0 == Anchor::TopRight || self.sub_anchor.0 == Anchor::BottomRight {
+        if self.sub_anchor.0 == Anchor::TopRight {
             if self.enter_submenu(window, cx) {
                 return;
             }
@@ -216,6 +325,13 @@ impl MenuView {
     }
 
     fn enter_submenu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // A submenu line whose submenu the wheel closed opens again first.
+        if self.submenu.is_none()
+            && let Some(at) = self.selected
+            && self.is_submenu_line(at)
+        {
+            self.select(Some(at), window, cx);
+        }
         let Some((_, child)) = self.submenu.clone() else { return false };
         child.update(cx, |child, cx| {
             child.select(None, window, cx);
@@ -288,15 +404,16 @@ impl MenuView {
         self.dismiss(&Cancel, window, cx);
     }
 
+    /// A submenu hangs to the right of its line, or to the left near the window's right edge. It always hangs down
+    /// from its line: a menu fits the window now, and a submenu too tall for the room below its line is moved up as
+    /// far as it needs (as Windows does), scrolling if it is taller than the window.
     fn submenu_side(&mut self, window: &Window) {
         let b = self.bounds;
-        let (anchor, left) = if px(500.) + b.origin.x > window.bounds().size.width {
+        self.sub_anchor = if px(500.) + b.origin.x > window.viewport_size().width {
             (Anchor::TopRight, -px(16.))
         } else {
             (Anchor::TopLeft, b.size.width - px(8.))
         };
-        let near_bottom = b.origin.y + b.size.height > window.bounds().size.height;
-        self.sub_anchor = if near_bottom { (anchor.other_side_along(gpui_kit::Axis::Vertical), left) } else { (anchor, left) };
     }
 
     fn binding(&self, action: &dyn Action, window: &Window, cx: &App) -> Option<SharedString> {
@@ -364,7 +481,25 @@ impl Render for MenuView {
         let last = self.entries.len().saturating_sub(1);
         let entries = self.entries.clone();
 
-        let mut items = div().id("items").flex().flex_col().p(px(INSET)).gap_y(px(1.)).min_w(px(160.)).max_w(px(500.));
+        // A menu taller than its room scrolls its lines inside the rim and shows a scroll bar, kept clear of the
+        // lines; a menu that fits is drawn exactly as before, at its natural width and height.
+        let room = self.room(window);
+        self.room = room;
+        let scrolls = Self::scrolls(self.natural.unwrap_or_else(|| self.estimated_height()), room);
+        let mut items = div()
+            .id("items")
+            .flex()
+            .flex_col()
+            .p(px(INSET))
+            .gap_y(px(GAP))
+            .min_w(px(160.))
+            .max_w(px(500.))
+            .max_h(room - px(2. * RIM))
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll);
+        if scrolls {
+            items = items.pr(px(INSET + SCROLLBAR_ROOM));
+        }
         for (ix, entry) in entries.iter().enumerate() {
             // The last line is dropped if it is a separator.
             if ix == last && matches!(entry, MenuEntry::Separator) {
@@ -376,6 +511,8 @@ impl Render for MenuView {
                 .test_support()
                 .role(Role::MenuItem)
                 .relative()
+                // A line keeps its height when the menu is shorter than its lines (it scrolls instead).
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .justify_between()
@@ -522,7 +659,6 @@ impl Render for MenuView {
                         && *open == ix
                     {
                         let (anchor, left) = self.sub_anchor;
-                        let bottom = matches!(anchor, Anchor::BottomLeft | Anchor::BottomRight);
                         row = row.child(
                             deferred(
                                 anchored()
@@ -532,7 +668,7 @@ impl Render for MenuView {
                                             .id("submenu")
                                             .test_support()
                                             .occlude()
-                                            .when_bottom(bottom)
+                                            .top(px(-SUB_SHIFT))
                                             .left(left)
                                             .child(child.clone()),
                                     )
@@ -546,6 +682,7 @@ impl Render for MenuView {
             };
             items = items.child(row);
         }
+        let bar = scrolls.then(|| crate::list::scrollbar_over(&self.scroll));
         div()
             .id("popup-menu")
             .test_support()
@@ -559,11 +696,27 @@ impl Render for MenuView {
             .on_action(cx.listener(Self::confirm))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| this.dismiss(&Cancel, window, cx)))
             .on_mouse_down_out(cx.listener(Self::mouse_down_out))
+            // The wheel over a menu is the menu's: the lines scroll (their own listener runs first), and nothing
+            // behind the menu or holding it (a list, a document view) moves, also at the ends of the range.
+            .on_scroll(cx.listener(|this, _: &ScrollEvent, window, cx| {
+                cx.stop_propagation();
+                // Scrolling moves the line an open submenu hangs from: close it, as Windows does.
+                if this.natural.is_some_and(|natural| Self::scrolls(natural, this.room)) {
+                    this.close_submenu(window, cx);
+                }
+            }))
             .elevated(Elevation::Popover, cx)
             .text_color(fg)
             .relative()
             .occlude()
-            .child(items.on_prepaint(move |bounds, _, cx| view.update(cx, |menu, _| menu.bounds = bounds)))
+            .child(items)
+            .children(bar.into_iter().flatten())
+            // Prepainted after the lines, so the scroll handle has their box and full height for this frame.
+            .on_prepaint(move |_, window, cx| {
+                if !view.update(cx, |menu, _| menu.measure(scrolls, window)) {
+                    window.request_animation_frame();
+                }
+            })
     }
 }
 
@@ -571,7 +724,6 @@ impl Render for MenuView {
 trait RowStyle: Sized {
     fn when_selected(self, selected: bool, bg: gpui_kit::Hsla, fg: gpui_kit::Hsla) -> Self;
     fn when_disabled(self, disabled: bool, subtle: gpui_kit::Hsla) -> Self;
-    fn when_bottom(self, bottom: bool) -> Self;
 }
 
 impl<T: Styled + InteractiveElement + Sized> RowStyle for T {
@@ -582,10 +734,6 @@ impl<T: Styled + InteractiveElement + Sized> RowStyle for T {
 
     fn when_disabled(self, disabled: bool, subtle: gpui_kit::Hsla) -> Self {
         if disabled { self.text_color(subtle).cursor_default() } else { self }
-    }
-
-    fn when_bottom(self, bottom: bool) -> Self {
-        if bottom { self.bottom(px(-SUB_SHIFT)) } else { self.top(px(-SUB_SHIFT)) }
     }
 }
 
@@ -949,7 +1097,7 @@ fn open_at(shared: &Rc<RefCell<Shared>>, entries: &MenuSource, position: Point<P
 mod tests {
     use std::cell::Cell;
 
-    use gpui_kit::TestAppContext;
+    use gpui_kit::{AppContext as _, TestAppContext};
 
     use super::*;
 
@@ -1035,5 +1183,159 @@ mod tests {
         })
         .expect("window");
         assert_eq!(dismissed.get(), 1, "closing a submenu closes the menu it hangs from");
+    }
+
+    // ── Menus taller than the window ──
+
+    /// A menu of `n` plain lines, with a submenu as the second line.
+    fn long(n: usize) -> Rc<Vec<MenuEntry>> {
+        let mut entries: Vec<MenuEntry> = (0..n).map(|i| MenuEntry::item(format!("Line {i}"), |_, _| {})).collect();
+        entries[1] = MenuEntry::submenu("More", vec![MenuEntry::item("Inner", |_, _| {})]);
+        Rc::new(entries)
+    }
+
+    /// The menu in an 800 × 600 window, in a 300 px column over a box that counts the wheel events reaching it.
+    struct Host {
+        menu: Entity<MenuView>,
+        wheel: Rc<Cell<u32>>,
+    }
+
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let wheel = self.wheel.clone();
+            div().size_full().on_scroll(move |_, _, _| wheel.set(wheel.get() + 1)).child(div().w(px(300.)).child(self.menu.clone()))
+        }
+    }
+
+    fn host(cx: &mut TestAppContext, entries: Rc<Vec<MenuEntry>>) -> gpui_kit::WindowHandle<Host> {
+        cx.update(|cx| crate::init(crate::theme::ThemeId::Graphite, cx));
+        let window = cx.open_window(gpui_kit::size(px(800.), px(600.)), |window, cx| {
+            let menu = cx.new(|cx| MenuView::new(entries, None, window, cx));
+            Host { menu, wheel: Rc::default() }
+        });
+        cx.run_until_parked();
+        window
+    }
+
+    fn wheel(cx: &mut TestAppContext, window: gpui_kit::WindowHandle<Host>, x: f32, y: f32, down: f32) {
+        window
+            .update(cx, |_, window, cx| {
+                let event = ScrollEvent {
+                    position: gpui_kit::point(px(x), px(y)),
+                    delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-down))),
+                    ..Default::default()
+                };
+                window.dispatch_event(gpui_kit::PlatformInput::Scroll(event), cx);
+            })
+            .expect("window");
+        cx.run_until_parked();
+    }
+
+    fn read<R>(cx: &mut TestAppContext, window: gpui_kit::WindowHandle<Host>, f: impl FnOnce(&MenuView) -> R) -> R {
+        window.update(cx, |host, _, cx| f(host.menu.read(cx))).expect("window")
+    }
+
+    fn close(a: Pixels, b: f32) -> bool {
+        (a - px(b)).abs() < px(0.5)
+    }
+
+    #[gpui_kit::test]
+    fn the_worked_out_height_matches_the_drawn_one(cx: &mut TestAppContext) {
+        // A header, items, a separator, an app's own line and a submenu line: what the first frame guesses is what
+        // layout gives, so a menu that fits is never drawn as one that scrolls, or the other way round.
+        cx.update(|cx| crate::init(crate::theme::ThemeId::Graphite, cx));
+        let window = cx.open_window(gpui_kit::size(px(800.), px(600.)), |window, cx| {
+            let menu = cx.new(|cx| MenuView::new(entries(&Rc::default(), &Rc::default()), None, window, cx));
+            Host { menu, wheel: Rc::default() }
+        });
+        cx.run_until_parked();
+        let (estimate, natural, shown, max) =
+            read(cx, window, |m| (m.estimated_height(), m.natural, m.scroll.bounds().size.height, m.scroll.max_offset().y));
+        let natural = natural.expect("measured once drawn");
+        assert!((estimate - natural).abs() < px(0.5), "worked out {estimate:?}, drawn {natural:?}");
+        assert!(close(shown, f32::from(natural)) && max < px(0.5), "a short menu shows all of itself and does not scroll");
+    }
+
+    #[gpui_kit::test]
+    fn a_menu_taller_than_the_window_fits_it_and_scrolls(cx: &mut TestAppContext) {
+        let window = host(cx, long(60));
+        let (shown, natural, max, line) = read(cx, window, |m| {
+            (m.scroll.bounds(), m.natural, m.scroll.max_offset().y, m.scroll.bounds_for_item(5).map(|b| b.size.height))
+        });
+        // 600 less an 8 px margin top and bottom, less the rim.
+        assert!(close(shown.size.height, 600. - 16. - 2.), "the lines show in the window's height: {shown:?}");
+        assert!(close(natural.expect("measured"), 2. * INSET + 60. * LINE + 59. * GAP), "the lines keep their full height");
+        assert!(max > px(1000.), "the rest scrolls: {max:?}");
+        assert!(line.is_some_and(|h| close(h, LINE)), "lines keep their height rather than squeezing in: {line:?}");
+    }
+
+    #[gpui_kit::test]
+    fn the_keyboard_scrolls_its_line_into_view(cx: &mut TestAppContext) {
+        let window = host(cx, long(60));
+        // Up from nothing wraps to the last line, far below the window.
+        window.update(cx, |host, window, cx| host.menu.update(cx, |m, cx| m.move_by(false, window, cx))).expect("window");
+        cx.run_until_parked();
+        let (selected, viewport, offset, line) =
+            read(cx, window, |m| (m.selected, m.scroll.bounds(), m.scroll.offset().y, m.scroll.bounds_for_item(59)));
+        assert_eq!(selected, Some(59));
+        let line = line.expect("the last line was laid out");
+        assert!(
+            line.top() + offset >= viewport.top() - px(0.5) && line.bottom() + offset <= viewport.bottom() + px(0.5),
+            "the last line is in view: {line:?} at {offset:?} in {viewport:?}"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn the_wheel_scrolls_the_menu_and_stops_there(cx: &mut TestAppContext) {
+        let window = host(cx, long(60));
+        wheel(cx, window, 100., 300., 200.);
+        let (offset, reached) = window.update(cx, |host, _, cx| (host.menu.read(cx).scroll.offset().y, host.wheel.get())).expect("window");
+        assert!(close(offset, -200.), "the lines moved up by the wheel's 200 px: {offset:?}");
+        assert_eq!(reached, 0, "nothing behind the menu or holding it saw the wheel");
+        // Beside the menu the wheel is the box's again.
+        wheel(cx, window, 500., 300., 200.);
+        assert_eq!(window.update(cx, |host, _, _| host.wheel.get()).expect("window"), 1);
+    }
+
+    #[gpui_kit::test]
+    fn the_wheel_closes_a_submenu_and_enter_opens_it_again(cx: &mut TestAppContext) {
+        let window = host(cx, long(60));
+        window.update(cx, |host, window, cx| host.menu.update(cx, |m, cx| m.select(Some(1), window, cx))).expect("window");
+        cx.run_until_parked();
+        assert!(read(cx, window, |m| m.submenu.is_some()), "pointing at More opens it");
+        // Over the scroll bar's strip, where no line is, so only the wheel acts.
+        wheel(cx, window, 290., 300., 100.);
+        let (open, selected) = read(cx, window, |m| (m.submenu.is_some(), m.selected));
+        assert!(!open, "scrolling moved More, so its submenu closed");
+        assert_eq!(selected, Some(1), "the highlight stays on More");
+        let child = window
+            .update(cx, |host, window, cx| {
+                host.menu.update(cx, |m, cx| {
+                    m.confirm(&Confirm { secondary: false }, window, cx);
+                    m.submenu.as_ref().map(|(_, child)| child.clone())
+                })
+            })
+            .expect("window")
+            .expect("Enter on More opens its submenu again");
+        assert_eq!(cx.update(|cx| child.read(cx).selected), Some(0), "and the keyboard enters it");
+    }
+
+    #[gpui_kit::test]
+    fn a_menu_under_a_trigger_gets_the_room_below_it(cx: &mut TestAppContext) {
+        let window = host(cx, long(3));
+        let trigger = Rc::new(Cell::new(Bounds::new(gpui_kit::point(px(40.), px(8.)), gpui_kit::size(px(46.), px(24.)))));
+        let (below, low) = window
+            .update(cx, |host, window, cx| {
+                host.menu.update(cx, |m, _| {
+                    m.hang_under(trigger.clone());
+                    let below = m.room(window);
+                    // A trigger near the window's foot leaves too little room: the menu takes the window's height.
+                    trigger.set(Bounds::new(gpui_kit::point(px(40.), px(540.)), gpui_kit::size(px(46.), px(24.))));
+                    (below, m.room(window))
+                })
+            })
+            .expect("window");
+        assert!(close(below, 600. - 8. - 32. - 4.), "below the bar, less the drop and the margin: {below:?}");
+        assert!(close(low, 600. - 16.), "the window less its margins: {low:?}");
     }
 }

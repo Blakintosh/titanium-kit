@@ -1,15 +1,16 @@
 //! Menus: `MenuButton` (a button that opens a menu) and `SplitButton` (an action plus a menu of modes).
 //! Entries come from the app's command catalogue, so labels, checks and disabled reasons match the palette.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::chrome_button::{ChromeButton, Size};
 use gpui_kit::base::actions::{SelectLeft, SelectRight};
-use gpui_kit::base::Selectable as _;
+use gpui_kit::base::{ElementExt as _, Selectable as _};
 use gpui_kit::{
-    Action, AnyElement, Anchor, App, AppContext as _, ClickEvent, Context, DismissEvent, ElementId, Entity, FocusHandle,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled,
-    Subscription, Window, anchored, deferred, div,
+    Action, AnyElement, Anchor, App, AppContext as _, Bounds, ClickEvent, Context, DismissEvent, ElementId, Entity, FocusHandle,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement as _, Styled, Subscription, Window, anchored, deferred, div,
 };
 
 use crate::button::{Button, ButtonKind};
@@ -339,6 +340,8 @@ pub struct MenuBarState {
     popup: Option<Entity<MenuView>>,
     /// What had focus before the first menu opened; it gets focus back when the bar closes.
     return_focus: Option<FocusHandle>,
+    /// Where the bar was drawn: a menu drops below it and gets the room under it.
+    bounds: Rc<Cell<Bounds<Pixels>>>,
     _dismissed: Option<Subscription>,
 }
 
@@ -411,6 +414,10 @@ impl RenderOnce for MenuBar {
             .on_action({
                 let state = state.clone();
                 move |_: &SelectRight, window, cx| state.update(cx, |s, cx| s.step(true, window, cx))
+            })
+            .on_prepaint({
+                let bounds = state.read(cx).bounds.clone();
+                move |drawn, _, _| bounds.set(drawn)
             });
         for (ix, (label, entries)) in self.menus.into_iter().enumerate() {
             let trigger = ChromeButton::new(SharedString::from(format!("menu-{}", label.to_lowercase())))
@@ -487,6 +494,9 @@ fn popup_for(
     // Shortcuts resolve against what had focus before the bar opened, also when this menu opened from another.
     let context = state.read(cx).return_focus.clone();
     let popup = MenuView::open(entries.clone(), context, None, window, cx);
+    // A long menu scrolls in the room below the bar rather than sliding up over it.
+    let bar = state.read(cx).bounds.clone();
+    popup.update(cx, |menu, _| menu.hang_under(bar));
     // Escape, a click outside or a chosen item dismisses the popup. The bar settles after the event: a press on a
     // menu name dismisses the popup too, and that press has already switched or closed the bar itself.
     let dismissed = window.subscribe(&popup, cx, {

@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use gpui_kit::base::{Scrollbar, ScrollbarHandle as _, ScrollbarMode};
+use gpui_kit::base::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement, IntoElement, StatefulInteractiveElement, ParentElement, RenderOnce, Role, SharedString, Styled,
     TestSupportExt, UniformListScrollHandle, Window, div, px, uniform_list,
@@ -34,22 +34,31 @@ pub(crate) fn with_marked_scrollbar(list: impl IntoElement, scroll: &UniformList
         .flex_1()
         .min_h(px(0.))
         .child(list)
-        .child(
-            div()
-                .id("scrollbar")
-                .absolute()
-                .top_0()
-                .right_0()
-                .bottom_0()
-                .w(px(10.))
-                .role(Role::ScrollBar)
-                .aria_label("Vertical scroll bar")
-                .aria_value(scroll_position(scroll))
-                .test_support(),
-        )
+        .child(scroll_track(scroll))
         // The marks sit on the track, under the thumb.
         .child(div().absolute().top_0().right_0().bottom_0().w(px(10.)).children(ticks))
         .child(Scrollbar::vertical(scroll).mode(ScrollbarMode::Always))
+}
+
+/// The track and thumb of [`with_scrollbar`] for a box that sizes itself (a menu): laid over the nearest `relative`
+/// parent, along its right edge. The parent keeps its content clear of the bar.
+pub(crate) fn scrollbar_over<H: ScrollbarHandle + Clone>(scroll: &H) -> [AnyElement; 2] {
+    [scroll_track(scroll).into_any_element(), Scrollbar::vertical(scroll).mode(ScrollbarMode::Always).into_any_element()]
+}
+
+/// The accessible track under the thumb: a `ScrollBar` valued at where the content is.
+fn scroll_track<H: ScrollbarHandle>(scroll: &H) -> impl IntoElement {
+    div()
+        .id("scrollbar")
+        .absolute()
+        .top_0()
+        .right_0()
+        .bottom_0()
+        .w(px(10.))
+        .role(Role::ScrollBar)
+        .aria_label("Vertical scroll bar")
+        .aria_value(scroll_position(scroll))
+        .test_support()
 }
 
 /// A mark on a list's scrollbar track: `at` is how far down the list (0 top, 1 bottom), drawn in `intent`'s colour
@@ -70,7 +79,7 @@ pub fn rows_per_page(scroll: &UniformListScrollHandle, row_height: f32) -> usize
 
 /// "fits" when every row is visible, otherwise how far down the list is: "120 of 1840 px". It reads the last
 /// frame's layout, which is what is on screen.
-fn scroll_position(scroll: &UniformListScrollHandle) -> SharedString {
+fn scroll_position<H: ScrollbarHandle>(scroll: &H) -> SharedString {
     let viewport = scroll.viewport_bounds().size.height;
     let content = scroll.content_size().height;
     let range = content - viewport;

@@ -35,6 +35,14 @@ that cost real time to find. Versions: written against gpui-pre 0.3.9 and gpui-k
 - **The binding a menu shows is the one registered last** for that action: register the preferred one last.
 - **Set the popup's `action_context`** to the focus from before the menu opened. A popup opened by hovering from
   another menu otherwise resolves bindings against the dead popup and shows none.
+- **`anchored()` and base's `Positioner` move a popup to fit the window but never shrink it.** The child is laid out
+  before it is placed, so a menu taller than the window is pushed up over its trigger and still runs off the bottom.
+  Cap its height from where it will open (the trigger's bounds from an earlier frame) and scroll the rest
+  (`MenuView::room`). A capped flex column also squeezes its children (GPUI's `flex_shrink` defaults to 1): give the
+  lines `flex_shrink_0`.
+- **The wheel isn't stopped by a scroller,** at the ends of its range or anywhere else: a popup that scrolls must
+  `on_scroll(.. cx.stop_propagation())` on its surface, or the list or view it is drawn over scrolls too. A
+  `deferred` child (a submenu) is drawn without the scroller's clip, at its row's scrolled offset.
 
 ## Inputs and dialogs
 
