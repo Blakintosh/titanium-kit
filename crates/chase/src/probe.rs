@@ -372,12 +372,22 @@ fn compact_path(path: &[gpui_kit::ElementId]) -> String {
         .filter(|s| {
             !s.contains("::")
                 && !s.contains(std::path::MAIN_SEPARATOR)
-                && !s.starts_with("view-")
-                && !matches!(s.as_str(), "root" | "fade-in" | "slide-down" | "slide-down-shadow" | "0")
-                && !s.starts_with("dialog-")
+                // Drop generated view and dialog numbers, keeping authored names such as
+                // dialog-primary so Save in a modal and Save on the toolbar can be distinguished.
+                && s.strip_prefix("view-").or_else(|| s.strip_prefix("dialog-")).is_none_or(|n| n.parse::<u64>().is_err())
+                && !matches!(s.as_str(), "root" | "fade-in" | "slide-down" | "slide-down-shadow" | "dialog-body" | "0")
         })
         .collect();
     parts.join("/")
+}
+
+#[cfg(all(test, feature = "inspect"))]
+#[test]
+fn compact_paths_keep_named_dialog_actions_and_view_controls() {
+    for id in ["dialog-primary", "dialog-secondary", "dialog-cancel", "view-settings"] {
+        let path = ["root", "view-391", "dialog", "dialog-0", "dialog-body", id].map(gpui_kit::ElementId::from);
+        assert_eq!(compact_path(&path), format!("dialog/{id}"));
+    }
 }
 
 /// Times `steps` scroll frames on the UI thread: dispatch the wheel event, then `Window::draw` (layout, prepaint,

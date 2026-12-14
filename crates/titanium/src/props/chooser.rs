@@ -6,7 +6,7 @@ use gpui_kit::{
 };
 
 use super::color::{parse_hex, to_hex};
-use super::scrub::{ScrubEvent, ScrubNumber};
+use super::scrub::{ScrubEvent, ScrubNumber, is_number};
 use crate::field::{TextField, TextInput, TextInputEvent, text_input};
 use crate::primitives::{hstack, text, vstack};
 use crate::slider::{Slider, SliderChange};
@@ -184,6 +184,35 @@ fn rgb8(rgba: [f32; 4]) -> [u8; 3] {
     [channel(rgba[0]), channel(rgba[1]), channel(rgba[2])]
 }
 
+/// A number typed into one of the chooser's boxes, read as the box reads numbers (`1,000` too), or `None` for text the box calls not a number.
+fn box_number(text: &str) -> Option<f32> {
+    #[allow(clippy::cast_possible_truncation)]
+    let v = is_number(text).then(|| text.trim().replace(',', "").parse::<f64>().ok()).flatten()? as f32;
+    Some(v)
+}
+
+/// What the Name box's text says against the colour `now`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum NameText {
+    /// Another colour (`now`'s alpha kept).
+    New([f32; 4]),
+    /// The colour's own name, in any spelling (`#ff8000`, `FF8000`).
+    Same,
+    /// Not a `#RRGGBB` name.
+    Invalid,
+}
+
+fn name_colour(text: &str, now: [f32; 4]) -> NameText {
+    match parse_hex(text) {
+        None => NameText::Invalid,
+        Some([r, g, b]) if rgb8([r, g, b, 1.]) == rgb8(now) => NameText::Same,
+        Some([r, g, b]) => NameText::New([r, g, b, now[3]]),
+    }
+}
+
+/// What [`ColorChooser::commit_pending`] says of text that is not a colour.
+const NAME_INVALID: &str = "The name must be a colour as #RRGGBB (six hex digits).";
+
 /// What a [`ColorChooser`] tells the app.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ChooserEvent {
@@ -320,24 +349,13 @@ impl ColorChooser {
                 let now = if this.hsl_mode && i == 3 { this.alpha_spin as f32 } else { f32::from(channel(this.rgba[i])) };
                 let v = match event {
                     ScrubEvent::Step { steps, .. } => now + *steps as f32,
-                    ScrubEvent::Commit(t) => match t.trim().parse::<f32>() {
-                        Ok(v) => v,
-                        Err(_) => return this.sync_fields(window, cx),
+                    ScrubEvent::Commit(t) => match box_number(t) {
+                        Some(v) => v,
+                        None => return this.sync_fields(window, cx),
                     },
                     ScrubEvent::Cancel => return,
                 };
-                if this.hsl_mode && i == 3 {
-                    // the alpha box is the app's: it hears the number and gives the positions back
-                    #[allow(clippy::cast_possible_truncation)]
-                    let v = (v.round() as i32).clamp(0, 255);
-                    this.alpha_spin = v;
-                    this.sync_fields(window, cx);
-                    cx.emit(HslEvent::AlphaSpin(v));
-                    return;
-                }
-                let mut rgba = this.rgba;
-                rgba[i] = (v.clamp(0., 255.).round()) / 255.;
-                this.take(rgba, false, true, window, cx);
+                this.number_edited(i, v, window, cx);
             }));
         }
         let hsv_numbers = [("H", 359.), ("S", 255.), ("V", 255.)].map(|(l, max)| {
@@ -353,9 +371,9 @@ impl ColorChooser {
                 let now = if this.hsv255 { [this.h255.h, this.h255.s, this.h255.v][i] } else { [this.qhsv.h.max(0), this.qhsv.s, this.qhsv.v][i] };
                 let v = match event {
                     ScrubEvent::Step { steps, .. } => now as f32 + *steps as f32,
-                    ScrubEvent::Commit(t) => match t.trim().parse::<f32>() {
-                        Ok(v) => v,
-                        Err(_) => return this.sync_fields(window, cx),
+                    ScrubEvent::Commit(t) => match box_number(t) {
+                        Some(v) => v,
+                        None => return this.sync_fields(window, cx),
                     },
                     ScrubEvent::Cancel => return,
                 };
@@ -364,11 +382,17 @@ impl ColorChooser {
         }
         let name = cx.new(|cx| text_input("#RRGGBB", window, cx));
         subs.push(cx.subscribe_in(&name, window, |this: &mut ColorChooser, input, event: &TextInputEvent, window, cx| {
-            if matches!(event, TextInputEvent::PressEnter { .. } | TextInputEvent::Blur) {
+            let left = matches!(event, TextInputEvent::Blur);
+            if left || matches!(event, TextInputEvent::PressEnter { .. }) {
                 let typed = input.read(cx).value().to_string();
-                match parse_hex(&typed) {
-                    Some([r, g, b]) => this.take([r, g, b, this.rgba[3]], false, true, window, cx),
-                    None => this.sync_fields(window, cx),
+                match name_colour(&typed, this.rgba) {
+                    NameText::New(rgba) => this.take(rgba, false, true, window, cx),
+                    // the colour's own name, perhaps spelt otherwise: shown as the chooser spells it, no change to report
+                    NameText::Same => this.sync_fields(window, cx),
+                    // Leaving the box puts the colour's name back, as a number box drops a non-number when it loses focus. Enter keeps the text to
+                    // be corrected, as a number box keeps a non-number open (and a dialog's OK, which hears the same Enter, says what is wrong).
+                    NameText::Invalid if left => this.sync_fields(window, cx),
+                    NameText::Invalid => {}
                 }
             }
         }));
@@ -398,9 +422,56 @@ impl ColorChooser {
         me
     }
 
-    /// The colour now (components 0–1).
+    /// The colour now (components 0–1). An app that reads it to accept a dialog calls [`ColorChooser::commit_pending`] first: text still being typed
+    /// into a box or the Name is not the colour until Enter or leaving the box takes it.
     pub fn rgba(&self) -> [f32; 4] {
         self.rgba
+    }
+
+    /// Takes what is still typed into the Name and the number boxes, as Enter there would, so that a dialog's OK (a click, or Enter heard by the
+    /// dialog before the box) accepts the colour the user sees. Each change is reported as Enter reports it ([`ChooserEvent::Change`], or
+    /// [`HslEvent::AlphaSpin`]). Text that is not a colour or a number changes nothing: it stays as typed (a number box stays open and marked) and the
+    /// `Err` says what is wrong, for the dialog to show while it stays open. Nothing typed is `Ok`.
+    pub fn commit_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Result<(), SharedString> {
+        let hue_max = if self.hsv255 { 255 } else { 359 };
+        let boxes: Vec<(Entity<ScrubNumber>, &'static str, i32)> = self
+            .numbers
+            .iter()
+            .cloned()
+            .zip(["R", "G", "B", "A"].map(|l| (l, 255)))
+            .chain(self.hsv_numbers.iter().cloned().zip([("H", hue_max), ("S", 255), ("V", 255)]))
+            .map(|(n, (label, max))| (n, label, max))
+            .collect();
+        // Everything is checked before anything is taken: a bad box leaves the colour as it was.
+        let mut typed = Vec::new();
+        for (k, (n, label, max)) in boxes.iter().enumerate() {
+            if let Some(text) = n.read(cx).typed_text(cx) {
+                let Some(v) = box_number(&text) else {
+                    // the box stays open with the text marked, as Enter leaves it
+                    let _ = n.update(cx, |n, cx| n.commit_typing(window, cx));
+                    return Err(format!("{label} must be a number from 0 to {max}.").into());
+                };
+                typed.push((k, v));
+            }
+        }
+        let name = if self.pane_layout { NameText::Same } else { name_colour(self.name.read(cx).value().as_ref(), self.rgba) };
+        if name == NameText::Invalid {
+            return Err(NAME_INVALID.into());
+        }
+        // The Name first: a box taken after it shows the colour, and the Name is rewritten to match.
+        if let NameText::New(rgba) = name {
+            self.take(rgba, false, true, window, cx);
+        }
+        for (k, v) in typed {
+            let n = boxes[k].0.clone();
+            n.update(cx, |n, cx| n.commit_typing(window, cx))?;
+            if k < 4 {
+                self.number_edited(k, v, window, cx);
+            } else {
+                self.hsv_edited(k - 4, v.round() as i32, window, cx);
+            }
+        }
+        Ok(())
     }
 
     /// Sets the colour (the app's; no event) and makes it the one shown as "was".
@@ -542,6 +613,22 @@ impl ColorChooser {
         self.rgba = rgba;
         self.sync_fields(window, cx);
         cx.emit(ChooserEvent::Change { rgba, continuous });
+    }
+
+    /// An R, G, B or A box was stepped or typed to `v`: the channel takes it (0–255, rounded). In HSL slider mode the alpha box is the app's: it hears
+    /// the number and gives the positions back.
+    fn number_edited(&mut self, i: usize, v: f32, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hsl_mode && i == 3 {
+            #[allow(clippy::cast_possible_truncation)]
+            let v = (v.round() as i32).clamp(0, 255);
+            self.alpha_spin = v;
+            self.sync_fields(window, cx);
+            cx.emit(HslEvent::AlphaSpin(v));
+            return;
+        }
+        let mut rgba = self.rgba;
+        rgba[i] = (v.clamp(0., 255.).round()) / 255.;
+        self.take(rgba, false, true, window, cx);
     }
 
     /// An H, S or V box was edited: the RGB follows through Qt's `fromHsv`.
@@ -728,8 +815,13 @@ impl Render for ColorChooser {
         }
         if self.save_button && !pane {
             let me = me.clone();
-            col = col.child(crate::button::Button::new(SharedString::from(format!("{id}-save")), "Save Custom Color").on_click(move |_, _, cx| {
-                me.update(cx, |this, cx| cx.emit(ChooserEvent::SaveCustom(this.rgba)));
+            col = col.child(crate::button::Button::new(SharedString::from(format!("{id}-save")), "Save Custom Color").on_click(move |_, window, cx| {
+                // what is still typed is the colour saved; text that is not a colour saves nothing and stays to be corrected
+                me.update(cx, |this, cx| {
+                    if this.commit_pending(window, cx).is_ok() {
+                        cx.emit(ChooserEvent::SaveCustom(this.rgba));
+                    }
+                });
             }));
         }
         col
@@ -899,6 +991,100 @@ mod tests {
             })
             .expect("window");
         assert!(log.borrow().iter().all(|e| matches!(e, Said::Chooser(ChooserEvent::Change { .. }))), "{:?}", log.borrow());
+    }
+
+    fn hsv255_chooser(cx: &mut gpui_kit::TestAppContext, start: [f32; 4]) -> gpui_kit::WindowHandle<ColorChooser> {
+        cx.update(|cx| crate::init(crate::theme::ThemeId::Graphite, cx));
+        cx.add_window(|window, cx| {
+            let mut c = ColorChooser::new("t", start, false, window, cx);
+            c.set_hsv255_mode(true, window, cx);
+            c
+        })
+    }
+
+    /// Lidar's Select Entity Color: `#ff8000` typed into the Name and Set clicked (or Enter, which the dialog hears before the box) left the lamp white,
+    /// because the Name is only taken on Enter or blur, which reach the chooser after the dialog has read `rgba`. `commit_pending` takes it at once.
+    /// Breaks if: typed Name text is not the colour after `commit_pending`, the change is not reported, or the boxes do not follow.
+    #[gpui_kit::test]
+    fn commit_pending_takes_a_name_still_being_typed(cx: &mut gpui_kit::TestAppContext) {
+        let window = hsv255_chooser(cx, [1., 1., 1., 1.]);
+        let chooser = window.root(cx).expect("root");
+        let (log, _subs) = heard(&chooser, cx);
+        window
+            .update(cx, |c, window, cx| {
+                c.name.update(cx, |i, cx| i.set_value("#ff8000", window, cx));
+                assert_eq!(c.rgba(), [1., 1., 1., 1.], "typing alone is not the colour");
+                assert_eq!(c.commit_pending(window, cx), Ok(()));
+                let [r, g, b, a] = c.rgba();
+                assert_eq!(([r, g, b].map(channel), a), ([255, 128, 0], 1.));
+                assert_eq!(c.hsv255(), Hsv255::from_rgb8([255, 128, 0]), "the boxes follow the name");
+                assert_eq!(c.name.read(cx).value().to_string(), "#FF8000", "the name is shown as the chooser spells it");
+                assert_eq!(c.commit_pending(window, cx), Ok(()), "nothing left to take");
+            })
+            .expect("window");
+        cx.run_until_parked();
+        assert!(matches!(log.borrow()[..], [Said::Chooser(ChooserEvent::Change { continuous: false, .. })]), "one change: {:?}", log.borrow());
+    }
+
+    /// A number box still open with a number typed is taken as Enter takes it; a box or a Name that is not a number or a colour changes nothing, stays as
+    /// typed and says why. Breaks if: a typed box is lost, a bad box or name changes the colour or is wiped, or the error does not name the field.
+    #[gpui_kit::test]
+    fn commit_pending_takes_typed_boxes_and_refuses_bad_text_keeping_it(cx: &mut gpui_kit::TestAppContext) {
+        let window = hsv255_chooser(cx, [1., 1., 1., 1.]);
+        window
+            .update(cx, |c, window, cx| {
+                let g = c.numbers[1].clone();
+                g.update(cx, |n, cx| n.begin_typing(Some("64"), window, cx));
+                assert_eq!(c.commit_pending(window, cx), Ok(()));
+                assert_eq!(c.rgba().map(channel), [255, 64, 255, 255]);
+                assert!(!g.read(cx).is_typing(), "the box is closed on its new number");
+                assert_eq!(g.read(cx).value().to_string(), "64");
+
+                let v = c.hsv_numbers[2].clone();
+                v.update(cx, |n, cx| n.begin_typing(Some("12x"), window, cx));
+                assert_eq!(c.commit_pending(window, cx), Err("V must be a number from 0 to 255.".into()));
+                assert!(v.read(cx).is_typing(), "a bad box stays open to be corrected");
+                assert_eq!(c.rgba().map(channel), [255, 64, 255, 255], "and changes nothing");
+                v.update(cx, |n, cx| n.discard_typing(window, cx));
+
+                c.name.update(cx, |i, cx| i.set_value("#ff80zz", window, cx));
+                assert_eq!(c.commit_pending(window, cx), Err(NAME_INVALID.into()));
+                assert_eq!(c.name.read(cx).value().to_string(), "#ff80zz", "the bad name stays as typed");
+                assert_eq!(c.rgba().map(channel), [255, 64, 255, 255]);
+            })
+            .expect("window");
+    }
+
+    /// The Name box's own Enter and blur: a colour is taken either way; text that is not one stays on Enter (as a number box keeps a non-number open, and
+    /// as a dialog's OK refuses it) and is put back when the box is left (as a number box drops a non-number on blur). Retyping the colour's own name
+    /// reports no change. Breaks if: Enter wipes bad text, blur keeps it, or an unchanged name sends a change.
+    #[gpui_kit::test]
+    fn the_name_keeps_bad_text_on_enter_and_restores_the_colour_on_blur(cx: &mut gpui_kit::TestAppContext) {
+        let window = hsv255_chooser(cx, [1., 1., 1., 1.]);
+        let chooser = window.root(cx).expect("root");
+        let (log, _subs) = heard(&chooser, cx);
+        let name = window.update(cx, |c, _, _| c.name.clone()).expect("window");
+        let say = |text: &'static str, event: TextInputEvent, cx: &mut gpui_kit::TestAppContext| {
+            window
+                .update(cx, |_, window, cx| {
+                    name.update(cx, |i, cx| {
+                        i.set_value(text, window, cx);
+                        cx.emit(event);
+                    });
+                })
+                .expect("window");
+            cx.run_until_parked();
+        };
+        let enter = || TextInputEvent::PressEnter { secondary: false, shift: false };
+        say("#ff80zz", enter(), cx);
+        assert_eq!(name.read_with(cx, |i, _| i.value().to_string()), "#ff80zz", "Enter keeps bad text");
+        say("#ff80zz", TextInputEvent::Blur, cx);
+        assert_eq!(name.read_with(cx, |i, _| i.value().to_string()), "#FFFFFF", "leaving the box puts the colour's name back");
+        say("#ffffff", enter(), cx);
+        assert!(log.borrow().is_empty(), "the colour's own name is no change: {:?}", log.borrow());
+        say("#ff8000", enter(), cx);
+        assert_eq!(chooser.read_with(cx, |c, _| c.rgba().map(channel)), [255, 128, 0, 255]);
+        assert_eq!(log.borrow().len(), 1, "{:?}", log.borrow());
     }
 
     #[test]

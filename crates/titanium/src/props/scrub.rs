@@ -530,8 +530,35 @@ impl ScrubNumber {
         true
     }
 
+    /// Ends typing as Enter would, for an app that acts on the field's value now: a dialog's OK pressed while the box still has the caret. The number
+    /// typed comes back for the app to apply itself (a [`ScrubEvent::Commit`] reaches subscribers only after the current update, after the OK has read
+    /// the old value), and no event is sent. Nothing typed, or the value retyped, is `Ok(None)` and closes the editor. Text that isn't a number keeps
+    /// the editor open and marked as Enter does, and is `Err` with the field's message.
+    pub fn commit_typing(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Result<Option<SharedString>, SharedString> {
+        if !self.typing {
+            return Ok(None);
+        }
+        let text = self.input.read(cx).value().trim().to_string();
+        let changed = !text.is_empty() && text != self.value.as_ref();
+        if changed && !is_number(&text) && !(self.list_paste && text.contains(',')) {
+            self.invalid = true;
+            cx.notify();
+            return Err(NOT_A_NUMBER.into());
+        }
+        let caret_here = self.input.read(cx).focus_handle(cx).is_focused(window);
+        self.typing = false;
+        self.invalid = false;
+        self.reopen = false;
+        if caret_here {
+            // the box keeps the focus the closed editor had, as Esc leaves it
+            self.focus.focus(window, cx);
+        }
+        cx.notify();
+        Ok(changed.then(|| SharedString::from(text)))
+    }
+
     /// Opens the text box: with the value selected, or with `first` typed in its place.
-    fn begin_typing(&mut self, first: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn begin_typing(&mut self, first: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         if self.disabled.is_some() {
             return;
         }
@@ -1094,6 +1121,36 @@ mod tests {
         s.press(0.);
         assert_eq!(s.move_to(20., ScrubSpeed::Fine), None);
         assert_eq!(s.move_to(40., ScrubSpeed::Fine), Some(1.));
+    }
+
+    /// A dialog's OK takes what is still typed: `commit_typing` hands the number back at once and sends no event (a `Commit` would arrive after the OK
+    /// had read the old value). Breaks if: the typed number is lost, the editor stays open after a good number, text that isn't a number closes the
+    /// editor or reaches the app, or the call sends an event as well.
+    #[gpui_kit::test]
+    fn commit_typing_hands_back_the_typed_number_now_and_keeps_bad_text_open(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| crate::init(crate::theme::ThemeId::Graphite, cx));
+        let window = cx.add_window(|window, cx| ScrubNumber::new("R", "10", window, cx));
+        let field = window.root(cx).expect("root");
+        let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let log = heard.clone();
+        let _sub = cx.update(|cx| cx.subscribe(&field, move |_, e: &ScrubEvent, _| log.borrow_mut().push(e.clone())));
+        window
+            .update(cx, |n, window, cx| {
+                assert_eq!(n.commit_typing(window, cx), Ok(None), "not typing: nothing to take");
+                n.begin_typing(Some("128"), window, cx);
+                assert_eq!(n.commit_typing(window, cx), Ok(Some("128".into())));
+                assert!(!n.is_typing(), "a number closes the editor");
+                n.begin_typing(Some("12x"), window, cx);
+                assert_eq!(n.commit_typing(window, cx), Err(NOT_A_NUMBER.into()));
+                assert!(n.is_typing() && n.invalid, "text that isn't a number stays open and marked, as Enter leaves it");
+                n.discard_typing(window, cx);
+                n.begin_typing(None, window, cx);
+                assert_eq!(n.commit_typing(window, cx), Ok(None), "the value itself, untouched, is nothing to take");
+                assert!(!n.is_typing());
+            })
+            .expect("window");
+        cx.run_until_parked();
+        assert!(heard.borrow().is_empty(), "the caller applies the number; no event as well: {:?}", heard.borrow());
     }
 
     #[test]

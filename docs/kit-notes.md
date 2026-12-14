@@ -25,6 +25,10 @@ that cost real time to find. Versions: written against gpui-pre 0.3.9 and gpui-k
 
 ## Menus
 
+- **Anchor a submenu to its row in the current layout.** Entering a submenu can open a second submenu before the first
+  has a measured width. Inherit the action context on creation so an absent context never requires reading a parent
+  during its own update.
+
 - **`AppMenuBar` only takes action-based `OwnedMenu`s.** Closure menus need their own bar (Titanium's `MenuBar`);
   copy its pattern: one state for which menu is open, `on_hover` switches while one is open.
 - **An open `PopupMenu` passes Left/Right on** (`cx.propagate()`) when there's no submenu to enter or leave; catch
@@ -45,6 +49,10 @@ that cost real time to find. Versions: written against gpui-pre 0.3.9 and gpui-k
   `deferred` child (a submenu) is drawn without the scroller's clip, at its row's scrolled offset.
 
 ## Inputs and dialogs
+
+- **Read pending edits on acceptance.** A primary action can run before a text field blurs. Call
+  `ColorChooser::commit_pending` or `ScrubNumber::commit_typing` first. Keep the dialog open on error and show the
+  reason. The number control returns the pending text to apply without scheduling a second change.
 
 - **`InputState::set_value` emits no `Change`.** Subscribers won't hear it. `replace_all` keeps undo.
 - **`clean_on_escape` always swallows Escape, even when empty,** so a dialog wouldn't close. Toggle it with the

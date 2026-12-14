@@ -79,7 +79,8 @@ pub(crate) struct MenuView {
     previous_focus: Option<FocusHandle>,
     parent: Option<WeakEntity<MenuView>>,
     submenu: Option<(usize, Entity<MenuView>)>,
-    /// Which side and how far in the open submenu hangs, worked out from where this menu sits in the window.
+    /// Which side the open submenu hangs on, worked out from where this menu sits in the window, and how far out
+    /// from its line's edge on that side.
     sub_anchor: (Anchor, Pixels),
     /// The lines' box as drawn: what shows of it, not the whole of a menu that scrolls.
     bounds: Bounds<Pixels>,
@@ -222,10 +223,6 @@ impl MenuView {
         }
     }
 
-    fn context(&self, cx: &App) -> Option<FocusHandle> {
-        self.action_context.clone().or_else(|| self.parent.as_ref()?.upgrade()?.read(cx).context(cx))
-    }
-
     fn is_submenu_line(&self, ix: usize) -> bool {
         matches!(self.entries.get(ix), Some(MenuEntry::Submenu { .. }))
     }
@@ -249,7 +246,9 @@ impl MenuView {
         {
             let entries = Rc::new(entries.clone());
             let parent = cx.entity().downgrade();
-            let (context, priority) = (self.context(cx), self.priority + 1);
+            // A child inherits the action context when it opens, including an absent context.
+            // Reading back through the parent here can re-enter a menu that is opening this whole chain.
+            let (context, priority) = (self.action_context.clone(), self.priority + 1);
             let child = cx.new(|cx| {
                 let mut child = MenuView::new(entries, context, window, cx);
                 child.parent = Some(parent);
@@ -407,19 +406,24 @@ impl MenuView {
     /// A submenu hangs to the right of its line, or to the left near the window's right edge. It always hangs down
     /// from its line: a menu fits the window now, and a submenu too tall for the room below its line is moved up as
     /// far as it needs (as Windows does), scrolling if it is taller than the window.
+    ///
+    /// The distance is from the line's own edge, which is laid out with the line, never from this menu's width as last
+    /// drawn: that is nothing before the menu's first frame, and a submenu can open before it (a click or Enter on a
+    /// submenu line whose own first line is a submenu opens both at once). Out past the line's inset and the lines'
+    /// inset, as before, so the submenu's surface clears this one's rim.
     fn submenu_side(&mut self, window: &Window) {
         let b = self.bounds;
         self.sub_anchor = if px(500.) + b.origin.x > window.viewport_size().width {
-            (Anchor::TopRight, -px(16.))
+            (Anchor::TopRight, -px(2. * INSET))
         } else {
-            (Anchor::TopLeft, b.size.width - px(8.))
+            (Anchor::TopLeft, px(2. * INSET))
         };
     }
 
-    fn binding(&self, action: &dyn Action, window: &Window, cx: &App) -> Option<SharedString> {
+    fn binding(&self, action: &dyn Action, window: &Window) -> Option<SharedString> {
         let find = |handle: &FocusHandle| window.highest_precedence_binding_for_action_in(action, handle);
         let binding = self
-            .context(cx)
+            .action_context
             .as_ref()
             .and_then(find)
             .or_else(|| find(&self.focus))
@@ -604,7 +608,7 @@ impl Render for MenuView {
                     } else {
                         None
                     };
-                    let key = keys.as_ref().and_then(|a| self.binding(a.as_ref(), window, cx));
+                    let key = keys.as_ref().and_then(|a| self.binding(a.as_ref(), window));
                     let mono = Text::MonoSmall.metrics().3;
                     let text = match detail {
                         Some(detail) => div()
@@ -659,22 +663,30 @@ impl Render for MenuView {
                         && *open == ix
                     {
                         let (anchor, left) = self.sub_anchor;
+                        // Hung to the right, it also clears the scroll bar's strip beside the line.
+                        let left = if anchor == Anchor::TopLeft && scrolls { left + px(SCROLLBAR_ROOM) } else { left };
+                        // The anchor is a point on the line's own edge (its right one, or its left one when the
+                        // submenu hangs to the left), placed by this frame's layout.
+                        let edge = div().absolute().top(px(0.)).size(px(0.));
+                        let edge = if anchor == Anchor::TopLeft { edge.right(px(0.)) } else { edge.left(px(0.)) };
                         row = row.child(
-                            deferred(
-                                anchored()
-                                    .anchor(anchor)
-                                    .child(
-                                        div()
-                                            .id("submenu")
-                                            .test_support()
-                                            .occlude()
-                                            .top(px(-SUB_SHIFT))
-                                            .left(left)
-                                            .child(child.clone()),
-                                    )
-                                    .snap_to_window_with_margin(px(4.)),
-                            )
-                            .with_priority(self.priority + 1),
+                            edge.child(
+                                deferred(
+                                    anchored()
+                                        .anchor(anchor)
+                                        .child(
+                                            div()
+                                                .id("submenu")
+                                                .test_support()
+                                                .occlude()
+                                                .top(px(-SUB_SHIFT))
+                                                .left(left)
+                                                .child(child.clone()),
+                                        )
+                                        .snap_to_window_with_margin(px(4.)),
+                                )
+                                .with_priority(self.priority + 1),
+                            ),
                         );
                     }
                     row.into_any_element()
@@ -1337,5 +1349,97 @@ mod tests {
             .expect("window");
         assert!(close(below, 600. - 8. - 32. - 4.), "below the bar, less the drop and the margin: {below:?}");
         assert!(close(low, 600. - 16.), "the window less its margins: {low:?}");
+    }
+
+    // ── A submenu that opens in the same press as the menu it hangs from ──
+
+    /// Textures > Texture Browser > View Options in Lidar: a click (or Enter) on View Options enters its submenu on its
+    /// first line, Lighting, which is a submenu too, so Lighting's submenu opens in the same press, before View
+    /// Options' submenu has ever been laid out.
+    fn view_options(fake: &Rc<Cell<u32>>, icon_mode: &Rc<Cell<u32>>) -> Rc<Vec<MenuEntry>> {
+        let (fake, icon_mode) = (fake.clone(), icon_mode.clone());
+        Rc::new(vec![
+            MenuEntry::item("Show All", |_, _| {}),
+            MenuEntry::submenu(
+                "View Options",
+                vec![
+                    MenuEntry::submenu(
+                        "Lighting",
+                        vec![
+                            MenuEntry::item("Fake", move |_, _| fake.set(fake.get() + 1)),
+                            MenuEntry::item("Morning", |_, _| {}),
+                            MenuEntry::item("Day", |_, _| {}),
+                        ],
+                    ),
+                    MenuEntry::item("Icon Mode", move |_, _| icon_mode.set(icon_mode.get() + 1)),
+                    MenuEntry::item("Model Display", |_, _| {}),
+                ],
+            ),
+        ])
+    }
+
+    /// A click as the platform delivers one: the move, the press and the release all land before the next frame.
+    fn click(cx: &mut TestAppContext, window: gpui_kit::WindowHandle<Host>, at: Point<Pixels>) {
+        window
+            .update(cx, |_, window, cx| {
+                let to = gpui_kit::MouseMoveEvent { position: at, ..Default::default() };
+                let down = MouseDownEvent { position: at, button: MouseButton::Left, click_count: 1, ..Default::default() };
+                let up = gpui_kit::MouseUpEvent { position: at, button: MouseButton::Left, click_count: 1, ..Default::default() };
+                window.dispatch_event(gpui_kit::PlatformInput::MouseMove(to), cx);
+                window.dispatch_event(gpui_kit::PlatformInput::MouseDown(down), cx);
+                window.dispatch_event(gpui_kit::PlatformInput::MouseUp(up), cx);
+            })
+            .expect("window");
+        cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn a_submenu_opened_with_its_menu_hangs_beside_it_and_leaves_its_lines_to_the_pointer(cx: &mut TestAppContext) {
+        let (fake, icon_mode) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let window = host(cx, view_options(&fake, &icon_mode));
+        let (options, lighting) = window
+            .update(cx, |host, window, cx| {
+                let options = host.menu.update(cx, |m, cx| {
+                    m.select(Some(1), window, cx);
+                    m.confirm(&Confirm { secondary: false }, window, cx);
+                    m.submenu.as_ref().expect("a click on View Options opens it").1.clone()
+                });
+                // Check before returning from the event. The test window can paint on return.
+                let menu = options.read(cx);
+                assert_eq!(menu.selected, Some(0), "the keyboard enters View Options on Lighting");
+                assert_eq!(menu.bounds, Bounds::default(), "View Options has not been laid out yet");
+                let lighting = menu.submenu.as_ref().expect("highlighting Lighting opens its submenu in the same press").1.clone();
+                (options, lighting)
+            })
+            .expect("window");
+
+        let (lines, rows, sub, sub_first) = cx.update(|cx| {
+            let (options, lighting) = (options.read(cx), lighting.read(cx));
+            let rows: Vec<Bounds<Pixels>> = (0..3).map(|ix| options.scroll.bounds_for_item(ix).expect("laid out")).collect();
+            (options.bounds, rows, lighting.scroll.bounds(), lighting.scroll.bounds_for_item(0).expect("laid out"))
+        });
+        assert!(lines.size.width > px(0.), "View Options was drawn: {lines:?}");
+        // Beside View Options' lines and clear of its rim, as a submenu of a menu drawn before is (layout rounds, so
+        // within a pixel); over them is where it landed on the width View Options did not have yet.
+        let gap = sub.left() - lines.right();
+        assert!(
+            gap >= px(0.) && gap <= px(INSET + RIM + 1.),
+            "Lighting's submenu hangs beside View Options on its first frame: {sub:?} beside {lines:?}"
+        );
+        assert!(
+            (sub_first.top() - rows[0].top()).abs() <= px(1.),
+            "its first line lines up with Lighting: {sub_first:?} by {:?}",
+            rows[0]
+        );
+
+        // The pointer reaches the lines the user sees: a press on Lighting is Lighting's (it enters its submenu), not
+        // the line of the submenu that was drawn over it.
+        click(cx, window, rows[0].center());
+        assert_eq!(fake.get(), 0, "the press on Lighting ran nothing in its submenu");
+        let (on, entered) = cx.update(|cx| (options.read(cx).selected, lighting.read(cx).selected));
+        assert_eq!((on, entered), (Some(0), Some(0)), "Lighting stays highlighted and the click entered its submenu");
+        // And a line Lighting's submenu covered runs when pressed.
+        click(cx, window, rows[1].center());
+        assert_eq!((icon_mode.get(), fake.get()), (1, 0), "a press on Icon Mode runs Icon Mode");
     }
 }
