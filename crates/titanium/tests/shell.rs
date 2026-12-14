@@ -2,6 +2,8 @@
 //! handling, and the chip search field's Backspace, Esc and Down. Each runs a real component in a headless window.
 #![allow(clippy::expect_used)] // a failed setup should stop the test with its reason
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -13,18 +15,17 @@ use gpui_kit::{
 use titanium::prelude::*;
 use titanium::theme::ThemeId;
 
-fn open<V: Render>(cx: &mut TestAppContext, build: impl FnOnce(&mut Window, &mut gpui_kit::App) -> Entity<V>) -> AnyWindowHandle {
+fn open<V: Render>(cx: &mut TestAppContext, build: impl FnOnce(&mut Window, &mut gpui_kit::App) -> Entity<V> + 'static) -> AnyWindowHandle {
     cx.update(|cx| titanium::init(ThemeId::Graphite, cx));
-    cx.update(|cx| {
+    common::opened(cx, |cx| {
         let bounds = gpui_kit::Bounds { origin: gpui_kit::Point::default(), size: size(px(700.), px(300.)) };
-        let (window, _) = gpui_kit::open_window(
+        gpui_kit::open_window(
             gpui_kit::WindowOptions { window_bounds: Some(gpui_kit::WindowBounds::Windowed(bounds)), ..Default::default() },
             cx,
             build,
         )
-        .expect("open test window");
-        window
     })
+    .0
 }
 
 fn middle_click(window: &mut Window, at: ElementSnapshot, cx: &mut gpui_kit::App) {
@@ -125,13 +126,14 @@ impl Render for Chips {
 fn chips_backspace_escape_and_down_report_to_the_app(cx: &mut TestAppContext) {
     let events = Rc::new(RefCell::new(Vec::new()));
     let sink = events.clone();
-    let mut input = None;
-    let window = open(cx, |window, cx| {
+    let input = Rc::new(RefCell::new(None));
+    let keep = input.clone();
+    let window = open(cx, move |window, cx| {
         let state = cx.new(|cx| text_input("Name, or type: gdt: prop: is:", window, cx));
-        input = Some(state.clone());
+        *keep.borrow_mut() = Some(state.clone());
         cx.new(|_| Chips { input: state, events: sink })
     });
-    let input = input.expect("input");
+    let input = input.borrow_mut().take().expect("input");
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         let names: Vec<_> = (0..2).map(|i| window.find(("chip-remove", i as usize)).label().map(str::to_string)).collect();

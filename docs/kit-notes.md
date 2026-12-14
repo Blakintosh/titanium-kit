@@ -1,7 +1,7 @@
 # GPUI and GPUI Kit: notes from building on them
 
 What the API index (`cargo xtask kit-index`, then `rg -i <word> rust/target/kit-index/`) can't tell you: behaviour
-that cost real time to find. Versions: written against gpui-pre 0.3.9 and gpui-kit 0.7.3; the kit is now on gpui-pre 0.3.10 and gpui-kit 0.8.1, so a note about Kit's component layer may no longer apply. Each note says what happens, then what to do.
+that cost real time to find. Versions: written against gpui-pre 0.3.9 and gpui-kit 0.7.3; the kit is now on gpui-kit 1.0.0 and official gpui 0.3.0, so a note about Kit's component layer may no longer apply. Each note says what happens, then what to do.
 
 ## Focus and keyboard
 
@@ -140,5 +140,5 @@ that cost real time to find. Versions: written against gpui-pre 0.3.9 and gpui-k
 - **Cargo's `paths` override reaches the kit's own worktrees.** `J:\Github\.cargo\config.toml` swaps in the main checkout's
   crates for the same-named ones in a kit worktree, so a worktree's inter-crate edges (`titanium` to `winx`) build against
   the main checkout, and `cargo metadata` fails once a manifest differs. Run cargo from a folder outside `J:\Github` with a
-  scratch `.cargo/config.toml` holding only `build-dir`, and `--manifest-path` at the worktree (and `cargo +1.95.0`, since
+  scratch `.cargo/config.toml` holding only `build-dir`, and `--manifest-path` at the worktree (and `cargo +1.100.0`, since
   the folder has no `rust-toolchain.toml`).

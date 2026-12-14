@@ -245,7 +245,7 @@ fn quote(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// Finds the pinned gpui-pre, gpui-pre-macros and gpui-base sources through `cargo metadata` and reads their methods.
+/// Finds the pinned gpui, gpui-macros and gpui-base sources through `cargo metadata` and reads their methods.
 fn gpui_styled(root: &Path) -> anyhow::Result<GpuiStyled> {
     let packages = metadata_packages(root)?;
     let find = |name: &str| -> anyhow::Result<Option<(String, PathBuf)>> {
@@ -264,11 +264,10 @@ fn gpui_styled(root: &Path) -> anyhow::Result<GpuiStyled> {
         let path = dir.join(file);
         std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))
     };
-    let (pre_version, pre_dir) = find("gpui-pre")?.ok_or_else(|| anyhow!("the workspace doesn't depend on gpui-pre"))?;
-    let (macros_version, macros_dir) =
-        find("gpui-pre-macros")?.ok_or_else(|| anyhow!("the workspace doesn't depend on gpui-pre-macros"))?;
+    let (pre_version, pre_dir) = find("gpui")?.ok_or_else(|| anyhow!("the workspace doesn't depend on gpui"))?;
+    let (macros_version, macros_dir) = find("gpui-macros")?.ok_or_else(|| anyhow!("the workspace doesn't depend on gpui-macros"))?;
     let mut traits = vec![styled::styled(&read(&pre_dir, "src/styled.rs")?, &read(&macros_dir, "src/styles.rs")?)?];
-    let mut versions = format!("gpui-pre {pre_version} (gpui-pre-macros {macros_version})");
+    let mut versions = format!("gpui {pre_version} (gpui-macros {macros_version})");
     if let Some((base_version, base_dir)) = find("gpui-base")? {
         traits.push(styled::styled_ext(&read(&base_dir, "src/styled.rs")?)?);
         write!(versions, " and gpui-base {base_version}")?;

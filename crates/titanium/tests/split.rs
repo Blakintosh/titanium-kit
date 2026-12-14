@@ -1,6 +1,8 @@
 //! `VerticalSplit`'s seam: the app reads it as it moves and puts it back.
 #![allow(clippy::expect_used)] // a failed setup should stop the test with its reason
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -38,7 +40,7 @@ fn the_seam_is_reported_when_dragged_and_restored_when_asked(cx: &mut TestAppCon
     let sink = seen.clone();
     let host = Rc::new(RefCell::new(None));
     let keep = host.clone();
-    let window = cx.update(|cx| {
+    let window = common::opened(cx, |cx| {
         let bounds = gpui_kit::Bounds { origin: gpui_kit::Point::default(), size: size(px(400.), px(600.)) };
         gpui_kit::open_window(
             gpui_kit::WindowOptions { window_bounds: Some(gpui_kit::WindowBounds::Windowed(bounds)), ..Default::default() },
@@ -49,9 +51,8 @@ fn the_seam_is_reported_when_dragged_and_restored_when_asked(cx: &mut TestAppCon
                 entity
             },
         )
-        .expect("open test window")
-        .0
-    });
+    })
+    .0;
     let host = host.borrow().clone().expect("host");
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);

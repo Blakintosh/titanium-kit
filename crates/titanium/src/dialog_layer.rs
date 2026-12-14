@@ -362,13 +362,6 @@ impl Entrance {
     }
 }
 
-impl IntoElement for Entrance {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for Entrance {
     type RequestLayoutState = ();
     type PrepaintState = ();

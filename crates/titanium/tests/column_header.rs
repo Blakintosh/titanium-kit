@@ -1,6 +1,8 @@
 //! `ColumnHeader`'s handles report the width a drag takes a column to, and a `ListRow` with a title width keeps its trailing cell under the next column.
 #![allow(clippy::expect_used)] // a failed setup should stop the test with its reason
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -28,16 +30,15 @@ fn a_drag_on_a_handle_reports_the_clamped_width_and_the_row_follows_the_widths(c
     cx.update(|cx| titanium::init(ThemeId::Graphite, cx));
     let seen = Rc::new(RefCell::new(Vec::new()));
     let sink = seen.clone();
-    let window = cx.update(|cx| {
+    let window = common::opened(cx, |cx| {
         let bounds = gpui_kit::Bounds { origin: gpui_kit::Point::default(), size: size(px(500.), px(200.)) };
         gpui_kit::open_window(
             gpui_kit::WindowOptions { window_bounds: Some(gpui_kit::WindowBounds::Windowed(bounds)), ..Default::default() },
             cx,
             move |_, cx| cx.new(|_| Host { seen: sink }),
         )
-        .expect("open test window")
-        .0
-    });
+    })
+    .0;
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         let handle = window.find("hdr-handle-0").bounds().center();

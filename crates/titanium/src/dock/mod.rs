@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyView, AnyWindowHandle, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Point, Pixels, SharedString, Subscription,
+    AnyView, AnyWindowHandle, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Point, Pixels, SharedString, Subscription, Task,
     WeakEntity, Window,
 };
 use serde::{Deserialize, Serialize};
@@ -251,11 +251,22 @@ pub struct Dock {
     /// The window the dock is drawn in; floating windows act on the dock through it.
     window: AnyWindowHandle,
     floats: Vec<Float>,
+    /// Floating windows asked for and not open yet (a window opens asynchronously): the panes each will hold, so a
+    /// pane on its way to a window still counts as shown and is not floated twice.
+    opening: Vec<Opening>,
+    opened: u64,
     homes: HashMap<String, Home>,
     options: DockOptions,
     /// The main area and every floating window refuse moves ([`Dock::set_locked`]).
     locked: bool,
     _subscriptions: Vec<Subscription>,
+}
+
+/// A floating window on its way: asked for, not open yet. Dropping it cancels the window.
+struct Opening {
+    serial: u64,
+    panels: Vec<PanelId>,
+    _adopting: Task<()>,
 }
 
 impl EventEmitter<DockEvent> for Dock {}
@@ -281,6 +292,8 @@ impl Dock {
             area,
             window: window.window_handle(),
             floats: Vec::new(),
+            opening: Vec::new(),
+            opened: 0,
             homes: HashMap::new(),
             options,
             locked: false,
@@ -314,7 +327,12 @@ impl Dock {
 
     /// Whether the pane is in the dock or one of its floating windows.
     pub fn is_shown(&self, panel: PanelId, cx: &App) -> bool {
-        self.area.read(cx).panel(panel).is_some() || self.floats.iter().any(|f| f.holds(panel, cx))
+        self.area.read(cx).panel(panel).is_some() || self.floats.iter().any(|f| f.holds(panel, cx)) || self.is_opening(panel)
+    }
+
+    /// Whether the pane is going into a floating window that has not opened yet.
+    fn is_opening(&self, panel: PanelId) -> bool {
+        self.opening.iter().any(|o| o.panels.contains(&panel))
     }
 
     /// Shows `pane`: brings it forward if it is already shown, else puts it back where it was last (its home), else
@@ -327,6 +345,9 @@ impl Dock {
         }
         if let Some(float) = self.floats.iter().find(|f| f.holds(id, cx)) {
             float.bring_forward(id, cx);
+            return;
+        }
+        if self.is_opening(id) {
             return;
         }
         let name = pane.panel_name(cx).to_owned();
@@ -473,15 +494,37 @@ impl Dock {
             home.floating = Some(at);
         }
         let dock = cx.entity().downgrade();
-        let id = SharedString::from(format!("{}-float-{}", self.id, self.floats.len()));
-        match Float::open(id, dock, panes, at, &self.options, cx) {
-            Ok(float) => {
-                float.set_locked(self.locked, cx);
-                self.floats.push(float);
-            }
-            Err(error) => report(&format!("titanium::dock: could not open a floating window: {error:#}")),
-        }
-        cx.emit(DockEvent::Changed);
+        let panels = panes.iter().map(|p| p.panel_id(cx)).collect();
+        let id = self.next_float_id();
+        let opening = Float::open(id, dock, panes, at, &self.options, cx);
+        self.adopt(panels, opening, "open", cx);
+    }
+
+    /// The element id of the next floating window.
+    fn next_float_id(&mut self) -> SharedString {
+        self.opened += 1;
+        SharedString::from(format!("{}-float-{}", self.id, self.opened - 1))
+    }
+
+    /// Keeps the floating window once it is open, locked as the dock is, and says the layout changed. Until then
+    /// `panels` count as shown.
+    fn adopt(&mut self, panels: Vec<PanelId>, opening: Task<anyhow::Result<Float>>, doing: &'static str, cx: &mut Context<Self>) {
+        let serial = self.opened;
+        let adopting = cx.spawn(async move |dock, cx| {
+            let opened = opening.await;
+            let _ = dock.update(cx, |dock, cx| {
+                dock.opening.retain(|o| o.serial != serial);
+                match opened {
+                    Ok(float) => {
+                        float.set_locked(dock.locked, cx);
+                        dock.floats.push(float);
+                    }
+                    Err(error) => report(&format!("titanium::dock: could not {doing} a floating window: {error:#}")),
+                }
+                cx.emit(DockEvent::Changed);
+            });
+        });
+        self.opening.push(Opening { serial, panels, _adopting: adopting });
     }
 
     /// A floating window closed by its own close button: its panes close, remembering they floated there.
@@ -529,17 +572,14 @@ impl Dock {
         for float in std::mem::take(&mut self.floats) {
             float.close(cx);
         }
+        // A window still on its way belongs to the layout being replaced.
+        self.opening.clear();
         for saved in snapshot.floats {
             let at = FloatHome { origin: saved.origin, size: saved.size };
             let dock = cx.entity().downgrade();
-            let id = SharedString::from(format!("{}-float-{}", self.id, self.floats.len()));
-            match Float::open_saved(id, dock, saved.area, at, &self.options, cx) {
-                Ok(float) => {
-                    float.set_locked(self.locked, cx);
-                    self.floats.push(float);
-                }
-                Err(error) => report(&format!("titanium::dock: could not restore a floating window: {error:#}")),
-            }
+            let id = self.next_float_id();
+            let opening = Float::open_saved(id, dock, saved.area, at, &self.options, cx);
+            self.adopt(Vec::new(), opening, "restore", cx);
         }
         Ok(())
     }

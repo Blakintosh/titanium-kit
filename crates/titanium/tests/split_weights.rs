@@ -1,6 +1,8 @@
 //! `VerticalSplit::weights`: the seam starts at the top pane's share of the split's own height and follows the split when it grows.
 #![allow(clippy::expect_used)] // a failed setup should stop the test with its reason
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -30,7 +32,7 @@ fn the_seam_sits_at_the_weights_share_of_the_measured_height_and_follows_a_resiz
     let seam_handle = handle.clone();
     let host = Rc::new(RefCell::new(None));
     let keep = host.clone();
-    let window = cx.update(|cx| {
+    let window = common::opened(cx, |cx| {
         let bounds = gpui_kit::Bounds { origin: gpui_kit::Point::default(), size: size(px(400.), px(800.)) };
         gpui_kit::open_window(
             gpui_kit::WindowOptions { window_bounds: Some(gpui_kit::WindowBounds::Windowed(bounds)), ..Default::default() },
@@ -41,9 +43,8 @@ fn the_seam_sits_at_the_weights_share_of_the_measured_height_and_follows_a_resiz
                 entity
             },
         )
-        .expect("open test window")
-        .0
-    });
+    })
+    .0;
     let host = host.borrow().clone().expect("host");
     for _ in 0..4 {
         cx.update_window(window, |_, window, cx| window.render_frame(cx)).expect("window");

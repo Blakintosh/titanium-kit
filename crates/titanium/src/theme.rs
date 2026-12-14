@@ -446,32 +446,34 @@ fn sync_base(id: ThemeId, cx: &mut App) {
         .with_enter(enter)
         .with_exit(exit)
         .with_appear(Transition::new(Duration::from_millis(1000)).ease(|t: f32| 1. - (1. - t).powi(4)));
-    let theme = BaseTheme {
-        appearance: if dark { ThemeAppearance::Dark } else { ThemeAppearance::Light },
-        tokens,
-        scrollbar: ScrollbarTheme::new()
-            .with_mode(ScrollbarMode::Hover)
-            .with_motion(
-                ScrollbarMotion::default()
-                    .with_idle(Duration::from_secs(2))
-                    .with_enter(Duration::from_millis(300))
-                    .with_exit(Duration::from_millis(500))
-                    .with_expand(Duration::from_millis(300))
-                    .with_entrance(ScrollbarEntrance::Fade)
-                    .with_thumb_hover_entrance(ScrollbarEntrance::SlideAndFade),
-            )
-            .with_styles(
-                ScrollbarStyles::default()
-                    .track(|s| s.bg(track))
-                    .track_hover(|s| s.bg(track))
-                    .track_active(|s| s.bg(track).border_color(border))
-                    .thumb(|s| s.bg(thumb).radius(radius))
-                    .thumb_hover(|s| s.bg(thumb_hover).radius(radius))
-                    .thumb_active(|s| s.bg(thumb_hover).radius(radius)),
-            ),
-        resizable: ResizableTheme { handle: Some(border), active_handle: Some(drag) },
-        plot: PlotTheme::new().with_motion(plot),
-    };
+    let mut resizable = ResizableTheme::default();
+    resizable.handle = Some(border);
+    resizable.active_handle = Some(drag);
+    let mut theme = BaseTheme::default();
+    theme.appearance = if dark { ThemeAppearance::Dark } else { ThemeAppearance::Light };
+    theme.tokens = tokens;
+    theme.scrollbar = ScrollbarTheme::new()
+        .with_mode(ScrollbarMode::Hover)
+        .with_motion(
+            ScrollbarMotion::default()
+                .with_idle(Duration::from_secs(2))
+                .with_enter(Duration::from_millis(300))
+                .with_exit(Duration::from_millis(500))
+                .with_expand(Duration::from_millis(300))
+                .with_entrance(ScrollbarEntrance::Fade)
+                .with_thumb_hover_entrance(ScrollbarEntrance::SlideAndFade),
+        )
+        .with_styles(
+            ScrollbarStyles::default()
+                .track(|s| s.bg(track))
+                .track_hover(|s| s.bg(track))
+                .track_active(|s| s.bg(track).border_color(border))
+                .thumb(|s| s.bg(thumb).radius(radius))
+                .thumb_hover(|s| s.bg(thumb_hover).radius(radius))
+                .thumb_active(|s| s.bg(thumb_hover).radius(radius)),
+        );
+    theme.resizable = resizable;
+    theme.plot = PlotTheme::new().with_motion(plot);
     cx.set_global(theme);
     crate::tokens::motion::sync(cx);
 }

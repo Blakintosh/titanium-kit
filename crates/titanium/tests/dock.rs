@@ -3,6 +3,8 @@
 //! pointer dispatch (a frame between moves).
 #![allow(clippy::expect_used, clippy::panic)] // a failed setup should stop the test with its reason
 
+mod common;
+
 use std::rc::Rc;
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -65,9 +67,9 @@ fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Host>) {
     cx.update(|cx| titanium::init(ThemeId::Graphite, cx));
     let host = Rc::new(RefCell::new(None));
     let keep = host.clone();
-    let window = cx.update(|cx| {
+    let window = common::opened(cx, |cx| {
         let bounds = gpui_kit::Bounds { origin: gpui_kit::Point::default(), size: size(px(1300.), px(500.)) };
-        let (window, _) = gpui_kit::open_window(
+        gpui_kit::open_window(
             gpui_kit::WindowOptions { window_bounds: Some(gpui_kit::WindowBounds::Windowed(bounds)), ..Default::default() },
             cx,
             move |window, cx| {
@@ -87,9 +89,8 @@ fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Host>) {
                 entity
             },
         )
-        .expect("open test window");
-        window
-    });
+    })
+    .0;
     let entity = host.borrow().clone().expect("host");
     (window, entity)
 }

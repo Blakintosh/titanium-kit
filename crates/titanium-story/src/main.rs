@@ -76,7 +76,8 @@ fn main() {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(900.), px(560.)), cx))),
             ..Default::default()
         };
-        let opened = gpui_kit::open_window(options, cx, |_, cx| {
+        let story_name = story_name.clone();
+        let opened = gpui_kit::open_window(options, cx, move |_, cx| {
             cx.new(|_| {
                 let mut gallery = Gallery { stories: story::all(), current: 0 };
                 if let Some(name) = &story_name {
@@ -85,34 +86,39 @@ fn main() {
                 gallery
             })
         });
-        let Ok((window, gallery)) = opened else {
-            tracing_fallback("could not open the gallery window");
-            return;
-        };
-
-        if let Some(dir) = sweep_dir.clone() {
-            sweep::start(window, gallery, dir.into(), cx);
-            return;
-        }
-
-        let host = chase::probe::Host {
-            set: Box::new(move |key, value, _window, cx| match key {
-                "theme" => {
-                    let id = ThemeId::from_name(value).ok_or_else(|| format!("no theme {value}"))?;
-                    Theme::set(id, cx);
-                    Ok(format!("theme {value}"))
+        // The window opens on a later turn of the loop; the rest of the start-up needs it.
+        cx.spawn(async move |cx| {
+            let Ok((window, gallery)) = opened.await else {
+                tracing_fallback("could not open the gallery window");
+                return;
+            };
+            cx.update(move |cx| {
+                if let Some(dir) = sweep_dir.clone() {
+                    sweep::start(window, gallery, dir.into(), cx);
+                    return;
                 }
-                "story" => gallery.update(cx, |g, cx| {
-                    let result = g.select(value);
-                    cx.notify();
-                    result
-                }),
-                _ => Err(format!("unknown setting {key}; try theme or story")),
-            }),
-        };
-        if let Err(error) = chase::probe::start(window, "story", host, cx) {
-            tracing_fallback(&format!("chase probe failed to start: {error}"));
-        }
+
+                let host = chase::probe::Host {
+                    set: Box::new(move |key, value, _window, cx| match key {
+                        "theme" => {
+                            let id = ThemeId::from_name(value).ok_or_else(|| format!("no theme {value}"))?;
+                            Theme::set(id, cx);
+                            Ok(format!("theme {value}"))
+                        }
+                        "story" => gallery.update(cx, |g, cx| {
+                            let result = g.select(value);
+                            cx.notify();
+                            result
+                        }),
+                        _ => Err(format!("unknown setting {key}; try theme or story")),
+                    }),
+                };
+                if let Err(error) = chase::probe::start(window, "story", host, cx) {
+                    tracing_fallback(&format!("chase probe failed to start: {error}"));
+                }
+            });
+        })
+        .detach();
     });
 }
 

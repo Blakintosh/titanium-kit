@@ -3,6 +3,8 @@
 //! headless window.
 #![allow(clippy::expect_used)] // a failed setup should stop the test with its reason
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -14,18 +16,17 @@ use gpui_kit::{
 use titanium::prelude::*;
 use titanium::theme::ThemeId;
 
-fn open<V: Render>(cx: &mut TestAppContext, build: impl FnOnce(&mut Window, &mut gpui_kit::App) -> Entity<V>) -> AnyWindowHandle {
+fn open<V: Render>(cx: &mut TestAppContext, build: impl FnOnce(&mut Window, &mut gpui_kit::App) -> Entity<V> + 'static) -> AnyWindowHandle {
     cx.update(|cx| titanium::init(ThemeId::Graphite, cx));
-    cx.update(|cx| {
+    common::opened(cx, |cx| {
         let bounds = gpui_kit::Bounds { origin: gpui_kit::Point::default(), size: size(px(700.), px(400.)) };
-        let (window, _) = gpui_kit::open_window(
+        gpui_kit::open_window(
             gpui_kit::WindowOptions { window_bounds: Some(gpui_kit::WindowBounds::Windowed(bounds)), ..Default::default() },
             cx,
             build,
         )
-        .expect("open test window");
-        window
     })
+    .0
 }
 
 fn materials() -> ItemEditor {

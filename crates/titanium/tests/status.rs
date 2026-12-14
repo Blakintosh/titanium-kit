@@ -1,6 +1,8 @@
 //! The status bar's trailing fields are separate elements with stable ids.
 #![allow(clippy::expect_used)] // a failed setup should stop the test with its reason
 
+mod common;
+
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext, Window, div, px, size};
 use titanium::prelude::*;
@@ -23,16 +25,15 @@ impl Render for Bar {
 #[gpui_kit::test]
 fn each_trailing_field_is_found_by_its_id_and_reads_its_own_value(cx: &mut TestAppContext) {
     cx.update(|cx| titanium::init(ThemeId::Graphite, cx));
-    let window = cx.update(|cx| {
+    let window = common::opened(cx, |cx| {
         let bounds = gpui_kit::Bounds { origin: gpui_kit::Point::default(), size: size(px(700.), px(100.)) };
         gpui_kit::open_window(
             gpui_kit::WindowOptions { window_bounds: Some(gpui_kit::WindowBounds::Windowed(bounds)), ..Default::default() },
             cx,
             |_, cx| cx.new(|_| Bar),
         )
-        .expect("open test window")
-        .0
-    });
+    })
+    .0;
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         let camera = window.find("status-field-camera");

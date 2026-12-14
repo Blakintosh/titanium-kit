@@ -17,7 +17,7 @@ use std::process::Command;
 use anyhow::{Context, bail};
 
 /// The crates worth indexing: the components, their base layer, and GPUI itself.
-const CRATES: &[&str] = &["gpui-component", "gpui-base", "gpui-pre"];
+const CRATES: &[&str] = &["gpui-component", "gpui-base", "gpui"];
 
 pub fn run(root: &Path) -> anyhow::Result<String> {
     let target = chase::target_dir(root);

@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Task,
     WeakEntity, Window, div,
 };
 
@@ -38,6 +38,7 @@ enum Content {
 }
 
 impl Float {
+    /// Opens the window; the task resolves once it is open (windows open asynchronously), and dropping it cancels it.
     pub(crate) fn open(
         id: SharedString,
         dock: WeakEntity<Dock>,
@@ -45,7 +46,7 @@ impl Float {
         at: FloatHome,
         options: &DockOptions,
         cx: &mut App,
-    ) -> anyhow::Result<Float> {
+    ) -> Task<anyhow::Result<Float>> {
         Self::open_with(id, dock, Content::Panes(panes), at, options, cx)
     }
 
@@ -56,18 +57,18 @@ impl Float {
         at: FloatHome,
         options: &DockOptions,
         cx: &mut App,
-    ) -> anyhow::Result<Float> {
+    ) -> Task<anyhow::Result<Float>> {
         Self::open_with(id, dock, Content::Saved(Box::new(state)), at, options, cx)
     }
 
-    fn open_with(id: SharedString, dock: WeakEntity<Dock>, content: Content, at: FloatHome, options: &DockOptions, cx: &mut App) -> anyhow::Result<Float> {
+    fn open_with(id: SharedString, dock: WeakEntity<Dock>, content: Content, at: FloatHome, options: &DockOptions, cx: &mut App) -> Task<anyhow::Result<Float>> {
         let title = match &content {
             Content::Panes(panes) => panes.first().map(|p| title_of(p, cx)).unwrap_or_default(),
             Content::Saved(_) => SharedString::default(),
         };
         let (holes, wrap) = (options.holes, options.float_wrap.clone());
         let build = move |window: &mut Window, cx: &mut App| cx.new(|cx| FloatWindow::new(id, dock, content, at, holes, wrap, window, cx));
-        let (window, view) = if holes {
+        let opening = if holes {
             // A hole window, at the place it had (or centred), with the pane's viewport showing through.
             let placement = crate::shell::WindowPlacement {
                 width: f64::from(at.size.0),
@@ -80,14 +81,18 @@ impl Float {
             if let Some(bar) = options_w.titlebar.as_mut() {
                 bar.title = Some(title);
             }
-            crate::holes::open_hole_window(options_w, cx, build)?
+            crate::holes::open_hole_window(options_w, cx, build)
         } else {
-            crate::tool_window::open_tool_window_at(title, at.size, options.float_min, Some(at.origin), cx, build)?
+            crate::tool_window::open_tool_window_at(title, at.size, options.float_min, Some(at.origin), cx, build)
         };
-        if let Some(opened) = &options.float_opened {
-            opened(window, cx);
-        }
-        Ok(Float { window, view })
+        let opened = options.float_opened.clone();
+        cx.spawn(async move |cx| {
+            let (window, view) = opening.await?;
+            if let Some(opened) = opened {
+                cx.update(|cx| opened(window, cx));
+            }
+            Ok(Float { window, view })
+        })
     }
 
     pub(crate) fn window(&self) -> AnyWindowHandle {

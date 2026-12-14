@@ -2,6 +2,8 @@
 //! other cell still reaches its row.
 #![allow(clippy::expect_used)] // a failed setup should stop the test with its reason
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -41,9 +43,9 @@ fn the_open_cell_editor_fills_its_cell_and_keeps_its_presses_from_the_row(cx: &m
     cx.update(|cx| titanium::init(ThemeId::Graphite, cx));
     let clicks = Rc::new(RefCell::new(Vec::new()));
     let sink = clicks.clone();
-    let (window, host) = cx.update(|cx| {
+    let (window, host) = common::opened(cx, |cx| {
         let bounds = gpui_kit::Bounds { origin: gpui_kit::Point::default(), size: size(px(600.), px(300.)) };
-        let window = gpui_kit::open_window(
+        gpui_kit::open_window(
             gpui_kit::WindowOptions { window_bounds: Some(gpui_kit::WindowBounds::Windowed(bounds)), ..Default::default() },
             cx,
             move |window, cx| {
@@ -53,8 +55,6 @@ fn the_open_cell_editor_fills_its_cell_and_keeps_its_presses_from_the_row(cx: &m
                 })
             },
         )
-        .expect("open test window");
-        (window.0, window.1)
     });
     let input = cx.update(|cx| host.read(cx).input.clone());
     cx.update_window(window, |_, window, cx| {

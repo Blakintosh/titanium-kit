@@ -18,12 +18,13 @@
 //! Panes that contain a hole must not paint their own background behind it; the backdrop already paints the base
 //! surface, and anything opaque drawn over a hole (menus, dialogs, chips) still composites over the native layer.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Global, Hsla, IntoElement,
-    ParentElement as _, Pixels, Render, Styled as _, Window, WindowId, WindowOptions, canvas, div,
+    ParentElement as _, Pixels, Render, Styled as _, Task, Window, WindowId, WindowOptions, canvas, div,
     fill, point, px, size,
 };
 
@@ -121,29 +122,35 @@ pub fn hole_tool_window_options(
 }
 
 /// Opens a window that can show native layers through holes (see the module docs). `options` should come from
-/// [`hole_window_options`]. Returns the window and the app's view, as `gpui_kit::open_window` does.
+/// [`hole_window_options`]. Resolves to the window and the app's view once the window is open, as
+/// `gpui_kit::open_window` does; dropping the task before then cancels the window.
 pub fn open_hole_window<V: Render>(
     options: WindowOptions,
     cx: &mut App,
-    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
-) -> anyhow::Result<(AnyWindowHandle, Entity<V>)> {
-    let mut built = None;
-    let (handle, _root) = gpui_kit::open_window(options, cx, |window, cx| {
-        let view = build(window, cx);
-        built = Some(view.clone());
-        cx.new(|_| HoleRoot { view: view.into() })
-    })?;
-    handle.update(cx, |_, window, cx| {
-        // The kit root paints the theme background over the whole window; this window's root paints nothing, and
-        // the backdrop below paints the base surface around the holes instead.
-        gpui_kit::base::Root::update(window, cx, |root, _, cx| {
-            gpui_kit::Styled::style(root).background = Some(gpui_kit::transparent_black().into());
-            cx.notify();
-        });
-    })?;
-    let view =
-        built.ok_or_else(|| anyhow::anyhow!("open_hole_window: the build closure didn't run"))?;
-    Ok((handle, view))
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+) -> Task<anyhow::Result<(AnyWindowHandle, Entity<V>)>> {
+    let built = Rc::new(RefCell::new(None));
+    let opened = gpui_kit::open_window(options, cx, {
+        let built = built.clone();
+        move |window, cx| {
+            let view = build(window, cx);
+            *built.borrow_mut() = Some(view.clone());
+            cx.new(|_| HoleRoot { view: view.into() })
+        }
+    });
+    cx.spawn(async move |cx| {
+        let (handle, _root) = opened.await?;
+        handle.update(cx, |_, window, cx| {
+            // The kit root paints the theme background over the whole window; this window's root paints nothing, and
+            // the backdrop below paints the base surface around the holes instead.
+            gpui_kit::base::Root::update(window, cx, |root, _, cx| {
+                gpui_kit::Styled::style(root).background = Some(gpui_kit::transparent_black().into());
+                cx.notify();
+            });
+        })?;
+        let view = built.borrow_mut().take().ok_or_else(|| anyhow::anyhow!("open_hole_window: the build closure didn't run"))?;
+        Ok((handle, view))
+    })
 }
 
 /// The root of a hole window: the backdrop, then the app's view over it.

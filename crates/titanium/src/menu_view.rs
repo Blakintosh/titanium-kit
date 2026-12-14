@@ -931,26 +931,12 @@ impl<E: Styled> Styled for ContextMenu<E> {
     }
 }
 
-impl<E: ParentElement + Styled + IntoElement + 'static> IntoElement for ContextMenu<E> {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 /// The menu's layer: an empty absolute placeholder in the trigger's layout, painting the menu above everything.
 struct MenuLayer {
     draws: Rc<Cell<bool>>,
     menu: Entity<MenuView>,
     position: Point<Pixels>,
     built: Option<AnyElement>,
-}
-
-impl IntoElement for MenuLayer {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
 }
 
 impl Element for MenuLayer {
@@ -1109,7 +1095,7 @@ fn open_at(shared: &Rc<RefCell<Shared>>, entries: &MenuSource, position: Point<P
 mod tests {
     use std::cell::Cell;
 
-    use gpui_kit::{AppContext as _, TestAppContext};
+    use gpui_kit::TestAppContext;
 
     use super::*;
 

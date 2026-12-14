@@ -4,20 +4,23 @@
 
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, Bounds, Entity, IntoElement, ParentElement, Pixels, Render, RenderOnce, SharedString,
-    Styled, Window, WindowBounds, WindowKind, WindowOptions, div, point, px, size,
+    Styled, Task, Window, WindowBounds, WindowKind, WindowOptions, div, point, px, size,
 };
 
 use crate::theme::{Fg, Theme};
 use crate::tokens::{Space, Text};
 
 /// Opens a resizable tool window of `width` × `height` (never below `min`), centred on the primary display.
+///
+/// The window opens asynchronously, as `gpui_kit::open_window` does: the task resolves once it is open, and dropping
+/// the task before then cancels the window. `.detach_and_log_err(cx)` it when nothing needs the result.
 pub fn open_tool_window<V: Render>(
     title: impl Into<SharedString>,
     (width, height): (f32, f32),
     min: (f32, f32),
     cx: &mut App,
-    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
-) -> anyhow::Result<(AnyWindowHandle, Entity<V>)> {
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+) -> Task<anyhow::Result<(AnyWindowHandle, Entity<V>)>> {
     open_tool_window_at(title, (width, height), min, None, cx, build)
 }
 
@@ -30,8 +33,8 @@ pub fn open_tool_window_at<V: Render>(
     min: (f32, f32),
     origin: Option<(f32, f32)>,
     cx: &mut App,
-    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
-) -> anyhow::Result<(AnyWindowHandle, Entity<V>)> {
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+) -> Task<anyhow::Result<(AnyWindowHandle, Entity<V>)>> {
     let title = title.into();
     let mut options: WindowOptions = crate::shell::base_window_options();
     if let Some(bar) = options.titlebar.as_mut() {
@@ -85,8 +88,8 @@ pub fn clamp_origin(origin: (f32, f32), size: (f32, f32), displays: &[Bounds<Pix
 pub fn open_splash_window<V: Render>(
     (width, height): (f32, f32),
     cx: &mut App,
-    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
-) -> anyhow::Result<(AnyWindowHandle, Entity<V>)> {
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+) -> Task<anyhow::Result<(AnyWindowHandle, Entity<V>)>> {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(width), px(height)), cx))),
         titlebar: None,
