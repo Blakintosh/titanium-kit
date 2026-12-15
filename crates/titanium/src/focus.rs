@@ -12,8 +12,8 @@ pub(crate) fn handle(id: &ElementId, enabled: bool, window: &mut Window, cx: &mu
     window.use_keyed_state(id.clone(), cx, |_, cx| cx.focus_handle()).read(cx).clone().tab_index(0).tab_stop(enabled)
 }
 
-/// Whether a key press is `keys` (e.g. `["enter", "space"]`) with no modifiers: the keyboard's click for a
-/// focused control. GPUI only turns keys into clicks for its own buttons, so Titanium's controls ask.
+/// Match the initial, unmodified press of one of these keys. A focused control that acts here and also
+/// handles clicks must ignore the keyboard click GPUI sends on release.
 pub(crate) fn is_press(event: &KeyDownEvent, keys: &[&str]) -> bool {
     let k = &event.keystroke;
     !k.modifiers.modified() && !event.is_held && keys.contains(&k.key.as_str())

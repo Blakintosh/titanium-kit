@@ -271,12 +271,20 @@ impl RenderOnce for ToolButton {
             }
             if let Some(click) = self.on_click {
                 let keyboard = click.clone();
-                el = el.on_click(move |_, window, cx| click(window, cx)).on_key_down(move |event, window, cx| {
-                    if crate::focus::is_press(event, &["enter", "space"]) {
-                        cx.stop_propagation();
-                        keyboard(window, cx);
-                    }
-                });
+                // Enter and Space act on the press; GPUI's keyboard click on their release is dropped, or each key
+                // would act twice and a toggle would turn itself back (T-042).
+                el = el
+                    .on_click(move |event, window, cx| {
+                        if !event.is_keyboard() {
+                            click(window, cx);
+                        }
+                    })
+                    .on_key_down(move |event, window, cx| {
+                        if crate::focus::is_press(event, &["enter", "space"]) {
+                            cx.stop_propagation();
+                            keyboard(window, cx);
+                        }
+                    });
             }
         }
         if self.menu.is_empty() {

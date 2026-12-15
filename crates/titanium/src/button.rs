@@ -457,12 +457,21 @@ fn chrome(
         }
         if !inert && let Some(handler) = on_click {
             let keyboard = handler.clone();
-            el = el.on_click(move |event, window, cx| handler(event, window, cx)).on_key_down(move |event, window, cx| {
-                if crate::focus::is_press(event, &["enter", "space"]) {
-                    cx.stop_propagation();
-                    keyboard(&ClickEvent::default(), window, cx);
-                }
-            });
+            // Enter and Space act on the key's press, below. GPUI also turns their release on a focused element with
+            // a click handler into a keyboard click, so that one is dropped or each key would act twice (T-041). A
+            // pointer click and UI Automation's Invoke arrive as mouse clicks and still act.
+            el = el
+                .on_click(move |event, window, cx| {
+                    if !event.is_keyboard() {
+                        handler(event, window, cx);
+                    }
+                })
+                .on_key_down(move |event, window, cx| {
+                    if crate::focus::is_press(event, &["enter", "space"]) {
+                        cx.stop_propagation();
+                        keyboard(&ClickEvent::default(), window, cx);
+                    }
+                });
         }
     }
     el

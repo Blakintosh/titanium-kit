@@ -1220,7 +1220,9 @@ impl RenderOnce for HoldRegion {
 
 /// A column of content with banners floating over its foot (centred, at most `max_width` wide, `margin` in from the
 /// edges and the bottom) and an optional transient status toast at the bottom-right corner. Over the content, never in
-/// a row of its own that would shove the panes under the pointer.
+/// a row of its own that would shove the panes under the pointer. A banner takes the pointer over its own surface (its
+/// words, padding and edge), so a press, hover or wheel turn there never reaches the content under it. The strip beside
+/// and between the banners passes everything through (T-040).
 #[derive(IntoElement)]
 pub struct BannerHost {
     content: AnyElement,
@@ -1261,10 +1263,12 @@ impl RenderOnce for BannerHost {
         let has_banners = !self.banners.is_empty();
         if has_banners {
             // Each banner floats: a solid overlay under its own tint and the floating plane's shadow. The banner's own
-            // edge, in its intent, is the rim.
+            // edge, in its intent, is the rim. A fill makes no hitbox in GPUI, so the surface occludes. Otherwise a
+            // press on the words reached the pane underneath, and so did a press on the banner's own buttons. Its
+            // controls are its children, hit first, so they still take their clicks. The gaps and the strip stay open.
             let (fill, shadow) = (Theme::get(cx).palette.overlay.hsla(), crate::elevation::shadows(Elevation::Popover, cx));
             let stack = div().flex().flex_col().gap(px(6.)).w_full().max_w(px(self.max_width)).children(
-                self.banners.into_iter().map(|b| div().bg(fill).rounded(Radius::Sm.px()).shadow(shadow.clone()).child(b)),
+                self.banners.into_iter().map(|b| div().bg(fill).rounded(Radius::Sm.px()).shadow(shadow.clone()).occlude().child(b)),
             );
             host = host.child(
                 div().absolute().bottom(px(self.margin)).left(px(self.margin)).right(px(self.margin)).flex().justify_center().child(stack),

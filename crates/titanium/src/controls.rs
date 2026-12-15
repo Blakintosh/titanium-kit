@@ -265,15 +265,23 @@ impl RenderOnce for Checkbox {
         } else if let Some(handler) = self.on_toggle {
             let keyboard = handler.clone();
             let next = mixed || !checked;
-            el = el.cursor_pointer().on_click(move |_, window, cx| handler(next, window, cx)).on_key_down(
-                move |event, window, cx| {
+            // GPUI also clicks a focused element when Enter or Space is released. Space has already toggled it on the
+            // press and Enter isn't the checkbox's, so that keyboard click is dropped (T-042); a pointer click and UI
+            // Automation's Invoke arrive as mouse clicks.
+            el = el
+                .cursor_pointer()
+                .on_click(move |event, window, cx| {
+                    if !event.is_keyboard() {
+                        handler(next, window, cx);
+                    }
+                })
+                .on_key_down(move |event, window, cx| {
                     // Space toggles a checkbox; Enter is left to the dialog's default button.
                     if crate::focus::is_press(event, &["space"]) {
                         cx.stop_propagation();
                         keyboard(next, window, cx);
                     }
-                },
-            );
+                });
         }
         el
     }
@@ -355,8 +363,10 @@ impl RenderOnce for Radio {
             .child(self.label);
         if let Some(handler) = self.on_pick {
             let keyboard = handler.clone();
-            el = el.group(MARK_GROUP).cursor_pointer().on_click(move |_, window, cx| {
-                if !chosen {
+            // As a checkbox: Space picks on its press, Enter is left to the dialog, so GPUI's keyboard click on the
+            // key's release is dropped (T-042).
+            el = el.group(MARK_GROUP).cursor_pointer().on_click(move |event, window, cx| {
+                if !chosen && !event.is_keyboard() {
                     handler(window, cx);
                 }
             });

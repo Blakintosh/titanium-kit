@@ -8,8 +8,11 @@ that cost real time to find. Versions: written against gpui-pre 0.3.9 and gpui-k
 - **Tab order comes from the focus handle, not the element.** With an explicit `track_focus(&handle)`, the element's
   own `.tab_index()`/`.tab_stop()` are ignored; GPUI reads them from the handle. Set them there:
   `cx.focus_handle().tab_index(0).tab_stop(enabled)`. Titanium's `focus::handle` does this.
-- **Enter and Space only click Kit's own buttons.** A plain `div` with `on_click` gets no keyboard click when focused.
-  Handle `on_key_down` for "enter"/"space" yourself (`focus::is_press`).
+- **GPUI sends a keyboard click on release.** A focused element with `on_click` receives a keyboard click on
+  releasing Enter or Space in gpui-pre 0.3.10. If a control acts on key-down, ignore `event.is_keyboard()` in
+  its click handler (T-041, T-042). Keep both pointer clicks and accessibility actions. For a checkbox or radio
+  button, use Space and let its parent handle Enter. The base kit's `Button` and Titanium's `ChromeButton` rely
+  on the release. Chase's `key enter` sends only a press.
 - **`.test_support()` before `.track_focus()`.** The observed wrapper only reports `focused` to Chase if it sees the
   `track_focus` call.
 - **`.test_support()` changes the element's type when the feature is on** (`Observed<Stateful<Div>>`). A helper
@@ -104,6 +107,9 @@ that cost real time to find. Versions: written against gpui-pre 0.3.9 and gpui-k
 - **A `deferred` popup stays in its parent's dispatch path.** Keys typed in it bubble through the parent's key
   handlers (a swatch's Space would toggle its own picker), and the parent's handle `contains_focused` it. Check
   `focus.is_focused(window)` before acting on keys meant for the parent alone.
+- **Protect content under floating controls.** A background, border or shadow alone lets clicks reach the pane
+  below. Even a button's normal hitbox leaves that pane hovered. Use .occlude() on the visible surface to block
+  presses and wheel events there. Leave the transparent gaps open, as BannerHost does.
 - **Lists get no scrollbar by default.** `gpui_base::Scrollbar::vertical(&handle).mode(ScrollbarMode::Always)`
   takes a `UniformListScrollHandle`; the handle's `viewport_bounds`/`content_size` say whether it overflows.
 
