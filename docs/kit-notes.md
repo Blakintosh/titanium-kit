@@ -66,6 +66,10 @@ that cost real time to find. Versions: written against gpui-pre 0.3.9 and gpui-k
 - **`clean_on_escape` always swallows Escape, even when empty,** so a dialog wouldn't close. Toggle it with the
   field's emptiness each render (`SearchField::clear_on_escape`).
 - **Kit's dialog has no accessible name.** Name its body instead (Titanium's dialog body is `role:dialog "<title>"`).
+- **Focus doesn't show which dialog is on top.** Code can focus something behind a modal, or a lower dialog's own
+  handle, and stacked dialogs' handles are siblings, so neither `contains_focused` nor `window.focused` tells you whether a
+  dialog is the top one. `close_dialog` closes the top. To close only your own dialog, read `overlay::top_dialog` right
+  after `open_dialog` and compare it before closing (`tests/dialog_stack.rs`).
 - **Keys bound in the `Input` context reach ancestors as actions, never as key presses.** GPUI dispatches every
   matching binding's action first and runs `on_key_down` only if they all propagated, so a wrapper's key handler
   misses Escape whenever something else (Root, a dialog) handles it. Catch them with `on_action` on the wrapper:

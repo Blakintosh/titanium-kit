@@ -139,6 +139,19 @@ pub(crate) fn is_open(window: &mut Window, cx: &mut App) -> bool {
     layer(window, cx).is_some_and(|l| !l.read(cx).stack.is_empty())
 }
 
+/// One dialog on the stack: the one an open put there, for as long as it stays. It is the identity of the focus handle
+/// the open made for that entry (GPUI's focus ids are versioned, so one is never handed out twice), so it equals only
+/// itself, and a dialog opened later (the same one again included) is another. Holding one keeps nothing alive.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DialogId(WeakFocusHandle);
+
+/// The dialog at the top of the stack, the one [`close`] closes; `None` with no dialog up. Read from the stack, never
+/// from where focus is.
+pub(crate) fn top(window: &Window, cx: &App) -> Option<DialogId> {
+    let layer = layer(window, cx)?;
+    layer.read(cx).stack.last().map(|d| DialogId(d.focus.downgrade()))
+}
+
 /// Closes the top dialog and gives focus back to what had it.
 pub(crate) fn close(window: &mut Window, cx: &mut App) {
     let Some(layer) = layer(window, cx) else { return };

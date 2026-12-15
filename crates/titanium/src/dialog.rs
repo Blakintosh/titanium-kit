@@ -345,6 +345,16 @@ pub fn is_open(window: &mut Window, cx: &mut App) -> bool {
     crate::dialog_layer::is_open(window, cx)
 }
 
+pub use crate::dialog_layer::DialogId;
+
+/// The dialog on top of the window's stack (the palette shares it): the one [`close`] would close, whatever has focus.
+/// Read it straight after [`open`] to name the dialog just opened, then close it only while it is still the top one:
+/// `if top(window, cx) == Some(mine) { close(window, cx) }`. Not from inside a dialog's `build`, which runs while the
+/// layer draws.
+pub fn top(window: &Window, cx: &App) -> Option<DialogId> {
+    crate::dialog_layer::top(window, cx)
+}
+
 pub fn close(window: &mut Window, cx: &mut App) {
     crate::dialog_layer::close(window, cx);
 }

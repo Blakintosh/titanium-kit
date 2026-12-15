@@ -118,7 +118,7 @@ pub mod actions {
 
 /// Opening dialogs and the palette over a window.
 pub mod overlay {
-    pub use crate::dialog::{close as close_dialog, confirm, is_open as is_dialog_open, message, open as open_dialog};
+    pub use crate::dialog::{DialogId, close as close_dialog, confirm, is_open as is_dialog_open, message, open as open_dialog, top as top_dialog};
     pub use crate::palette::{open as open_palette, open_with as open_palette_with};
     pub use crate::tool_window::{clamp_origin, open_splash_window, open_tool_window, open_tool_window_at, origin_of};
 }
