@@ -402,6 +402,9 @@ fn chrome(
     let ring_color = ring_color.hsla();
     let edge = move |look: Look| if ring { ring_color } else { look.border };
     let rest = if disabled.is_some() { l.disabled } else { l.rest };
+    // An icon-only control names itself. A disabled one keeps that tooltip (its name and shortcut); the reason is
+    // only its accessible description. The tip follows the text drawn now even while it is up (`tooltip::live`).
+    let tooltip = tip.or_else(|| square.then(|| label.clone())).map(|tip| crate::tooltip::live(&id, tip, window));
 
     let mut el = div()
         .id(id)
@@ -432,11 +435,8 @@ fn chrome(
     el = if square { el.w(height) } else if link { el.px(px(2.)) } else { el.px(size.pad_x()) };
     el = if grow { el.flex_1() } else { el.flex_none() };
 
-    // An icon-only control names itself. A disabled one keeps that tooltip (its name and shortcut); the reason is
-    // only its accessible description.
-    let tooltip = tip.or_else(|| square.then(|| label.clone()));
-    if let Some(tip) = tooltip {
-        el = el.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
+    if let Some(tooltip) = tooltip {
+        el = el.tooltip(tooltip);
     }
     if let Some(reason) = disabled {
         el = el.aria_description(reason);

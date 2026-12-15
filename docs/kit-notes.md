@@ -23,6 +23,14 @@ that cost real time to find. Versions: written against gpui-pre 0.3.9 and gpui-k
   remembering the row's bounds (`gpui_base::ElementExt::on_prepaint`) and dispatching a right-click there
   (`window.dispatch_event`, deferred).
 
+## Tooltips
+
+- **GPUI keeps the tooltip view while the pointer rests.** A pending show also keeps the builder from the frame
+  that scheduled it. Replacing the builder on the next frame can leave a Pause tooltip over a Resume button.
+  For a button with changing text, use `tooltip::live(&id, text, window)` on each render. The visible tooltip and
+  Chase read the latest text from the same element state. The control keeps its id, focus and keyboard behavior.
+  For a fixed hint, `tooltip::view` is enough.
+
 ## Menus
 
 - **Anchor a submenu to its row in the current layout.** Entering a submenu can open a second submenu before the first

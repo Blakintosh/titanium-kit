@@ -404,7 +404,9 @@ impl RenderOnce for ChromeButton {
             root = root.on_click(move |event, window, cx| click(event, window, cx));
         }
         if let Some(tip) = self.tooltip {
-            root = root.tooltip(move |window, cx| crate::tooltip::view(tip.clone(), window, cx));
+            // Follows the text drawn now even while the tip is up (a split button's caret: "More lighting builds" to
+            // "Lighting bake controls").
+            root = root.tooltip(crate::tooltip::live(&self.id, tip, window));
         }
         if focused {
             // The focus ring: the edge in the accent and a 3 px half-strength band just outside it.
