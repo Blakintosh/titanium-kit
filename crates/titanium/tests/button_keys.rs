@@ -5,6 +5,8 @@
 //! pass on to it.
 #![allow(clippy::expect_used)] // a failed setup should stop the test with its reason
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -88,16 +90,15 @@ fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Log) {
     });
     let log: Log = Rc::default();
     let host_log = log.clone();
-    let window = cx.update(|cx| {
+    let window = common::opened(cx, |cx| {
         let bounds = gpui_kit::Bounds { origin: gpui_kit::Point::default(), size: size(px(600.), px(500.)) };
-        let (window, _) = gpui_kit::open_window(
+        gpui_kit::open_window(
             gpui_kit::WindowOptions { window_bounds: Some(gpui_kit::WindowBounds::Windowed(bounds)), ..Default::default() },
             cx,
             move |_, cx| cx.new(|_| Host { log: host_log, busy: false }),
         )
-        .expect("open test window");
-        window
-    });
+    })
+    .0;
     (window, log)
 }
 

@@ -6,6 +6,8 @@
 //! a modified key never presses one, and an app's own key bindings still come first.
 #![allow(clippy::expect_used)] // a failed setup should stop the test with its reason
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -136,16 +138,15 @@ fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Shared) {
     });
     let state = Shared::default();
     let host_state = state.clone();
-    let window = cx.update(|cx| {
+    let window = common::opened(cx, |cx| {
         let bounds = gpui_kit::Bounds { origin: gpui_kit::Point::default(), size: size(px(640.), px(800.)) };
-        let (window, _) = gpui_kit::open_window(
+        gpui_kit::open_window(
             gpui_kit::WindowOptions { window_bounds: Some(gpui_kit::WindowBounds::Windowed(bounds)), ..Default::default() },
             cx,
             move |_, cx| cx.new(|_| Host { state: host_state }),
         )
-        .expect("open test window");
-        window
-    });
+    })
+    .0;
     (window, state)
 }
 

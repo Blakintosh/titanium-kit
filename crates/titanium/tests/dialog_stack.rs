@@ -3,6 +3,8 @@
 //! dialogs, focus moved behind a modal or into a lower dialog, a dialog opened again, and closes by button and Escape.
 #![allow(clippy::expect_used)] // a failed setup should stop the test with its reason
 
+mod common;
+
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -29,16 +31,15 @@ impl Render for Behind {
 /// A window with Titanium's root (so the dialog layer is there), and the focus handle of what is behind the dialogs.
 fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, FocusHandle) {
     cx.update(|cx| titanium::init(ThemeId::Graphite, cx));
-    cx.update(|cx| {
+    let (window, behind) = common::opened(cx, |cx| {
         let bounds = gpui_kit::Bounds { origin: gpui_kit::Point::default(), size: size(px(900.), px(700.)) };
-        let (window, behind) = gpui_kit::open_window(
+        gpui_kit::open_window(
             gpui_kit::WindowOptions { window_bounds: Some(gpui_kit::WindowBounds::Windowed(bounds)), ..Default::default() },
             cx,
             |_, cx| cx.new(|cx| Behind { focus: cx.focus_handle() }),
         )
-        .expect("open test window");
-        (window, behind.read(cx).focus.clone())
-    })
+    });
+    (window, cx.update(|cx| behind.read(cx).focus.clone()))
 }
 
 /// Opens a dialog named `name`, its buttons "Apply <name>" (closes it with `close_dialog`) and "Close <name>" (Cancel);

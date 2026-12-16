@@ -3,6 +3,8 @@
 //! host's transparent strip beside and between the banners passes presses through to the pane.
 #![allow(clippy::expect_used)] // a failed setup should stop the test with its reason
 
+mod common;
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -52,17 +54,16 @@ fn a_floating_banner_keeps_presses_on_it_from_the_pane_under_it(cx: &mut TestApp
     cx.update(|cx| titanium::init(ThemeId::Graphite, cx));
     let (presses, wheels, dismissed) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())));
     let (p, w, d) = (presses.clone(), wheels.clone(), dismissed.clone());
-    let window = cx.update(|cx| {
+    let window = common::opened(cx, |cx| {
         // Wider than the banners' 760 px, so there is open strip either side of them.
         let bounds = gpui_kit::Bounds { origin: gpui_kit::Point::default(), size: size(px(1000.), px(400.)) };
-        let (window, _) = gpui_kit::open_window(
+        gpui_kit::open_window(
             gpui_kit::WindowOptions { window_bounds: Some(gpui_kit::WindowBounds::Windowed(bounds)), ..Default::default() },
             cx,
             move |_, cx| cx.new(|_| Host { presses: p, wheels: w, dismissed: d }),
         )
-        .expect("open test window");
-        window
-    });
+    })
+    .0;
 
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
