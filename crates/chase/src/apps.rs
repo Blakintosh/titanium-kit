@@ -81,7 +81,7 @@ impl Running {
         .with_context(|| format!("starting {}", program.display()))?;
         match first_frame(&mut child, &token) {
             Ok(session) => {
-                std::fs::write(sessions_dir().join("current"), session.pid.to_string())?;
+                std::fs::write(sessions_dir().join("current"), serde_json::to_vec(&session)?)?;
                 Ok(Running { child, session })
             }
             Err(why) => {
@@ -104,6 +104,7 @@ impl Running {
     /// Asks it to quit. An error if it hangs, crashes or fails on the way out.
     pub fn quit(mut self) -> anyhow::Result<()> {
         close(&self.session)?;
+        // Said again for the systems where `close` can't read it.
         let status = self.child.wait().context("waiting for the app to quit")?;
         if !status.success() {
             bail!("the app failed as it quit ({status})");
@@ -133,13 +134,21 @@ fn first_frame(child: &mut Child, token: &str) -> anyhow::Result<Session> {
 
 /// The process `chase launch` started last.
 pub fn current_pid() -> anyhow::Result<u32> {
-    let pid = std::fs::read_to_string(sessions_dir().join("current")).context("no chase session; run `chase launch` first")?;
-    pid.trim().parse().context("reading the current session")
+    Ok(current()?.pid)
 }
 
 fn current() -> anyhow::Result<Session> {
-    let bytes = std::fs::read(session_file(current_pid()?)).context("the last launched session is gone; run `chase launch` again")?;
-    Ok(serde_json::from_slice(&bytes)?)
+    let launched = std::fs::read(sessions_dir().join("current")).context("no chase session; run `chase launch` first")?;
+    still_there(&serde_json::from_slice(&launched).context("reading the current session; run `chase launch` again")?)
+}
+
+/// What the process now says it is, when it is still the one that was launched: another app may have got its id since.
+fn still_there(launched: &Session) -> anyhow::Result<Session> {
+    let announced = std::fs::read(session_file(launched.pid)).ok();
+    announced
+        .zip(launched.launch.as_deref())
+        .and_then(|(bytes, token)| Session::launched_with(&bytes, token))
+        .context("the last launched session is gone; run `chase launch` again")
 }
 
 /// Sends to the session `chase launch` started last.
@@ -166,14 +175,17 @@ pub fn stop_ours(exe: &Path) {
     }
 }
 
-/// Asks the app to quit and waits until it has. One that won't, or that crashed and is held open by its message, is
-/// ended if it's ours.
+/// Asks the app to quit and waits until it has; an error if it failed on the way out. One that won't quit, or that
+/// crashed and is held open by its message, is ended if it's ours.
 fn close(session: &Session) -> anyhow::Result<()> {
+    // Held from before it's asked, so how it ended can still be read once it's gone.
+    #[cfg(windows)]
+    let process = winx::processes::Watched::open(session.pid).ok();
     let asked = ask(session, &Request::Quit);
     #[cfg(windows)]
-    if asked.is_ok() {
-        winx::processes::wait_for_exit(session.pid, QUITS_WITHIN);
-    }
+    let code = asked.is_ok().then(|| process?.exit_code_within(QUITS_WITHIN)).flatten();
+    #[cfg(not(windows))]
+    let code = None::<u32>;
     let crash = crash(session.pid);
     let hung = exe_of(session.pid).is_some();
     if hung && !end(session) {
@@ -186,6 +198,9 @@ fn close(session: &Session) -> anyhow::Result<()> {
     asked?;
     if hung {
         bail!("the app didn't quit within {} s, so it was ended", QUITS_WITHIN.as_secs());
+    }
+    if let Some(code) = code.filter(|&code| code != 0) {
+        bail!("the app failed as it quit (exit code {code})");
     }
     Ok(())
 }
@@ -337,6 +352,10 @@ mod tests {
         announce(reused.id(), port, Some("token"));
         std::fs::File::options().write(true).open(session_file(reused.id())).unwrap().set_modified(UNIX_EPOCH).unwrap();
 
+        // Nor is it taken for the last launch, when it got that one's process id.
+        let last = Session { pid: by_hand.id(), port, target: "app".into(), launch: Some("token".into()) };
+        assert!(still_there(&last).is_err(), "commands would go to an app somebody started by hand");
+
         let exe = exe_of(launched.id()).unwrap();
         stop_ours(&exe);
         assert!(launched.try_wait().unwrap().is_some(), "the app Chase launched is still running");
@@ -364,7 +383,8 @@ mod tests {
             });
             announce(child.id(), port, Some("token"));
             let session = Session { pid: child.id(), port, target: "app".into(), launch: Some("token".into()) };
-            assert_eq!(Running { child, session }.quit().is_ok(), clean, "exit code {code}");
+            assert_eq!(close(&session).is_ok(), clean, "exit code {code}");
+            drop(child);
         }
     }
 }

@@ -9,13 +9,13 @@ use std::os::windows::io::OwnedHandle;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use windows::Win32::Foundation::FILETIME;
+use windows::Win32::Foundation::{FILETIME, WAIT_OBJECT_0};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     QueryFullProcessImageNameW, WaitForSingleObject,
 };
 use windows::core::PWSTR;
@@ -138,6 +138,33 @@ pub fn wait_for_exit(pid: u32, timeout: Duration) {
     let millis = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
     // SAFETY: the handle has SYNCHRONIZE and lives until the wait returns.
     unsafe { WaitForSingleObject(raw(&process), millis) };
+}
+
+/// A process kept hold of, so how it ended can be read after it has.
+#[derive(Debug)]
+pub struct Watched(OwnedHandle);
+
+impl Watched {
+    pub fn open(pid: u32) -> Result<Self, Error> {
+        // SAFETY: plain open by id; the handle is owned and closed on drop.
+        unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+            .map(|process| Watched(own(process)))
+            .map_err(|e| Error::win("OpenProcess", &e))
+    }
+
+    /// Its exit code once it has ended, or `None` if it's still running after `timeout`.
+    pub fn exit_code_within(&self, timeout: Duration) -> Option<u32> {
+        let millis = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
+        let mut code = 0;
+        // SAFETY: the handle has SYNCHRONIZE and query rights and lives until both calls return; `code` is ours.
+        unsafe {
+            if WaitForSingleObject(raw(&self.0), millis) != WAIT_OBJECT_0 {
+                return None;
+            }
+            GetExitCodeProcess(raw(&self.0), &raw mut code).ok()?;
+        }
+        Some(code)
+    }
 }
 
 /// Stops this process's stdin, stdout and stderr from being inherited by processes it starts. A launcher whose own

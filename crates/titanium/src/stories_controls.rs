@@ -214,9 +214,9 @@ Added the courtyard.")
             name: "log/sample",
             render: |window, cx| {
                 let source = window.use_keyed_state("sample-log", cx, |_, _| SampleLog);
-                let scroll = window.use_keyed_state("sample-log-scroll", cx, |_, _| gpui_kit::UniformListScrollHandle::new());
-                let scroll = scroll.read(cx).clone();
-                panel(Surface::Card).id("log-card").fill().child(LogView::new("log", &source, &scroll)).into_any_element()
+                let place = window.use_keyed_state("sample-log-place", cx, |_, _| crate::logview::LogPlace::default());
+                let place = place.read(cx).clone();
+                panel(Surface::Card).id("log-card").fill().child(LogView::new("log", &source, &place)).into_any_element()
             },
         },
     ]);

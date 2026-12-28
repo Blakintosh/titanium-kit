@@ -1,6 +1,7 @@
 //! L3 `LogView`: a virtualised, colour-run log over any `LogSource`. Only the visible rows are built, so
 //! scrolling and appending cost the same at 10 lines or a million. The text selects like a read-only text box.
 
+use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -74,6 +75,11 @@ pub trait LogSource: 'static {
     fn search(&self) -> &str {
         ""
     }
+    /// Whether the filter let this shown row through. One that is only there to say where the next ones are from isn't
+    /// picked by the keyboard.
+    fn is_match(&self, _row: usize) -> bool {
+        true
+    }
 }
 
 /// A place in the log: a line by its 1-based number (which a filter hiding other lines doesn't change) and a byte
@@ -95,8 +101,10 @@ struct LogSelection {
     across: HScroll,
     /// The sideways bar was up when last drawn.
     bar: bool,
-    /// The search when last drawn.
-    search: String,
+    /// The filter when last drawn (see [`LogPlace`]).
+    filter: usize,
+    /// The keyboard was on the log when last drawn.
+    focused: bool,
 }
 
 impl LogSelection {
@@ -135,80 +143,171 @@ impl LogSelection {
 pub struct LogView<S: LogSource> {
     id: SharedString,
     source: Entity<S>,
-    scroll: UniformListScrollHandle,
+    place: LogPlace,
     on_number: Option<OnNumber>,
 }
 
-/// Where a log is held as it grows, or as the room it is drawn in changes: at its end while it follows the output,
-/// else at the line at its top. A smaller room alone leaves a log short of its end, and a larger one can bring the end
-/// into sight; neither is the user scrolling.
-#[derive(Default)]
+/// Where a log is scrolled to, and what it keeps in sight as it grows or as the room it is drawn in changes: its end
+/// while it follows the output, else what the user is reading. A smaller room alone leaves a log short of its end, and a
+/// larger one can bring the end into sight; neither is the user scrolling. Cheap to clone: clones share the place.
+#[derive(Clone)]
 pub struct LogPlace {
-    /// The room's height when it was last looked at, and whether the log was at its end then.
-    seen: Option<(Pixels, bool)>,
-    /// The line held at the top until the user scrolls, and the height of the room it was held in from.
-    held: Option<(usize, Pixels)>,
+    scroll: UniformListScrollHandle,
+    state: Rc<Cell<Place>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Keeps {
+    /// Its last line, so new ones are followed.
+    End,
+    /// This far down, or as near to it as the last line allows.
+    At(Pixels),
+    /// Nothing: the user scrolls it.
+    Free,
+}
+
+/// How a log was laid out: its room's height, all its lines' height, and how far down it was scrolled.
+#[derive(Clone, Copy, Debug)]
+struct Layout {
+    room: Pixels,
+    content: Pixels,
+    down: Pixels,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    keeps: Keeps,
+    seen: Option<Layout>,
+    /// Counts the filters the log has had: the view starts at the beginning of the lines again for each.
+    filters: usize,
+}
+
+impl Keeps {
+    fn holds(self, at: Layout) -> bool {
+        let end = (at.content - at.room).max(px(0.));
+        match self {
+            Keeps::End => at.down >= end - px(1.),
+            Keeps::At(down) => (at.down - down.min(end)).abs() <= px(1.),
+            Keeps::Free => false,
+        }
+    }
+}
+
+impl Place {
+    /// Takes in how the log is laid out now. Says whether it has to be scrolled back to what it keeps.
+    fn look(&mut self, now: Layout) -> bool {
+        let was = self.seen.replace(now);
+        if let Some(was) = was.filter(|was| was.room != now.room) {
+            if self.keeps == Keeps::Free {
+                self.keeps = Keeps::At(was.down);
+            }
+            return !self.keeps.holds(now);
+        }
+        if !self.keeps.holds(now) {
+            self.keeps = if Keeps::End.holds(now) { Keeps::End } else { Keeps::Free };
+        }
+        false
+    }
+}
+
+impl Default for LogPlace {
+    fn default() -> Self {
+        LogPlace {
+            scroll: UniformListScrollHandle::new(),
+            state: Rc::new(Cell::new(Place { keeps: Keeps::End, seen: None, filters: 0 })),
+        }
+    }
 }
 
 impl LogPlace {
     /// Call when lines were added: the next draw shows the end if the log follows it.
-    pub fn grew(&mut self, scroll: &UniformListScrollHandle) {
-        if let Some(first) = self.held(scroll) {
-            scroll.scroll_to_item_strict(first, gpui_kit::ScrollStrategy::Top);
-        } else if self.follows(scroll) {
-            scroll.scroll_to_bottom();
+    pub fn grew(&self) {
+        self.look();
+        self.go();
+    }
+
+    /// Call as the room is about to change, so its first draw is already in place.
+    pub fn keep(&self) {
+        self.look();
+        let mut place = self.state.get();
+        if let (Keeps::Free, Some(seen)) = (place.keeps, place.seen) {
+            place.keeps = Keeps::At(seen.down);
+            self.state.set(place);
+        }
+        self.go();
+    }
+
+    /// Call when other lines are shown (a filter, another log): the place kept among the old ones says nothing here.
+    pub fn refiltered(&self) {
+        let filters = self.state.get().filters + 1;
+        self.state.set(Place { keeps: Keeps::Free, seen: None, filters });
+    }
+
+    /// Shows the end, and follows it.
+    pub fn to_end(&self) {
+        self.state.set(Place { keeps: Keeps::End, seen: None, ..self.state.get() });
+        self.go();
+    }
+
+    /// Shows `row` in the middle.
+    pub fn to_row(&self, row: usize) {
+        self.state.set(Place { keeps: Keeps::Free, seen: None, ..self.state.get() });
+        self.scroll.scroll_to_item_strict(row, gpui_kit::ScrollStrategy::Center);
+    }
+
+    fn go(&self) {
+        use gpui_kit::base::ScrollbarHandle as _;
+        match self.state.get().keeps {
+            Keeps::End => self.scroll.scroll_to_bottom(),
+            Keeps::At(down) => self.scroll.set_offset(gpui_kit::point(self.scroll.offset().x, -down)),
+            Keeps::Free => {}
         }
     }
 
-    /// Call as the room is about to change: the next draw shows the end again, or the same first line.
-    pub fn keep(&mut self, scroll: &UniformListScrollHandle) {
+    /// See [`Place::look`].
+    fn look(&self) -> bool {
         use gpui_kit::base::ScrollbarHandle as _;
-        let held = self.held(scroll);
-        if held.is_none() && self.follows(scroll) {
-            scroll.scroll_to_bottom();
-            return;
+        let room = self.scroll.viewport_bounds().size.height;
+        if room <= px(0.) {
+            return false;
         }
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let first = held.unwrap_or_else(|| (-scroll.offset().y / Text::Mono.metrics().1).max(0.).round() as usize);
-        self.held = Some((first, scroll.viewport_bounds().size.height));
-        scroll.scroll_to_item_strict(first, gpui_kit::ScrollStrategy::Top);
+        let mut place = self.state.get();
+        let moved = place.look(Layout { room, content: self.scroll.content_size().height, down: -self.scroll.offset().y });
+        self.state.set(place);
+        moved
     }
 
-    /// Whether the log follows its end.
-    fn follows(&mut self, scroll: &UniformListScrollHandle) -> bool {
+    /// Looks once the list has been laid out, each time it is.
+    fn watch(&self) -> impl IntoElement + use<> {
+        let place = self.clone();
+        gpui_kit::canvas(
+            move |_, window: &mut Window, _: &mut App| {
+                if place.look() {
+                    place.go();
+                    window.on_next_frame(|window, _| window.refresh());
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .size_0()
+    }
+
+    /// The first row wholly in sight, and how many rows fit.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    fn rows(&self) -> (usize, usize) {
         use gpui_kit::base::ScrollbarHandle as _;
-        let height = scroll.viewport_bounds().size.height;
-        let at_end = scroll.is_scrolled_to_end().unwrap_or(true);
-        let follows = at_end || self.seen.is_some_and(|(was, end)| end && was != height);
-        self.seen = Some((height, follows));
-        follows
+        let rows = |height: Pixels| (height / Text::Mono.metrics().1).max(0.);
+        (rows(-self.scroll.offset().y).ceil() as usize, (rows(self.scroll.viewport_bounds().size.height) as usize).max(1))
     }
-
-    /// The line held at the top, while the log is still where holding it there put it.
-    fn held(&mut self, scroll: &UniformListScrollHandle) -> Option<usize> {
-        use gpui_kit::base::ScrollbarHandle as _;
-        let (first, from) = self.held?;
-        let height = scroll.viewport_bounds().size.height;
-        let at = held_offset(first, Text::Mono.metrics().1, scroll.content_size().height, height);
-        // Until the changed room is drawn, the log is still where it was in the old one.
-        if height != from && (-scroll.offset().y - at).abs() > px(1.) {
-            self.held = None;
-        }
-        self.held.map(|(first, _)| first)
-    }
-}
-
-/// How far down a log is with row `first` at the top of its room, or as near to it as the last row allows.
-fn held_offset(first: usize, line: Pixels, content: Pixels, room: Pixels) -> Pixels {
-    (line * first as f32).min((content - room).max(px(0.)))
 }
 
 /// Called with a line's 1-based number.
 type OnNumber = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 impl<S: LogSource> LogView<S> {
-    pub fn new(id: impl Into<SharedString>, source: &Entity<S>, scroll: &UniformListScrollHandle) -> Self {
-        LogView { id: id.into(), source: source.clone(), scroll: scroll.clone(), on_number: None }
+    pub fn new(id: impl Into<SharedString>, source: &Entity<S>, place: &LogPlace) -> Self {
+        LogView { id: id.into(), source: source.clone(), place: place.clone(), on_number: None }
     }
 
     /// Makes the line numbers links: a filtered log's go to the line among the others, and so does Enter on the
@@ -230,17 +329,21 @@ impl<S: LogSource> RenderOnce for LogView<S> {
             dragging: false,
             across: HScroll::new(),
             bar: false,
-            search: String::new(),
+            filter: 0,
+            focused: false,
         });
         let count = self.source.read(cx).row_count();
         let columns = Columns { char: char_width(size, face.family(), cx), gutter: digits(count).max(3) as f32 * 8.0 + 22.0 };
         let filtered = self.on_number.is_some();
         self.settle(&selection, count, &columns, filtered, window, cx);
         let source = self.source.read(cx);
+        // What a screen reader says as the keys move from line to line.
+        let picked = selection.read(cx).head.and_then(|h| source.row(first_row_from(source, h.line)));
         let container = div()
             .id(self.id.clone())
             .role(Role::Log)
             .aria_label("Build output")
+            .when_some(picked, |d, (line, text, _)| d.aria_value(format!("Line {line}: {text}")))
             .test_support()
             .size_full()
             .bg(palette.sunken.hsla())
@@ -264,7 +367,7 @@ impl<S: LogSource> RenderOnce for LogView<S> {
         let focus = selection.read(cx).focus.clone().tab_index(0).tab_stop(true);
         let rows_selection = selection.clone();
         let on_number = self.on_number;
-        let by_key = pick_by_key(on_number.clone(), selection.clone(), self.source.clone(), self.scroll.clone(), columns);
+        let by_key = pick_by_key(on_number.clone(), selection.clone(), self.source.clone(), self.place.clone(), columns);
         let end_drag = {
             let selection = selection.clone();
             move |_: &MouseUpEvent, _: &mut Window, cx: &mut App| selection.update(cx, |s, _| s.dragging = false)
@@ -326,9 +429,9 @@ impl<S: LogSource> RenderOnce for LogView<S> {
                         .collect::<Vec<AnyElement>>()
                 })
                 .size_full()
-                .track_scroll(&self.scroll),
-                &self.scroll,
-            ).child(div().absolute().top_0().bottom_0().left(px(gutter)).right(px(10.)).child(measure(across.clone(), content)))
+                .track_scroll(&self.place.scroll),
+                &self.place.scroll,
+            ).child(self.place.watch()).child(div().absolute().top_0().bottom_0().left(px(gutter)).right(px(10.)).child(measure(across.clone(), content)))
             .child(wheel_catcher(across.clone())))
             .when(bar, |d| d.child(div().flex_none().flex().h(px(BAR)).pl(px(gutter)).pr(px(10.)).child(HScrollBar::new(SharedString::from(format!("{}-across", self.id)), &across))))
             .into_any_element()
@@ -338,30 +441,27 @@ impl<S: LogSource> RenderOnce for LogView<S> {
 impl<S: LogSource> LogView<S> {
     /// Brings what the view keeps between frames in line with the rows it is about to draw.
     fn settle(&self, selection: &Entity<LogSelection>, count: usize, columns: &Columns, filtered: bool, window: &mut Window, cx: &mut App) {
-        use gpui_kit::base::ScrollbarHandle as _;
         let source = self.source.read(cx);
         let kept = selection.read(cx);
         // The line the keyboard is on goes with the rows: a filter that hides it, or a cleared log, unpicks it.
-        let shown = |line: usize| source.row(first_row_from(source, line)).is_some_and(|(n, _, _)| n == line);
-        let lost = kept.head.is_some_and(|h| !shown(h.line));
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let top = {
-            let rows = |height: Pixels| (height / Text::Mono.metrics().1).max(0.);
-            // Fewer rows than when last laid out bring the list back up.
-            let last = count.saturating_sub((rows(self.scroll.viewport_bounds().size.height) as usize).max(1));
-            (rows(-self.scroll.offset().y).ceil() as usize).min(last)
-        };
-        let arrived = filtered && (lost || kept.head.is_none()) && kept.focus.is_focused(window) && window.last_input_was_keyboard();
-        let pick = arrived.then(|| source.row(top)).flatten();
-        let search = (kept.search != source.search()).then(|| source.search().to_string());
-        let hit = search.as_ref().and_then(|s| {
-            let (_, text, _) = source.row(top)?;
-            hits(&text, &needle(s)).first().map(|h| columns.span(&text, h))
+        let picked = kept.head.map(|h| (h.line, first_row_from(source, h.line)));
+        let lost = picked.is_some_and(|(line, row)| source.row(row).is_none_or(|(n, _, _)| n != line));
+        let (top, fit) = self.place.rows();
+        // Fewer rows than when last laid out bring the list back up.
+        let top = first_match(source, top.min(count.saturating_sub(fit)));
+        let focused = kept.focus.is_focused(window);
+        let by_key = filtered && focused && window.last_input_was_keyboard();
+        let pick = (by_key && (lost || picked.is_none())).then(|| source.row(top)).flatten();
+        // Coming back to a picked line that has moved out of sight shows it.
+        let back = picked.map(|(_, row)| row).filter(|_| by_key && !lost && !kept.focused);
+        let filter = self.place.state.get().filters;
+        let new_filter = filter != kept.filter;
+        let hit = new_filter.then(|| source.row(top)).flatten().and_then(|(_, text, _)| {
+            hits(&text, &needle(source.search())).first().map(|h| columns.span(&text, h))
         });
         let bar = count > 0 && kept.across.viewport() > 0. && columns.content(source.longest()) > kept.across.viewport() + 0.5;
-        // The bar takes its room from the lines: a log at its end stays there.
-        if bar != kept.bar && self.scroll.is_scrolled_to_end().unwrap_or(true) {
-            self.scroll.scroll_to_bottom();
+        if let Some(row) = back {
+            self.place.scroll.scroll_to_item(row, gpui_kit::ScrollStrategy::Nearest);
         }
         selection.update(cx, |s, _| {
             if lost {
@@ -370,14 +470,13 @@ impl<S: LogSource> LogView<S> {
             if let Some((line, text, _)) = pick {
                 (s.anchor, s.head) = (Some(Spot { line, offset: 0 }), Some(Spot { line, offset: text.len() }));
             }
-            if let Some(search) = search {
-                s.search = search;
+            if new_filter {
                 s.across.reset();
                 if let Some((left, width)) = hit {
                     s.across.reveal(left, width);
                 }
             }
-            s.bar = bar;
+            (s.filter, s.focused, s.bar) = (filter, focused, bar);
         });
     }
 }
@@ -444,7 +543,7 @@ fn pick_by_key<S: LogSource>(
     open: Option<OnNumber>,
     selection: Entity<LogSelection>,
     source: Entity<S>,
-    scroll: UniformListScrollHandle,
+    place: LogPlace,
     columns: Columns,
 ) -> impl Fn(&gpui_kit::KeyDownEvent, &mut Window, &mut App) + 'static {
     move |event, window, cx| {
@@ -456,13 +555,9 @@ fn pick_by_key<S: LogSource>(
         let log = source.read(cx);
         let count = log.row_count();
         // From nothing picked, the first key takes a line already in sight.
-        let line = Text::Mono.metrics().1;
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let (top, page) = {
-            use gpui_kit::base::ScrollbarHandle as _;
-            let rows = |height: Pixels| (height / line).max(0.);
-            (rows(-scroll.offset().y).ceil() as usize, (rows(scroll.viewport_bounds().size.height) as usize).max(2) - 1)
-        };
+        let (top, fit) = place.rows();
+        let page = fit.max(2) - 1;
+        let show = |row: usize| place.scroll.scroll_to_item(row, gpui_kit::ScrollStrategy::Nearest);
         let at = picked.map(|line| first_row_from(log, line));
         let row = match k.key.as_str() {
             "down" => at.map_or(top, |r| r + 1),
@@ -479,15 +574,28 @@ fn pick_by_key<S: LogSource>(
                 return;
             }
             "enter" => {
-                if let (Some(line), Some(open)) = (picked, &open) {
+                if let (Some(line), Some(at), Some(open)) = (picked, at, &open) {
                     cx.stop_propagation();
-                    open(line, window, cx);
+                    if (top..top + fit).contains(&at) {
+                        open(line, window, cx);
+                    } else {
+                        // Only a line the user can see is opened.
+                        show(at);
+                        window.refresh();
+                    }
                 }
                 return;
             }
             _ => return,
         };
         let row = row.min(count.saturating_sub(1));
+        // A heading isn't a match: the keys pass over it, and going up shows it with the match below it.
+        let heading = |row: usize| !log.is_match(row);
+        let (row, sight) = match row.checked_sub(1) {
+            _ if !heading(row) => (row, row.checked_sub(1).filter(|&above| heading(above)).unwrap_or(row)),
+            Some(above) if k.key == "up" || k.key == "pageup" => (above, above),
+            _ => (first_match(log, row), row),
+        };
         let Some((line, text, _)) = log.row(row) else { return };
         let hit = hits(&text, &needle(log.search())).first().map(|h| columns.span(&text, h));
         cx.stop_propagation();
@@ -496,8 +604,13 @@ fn pick_by_key<S: LogSource>(
         }
         // A blank line has no text to mark, but it is still where the keyboard is.
         selection.update(cx, |s, cx| s.set(Spot { line, offset: 0 }, Spot { line, offset: text.len() }, cx));
-        scroll.scroll_to_item(row, gpui_kit::ScrollStrategy::Nearest);
+        show(if at.is_some_and(|at| at < row) { row } else { sight });
     }
+}
+
+/// The first match at or after `row`: each heading has one after it.
+fn first_match<S: LogSource>(source: &S, row: usize) -> usize {
+    (row..source.row_count()).find(|&row| source.is_match(row)).unwrap_or(row)
 }
 
 /// The first shown row at or after line `line`: line numbers rise down the rows, so it is found by halving.
@@ -743,11 +856,26 @@ mod tests {
     }
 
     #[test]
-    fn a_held_line_is_as_near_the_top_as_the_end_allows() {
-        let at = |first, room: f32| f32::from(held_offset(first, px(18.), px(1800.), px(room)));
-        assert_eq!(at(70, 200.), 1260., "room below it: it is the first line");
-        assert_eq!(at(70, 900.), 900., "the end is in sight before the line reaches the top");
-        assert_eq!(at(5, 2000.), 0., "everything fits");
+    fn a_log_keeps_its_place_until_the_user_scrolls() {
+        let at = |room: f32, down: f32| Layout { room: px(room), content: px(1800.), down: px(down) };
+        let mut place = Place { keeps: Keeps::End, seen: None, filters: 0 };
+        assert!(!place.look(at(200., 1600.)));
+        // Following: a larger room and back is still at the end, though the smaller one is drawn short of it first.
+        assert!(!place.look(at(900., 900.)));
+        assert!(place.look(at(200., 900.)), "it goes back to the end");
+        assert!(!place.look(at(200., 1600.)));
+        // Scrolled up, then again a larger room, which the end fits in, and back.
+        assert!(!place.look(at(200., 1420.)));
+        assert!(!place.look(at(900., 900.)), "as near to it as the end allows");
+        assert!(!place.look(at(900., 900.)));
+        assert_eq!(place.keeps, Keeps::At(px(1420.)), "the end in sight isn't following it");
+        assert!(place.look(at(200., 900.)));
+        assert!(!place.look(at(200., 1420.)));
+        // Scrolling lets go of it; scrolling to the end follows again.
+        assert!(!place.look(at(200., 1000.)));
+        assert_eq!(place.keeps, Keeps::Free);
+        assert!(!place.look(at(200., 1600.)));
+        assert_eq!(place.keeps, Keeps::End);
     }
 
     /// WCAG 2 contrast ratio of two opaque colours.

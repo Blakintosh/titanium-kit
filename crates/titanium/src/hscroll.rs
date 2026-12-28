@@ -9,7 +9,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui_kit::{
-    App, Bounds, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
+    App, Bounds, DispatchPhase, Hitbox, HitboxBehavior, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
     Pixels, RenderOnce, Role, ScrollDelta, ScrollEvent, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, Window, canvas, div, fill, point, px, size,
 };
@@ -163,10 +163,11 @@ pub fn visible_columns(widths: &[f32], offset: f32, viewport: f32, buffer: f32) 
 /// Put it in the region's paint (as a canvas child).
 pub(crate) fn wheel_catcher(scroll: HScroll) -> impl IntoElement {
     canvas(
-        |_, _, _| {},
-        move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
+        |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_: Bounds<Pixels>, region: Hitbox, window: &mut Window, _: &mut App| {
             window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
-                if phase != DispatchPhase::Capture || !bounds.contains(&event.position) || !scroll.can_scroll() {
+                // Not under a dialog or a menu.
+                if phase != DispatchPhase::Capture || !region.should_handle_scroll(window) || !scroll.can_scroll() {
                     return;
                 }
                 if let Some(dx) = HScroll::wheel_dx(event) {
@@ -258,8 +259,8 @@ impl RenderOnce for HScrollBar {
             if forced { (p.border_strong.hsla(), p.fg.hsla()) } else { (p.border_strong.with_alpha(0.7).hsla(), p.subtle.hsla()) };
         let on_scroll = self.on_scroll.clone();
         let bar = canvas(
-            |_, _, _| {},
-            move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
+            |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |bounds: Bounds<Pixels>, hitbox: Hitbox, window: &mut Window, _: &mut App| {
                 if !scroll.can_scroll() {
                     return;
                 }
@@ -268,19 +269,20 @@ impl RenderOnce for HScrollBar {
                 let (left, width) = thumb(track, scroll.offset(), viewport, content);
                 let y = bounds.origin.y + px((BAR - 4.) / 2.);
                 window.paint_quad(fill(Bounds::new(point(bounds.origin.x, y), size(bounds.size.width, px(4.))), track_colour).corner_radii(px(2.)));
-                scroll.0.hover.set(bounds.contains(&window.mouse_position()));
+                scroll.0.hover.set(hitbox.is_hovered(window));
                 let held = scroll.0.hover.get() || scroll.0.drag.get().is_some();
                 let thumb_bounds = Bounds::new(point(bounds.origin.x + px(left), y), size(px(width), px(4.)));
                 window.paint_quad(fill(thumb_bounds, if held { held_colour } else { rest_colour }).corner_radii(px(2.)));
                 let (down, moved, up, hovered) = (scroll.clone(), scroll.clone(), scroll.clone(), scroll.clone());
-                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, _| {
-                    if phase == DispatchPhase::Bubble && hovered.0.hover.get() != bounds.contains(&event.position) {
+                let over = hitbox.clone();
+                window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, _| {
+                    if phase == DispatchPhase::Bubble && hovered.0.hover.get() != over.is_hovered(window) {
                         window.refresh();
                     }
                 });
                 let (paged, dragged) = (on_scroll.clone(), on_scroll.clone());
                 window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
-                    if phase != DispatchPhase::Bubble || event.button != MouseButton::Left || !bounds.contains(&event.position) {
+                    if phase != DispatchPhase::Bubble || event.button != MouseButton::Left || !hitbox.is_hovered(window) {
                         return;
                     }
                     cx.stop_propagation();

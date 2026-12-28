@@ -229,6 +229,7 @@ pub struct MenuButton {
     size: ControlSize,
     aria: Option<SharedString>,
     tab_stop: bool,
+    disabled: Option<SharedString>,
     entries: Rc<Vec<MenuEntry>>,
 }
 
@@ -243,6 +244,7 @@ impl MenuButton {
             size: ControlSize::Default,
             aria: None,
             tab_stop: false,
+            disabled: None,
             entries: Rc::new(entries),
         }
     }
@@ -276,6 +278,12 @@ impl MenuButton {
         self
     }
 
+    /// The choice can't change now. Hovering says why: the label is cut short and nothing else on screen explains it.
+    pub fn disabled(mut self, reason: impl Into<SharedString>) -> Self {
+        self.disabled = Some(reason.into());
+        self
+    }
+
     /// The name assistive technology reads, when the visible label ("3 more ›") doesn't say enough.
     pub fn accessible_name(mut self, name: impl Into<SharedString>) -> Self {
         self.aria = Some(name.into());
@@ -299,6 +307,13 @@ impl RenderOnce for MenuButton {
                 }
             }
         };
+        if let Some(reason) = self.disabled {
+            return gpui_kit::div()
+                .id((id, "why"))
+                .tooltip(move |window, cx| crate::tooltip::view(reason.clone(), window, cx))
+                .child(trigger.disabled(true))
+                .into_any_element();
+        }
         // The button's click handler toggles the menu, so it advertises Click and UI Automation gets Invoke (GPUI answers
         // it with a press at the button's centre). An outlined menu is a field of the form (a choice shown as its
         // value), so Tab reaches it; a ghost one (the menu bar, a pane's "⋯") stays out of the window's reading order
@@ -307,6 +322,7 @@ impl RenderOnce for MenuButton {
         Dropdown::new(id, entries, move |toggle| {
             trigger.cursor_pointer().on_click(move |_, window, cx| toggle(window, cx)).tab_stop(field).into_any_element()
         })
+        .into_any_element()
     }
 }
 
