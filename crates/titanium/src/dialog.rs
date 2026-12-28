@@ -403,9 +403,32 @@ pub struct Field {
     action: Option<AnyElement>,
 }
 
+/// A box that takes its accessible name from the `Field` it is in.
+pub trait Labelled: IntoElement {
+    fn labelled(self, label: SharedString) -> Self;
+}
+
+impl Labelled for crate::field::TextField {
+    fn labelled(self, label: SharedString) -> Self {
+        self.accessible_name(label)
+    }
+}
+
+impl Labelled for crate::media::TextArea {
+    fn labelled(self, label: SharedString) -> Self {
+        self.accessible_name(label)
+    }
+}
+
 impl Field {
     pub fn new(label: impl Into<SharedString>, control: impl IntoElement) -> Self {
         Field { label: label.into(), control: control.into_any_element(), error: None, hint: None, action: None }
+    }
+    /// A `TextField` or `TextArea` that screen readers know by the field's label. In `new` a box only has its
+    /// placeholder for a name.
+    pub fn input(label: impl Into<SharedString>, input: impl Labelled) -> Self {
+        let label = label.into();
+        Field::new(label.clone(), input.labelled(label))
     }
     pub fn error(mut self, error: Option<impl Into<SharedString>>) -> Self {
         self.error = error.map(Into::into);

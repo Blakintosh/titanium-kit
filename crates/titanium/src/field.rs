@@ -87,6 +87,7 @@ impl TextField {
         self
     }
     /// The accessible name: what the box is for ("Display Name"), since the box holds only its value.
+    /// `Field::input` gives it the field's label.
     pub fn accessible_name(mut self, name: impl Into<SharedString>) -> Self {
         self.name = Some(name.into());
         self

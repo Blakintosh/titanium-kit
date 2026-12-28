@@ -45,11 +45,17 @@ pub struct TextArea {
     height: AreaHeight,
     mono: bool,
     disabled: bool,
+    name: Option<SharedString>,
 }
 
 impl TextArea {
     pub fn new(state: &Entity<TextAreaState>, height: AreaHeight) -> Self {
-        TextArea { state: state.clone(), height, mono: false, disabled: false }
+        TextArea { state: state.clone(), height, mono: false, disabled: false, name: None }
+    }
+    /// The accessible name, when no `Field::input` gives it one.
+    pub fn accessible_name(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
+        self
     }
     /// The data face (BBCode source).
     pub fn mono(mut self) -> Self {
@@ -69,7 +75,11 @@ impl RenderOnce for TextArea {
             AreaHeight::Short => px(76.),
             AreaHeight::Tall => px(220.),
         };
-        let mut area = div().flex_none().h(height).child(TextBox::area(&self.state).h(height).disabled(self.disabled));
+        let mut input = TextBox::area(&self.state).h(height).disabled(self.disabled);
+        if let Some(name) = self.name {
+            input = input.aria_label(name);
+        }
+        let mut area = div().flex_none().h(height).child(input);
         if self.mono {
             area = area.font_family(Text::Mono.family()).text_size(Text::MonoSmall.metrics().0);
         }

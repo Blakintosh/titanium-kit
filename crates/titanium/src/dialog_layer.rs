@@ -1,6 +1,6 @@
 //! The window's modal layer: a stack of dialogs drawn over the app, owned by Titanium. It replaces Kit's `WindowState`
-//! dialog stack and its styled `Dialog`; focus, Enter and Escape, backdrop dismissal and callback order are base's
-//! `Dialog`, so what is here is the stack, the placement, the surface and the entrance.
+//! dialog stack and its styled `Dialog`; focus, Escape, backdrop dismissal and callback order are base's `Dialog`, so
+//! what is here is the stack, the placement, the surface, the entrance and when Enter means the default action.
 //!
 //! A dialog is a closure that builds its [`DialogBuilder`] each time the layer draws, so busy, error and validation
 //! states stay live (see `dialog::open`).
@@ -9,10 +9,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::base::{Dialog as BaseDialog, DialogTitle, Positioner, RootPlugin, Scrollbar, ScrollbarAxis, TextSelection, TextSelectionScopeId};
+use gpui_kit::base::actions::Confirm;
 use gpui_kit::base::{ElementExt as _, Root, TestSupportExt as _};
 use gpui_kit::{
     Anchor, AnyElement, App, Bounds, ClickEvent, Context, Div, Element, ElementId, Entity, FocusHandle, GlobalElementId, InspectorElementId,
-    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Render, ScrollHandle, StatefulInteractiveElement as _, Styled, WeakFocusHandle, Window, WindowControlArea, anchored, div,
+    InteractiveElement, IntoElement, KeyBinding, LayoutId, NoAction, ParentElement, Pixels, Render, ScrollHandle, StatefulInteractiveElement as _, Styled, WeakFocusHandle, Window, WindowControlArea, anchored, div,
     point, px, Animation, AnimationExt as _, BoxShadow,
 };
 
@@ -113,6 +114,9 @@ impl RootPlugin for DialogLayer {
 }
 
 pub(crate) fn init(cx: &mut App) {
+    // Base binds Enter to the dialog's default action, and a binding runs before any control sees the key: Enter on
+    // Cancel would run the primary. The dialog takes the key in `surface` instead, once nothing inside it has.
+    cx.bind_keys([KeyBinding::new("enter", NoAction, Some("Dialog"))]);
     Root::register_plugin::<DialogLayer>(cx, |_, _| DialogLayer { stack: Vec::new(), pending_restore: None });
 }
 
@@ -359,6 +363,13 @@ fn surface(spec: DialogBuilder, active: Active, ix: usize, top: bool, window: &m
         .popup(Positioner::corner(Anchor::TopLeft, point(x, y)).margin(margin).child(panel));
 
     let layer = div().id("dialog").test_support().occlude().w(view.width).h(view.height).child(base);
+    // The focused button, list or menu stops the Enter it acts on; what is left (a text field's) is the default action.
+    let layer = layer.on_key_down(|event, window, cx| {
+        if crate::focus::is_press(event, &["enter"]) {
+            cx.stop_propagation();
+            window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
+        }
+    });
     let layer = if animated {
         layer.with_animation("fade-in", animation, |layer, delta| layer.opacity(delta)).into_any_element()
     } else {
