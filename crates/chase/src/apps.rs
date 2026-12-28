@@ -14,9 +14,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, anyhow, bail};
 use chase::protocol::{LAUNCH_ENV, Request, Response, Session, crash_file, session_file, sessions_dir};
 
-const STARTS_WITHIN: Duration = Duration::from_secs(20);
-const QUITS_WITHIN: Duration = Duration::from_secs(10);
-const ANSWERS_WITHIN: Duration = Duration::from_secs(30);
+/// How long an app may take to start, to answer or to quit before it counts as hung.
+const HUNG_AFTER: Duration = Duration::from_secs(30);
+/// `ABOVE_NORMAL_PRIORITY_CLASS`: the app gets its turn while builds keep every core busy. What it starts runs as usual.
+#[cfg(windows)]
+const PRIORITY: u32 = 0x8000;
 
 /// Programs that end together, with everything they started (a game, a tool): when this is dropped, or when Chase dies.
 pub struct Group {
@@ -34,7 +36,7 @@ impl Group {
 
     pub fn spawn(&self, command: &mut Command) -> anyhow::Result<Child> {
         #[cfg(windows)]
-        return Ok(self.job.spawn(command, 0)?);
+        return Ok(self.job.spawn(command, PRIORITY)?);
         #[cfg(not(windows))]
         return Ok(command.spawn()?);
     }
@@ -47,7 +49,7 @@ impl Drop for Group {
         self.job.terminate(1).ok();
         // Until each is really gone its exe can't be deleted, and the next run replaces the data folder.
         for pid in running {
-            winx::processes::wait_for_exit(pid, QUITS_WITHIN);
+            winx::processes::wait_for_exit(pid, HUNG_AFTER);
         }
     }
 }
@@ -73,7 +75,11 @@ impl Running {
         let stderr = std::fs::File::create(&said).with_context(|| format!("creating {}", said.display()))?;
         command.env(LAUNCH_ENV, &token).stdin(Stdio::null()).stdout(Stdio::null()).stderr(stderr);
         #[cfg(windows)]
-        winx::processes::keep_std_handles_private();
+        {
+            use std::os::windows::process::CommandExt as _;
+            command.creation_flags(PRIORITY);
+            winx::processes::keep_std_handles_private();
+        }
         let mut child = match group {
             Some(group) => group.spawn(command),
             None => command.spawn().map_err(Into::into),
@@ -125,8 +131,8 @@ fn first_frame(child: &mut Child, token: &str) -> anyhow::Result<Session> {
         if let Some(status) = child.try_wait().context("watching the app start")? {
             bail!("it ended at once ({status})");
         }
-        if started.elapsed() > STARTS_WITHIN {
-            bail!("its probe didn't answer within {} s, so it was ended", STARTS_WITHIN.as_secs());
+        if started.elapsed() > HUNG_AFTER {
+            bail!("its probe didn't answer within {} s, so it was ended", HUNG_AFTER.as_secs());
         }
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -185,7 +191,7 @@ fn close(session: &Session) -> anyhow::Result<()> {
     let process = winx::processes::Watched::open(session.pid).ok();
     let asked = ask(session, &Request::Quit);
     #[cfg(windows)]
-    let code = asked.is_ok().then(|| process?.exit_code_within(QUITS_WITHIN)).flatten();
+    let code = asked.is_ok().then(|| process?.exit_code_within(HUNG_AFTER)).flatten();
     #[cfg(not(windows))]
     let code = None::<u32>;
     let crash = crash(session.pid);
@@ -199,7 +205,7 @@ fn close(session: &Session) -> anyhow::Result<()> {
     }
     asked?;
     if hung {
-        bail!("the app didn't quit within {} s, so it was ended", QUITS_WITHIN.as_secs());
+        bail!("the app didn't quit within {} s, so it was ended", HUNG_AFTER.as_secs());
     }
     match code {
         Some(0) => Ok(()),
@@ -234,7 +240,7 @@ fn end(session: &Session) -> bool {
     #[cfg(windows)]
     {
         winx::app_window::terminate(session.pid);
-        winx::processes::wait_for_exit(session.pid, QUITS_WITHIN);
+        winx::processes::wait_for_exit(session.pid, HUNG_AFTER);
     }
     true
 }
@@ -271,7 +277,7 @@ fn exchange(session: &Session, request: &Request) -> anyhow::Result<String> {
     let (mut reader, mut line, asked) = (BufReader::new(stream), Vec::new(), Instant::now());
     while let Err(error) = reader.read_until(b'\n', &mut line) {
         let waiting = matches!(error.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock);
-        if !waiting || crash_file(session.pid).exists() || asked.elapsed() > ANSWERS_WITHIN {
+        if !waiting || crash_file(session.pid).exists() || asked.elapsed() > HUNG_AFTER {
             return Err(error.into());
         }
     }

@@ -27,14 +27,14 @@
 //! a state (`focused`, `selected`, `checked`, `expanded`, `disabled`), `value ~ <text>` (contains),
 //! `value ^= <text>` (starts with), `value = <text>`, `value >= <n>` (also `<=`, `>`, `<`), `tooltip ~ <text>`, or `moved <dx> <dy>` since its `mark` (within 1.5 px).
 //! `not` before any clause inverts it: `expect #log/scrollbar | not value = fits`. Checks retry until they
-//! hold or the timeout (3 s by default) runs out, so a scenario never sleeps for animations.
+//! hold or the timeout (20 s by default) runs out, so a scenario never sleeps for animations.
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail};
-use chase::protocol::{Mods, Node, Request, check_button, normalize_key, parse_duration_ms};
+use chase::protocol::{Mods, NO_TARGET, Node, Request, check_button, normalize_key, parse_duration_ms};
 
 use crate::gate::{Budgets, Gate, Verdict};
 
@@ -90,7 +90,7 @@ fn run_one(
     send: &dyn Fn(Request) -> anyhow::Result<String>,
 ) -> anyhow::Result<usize> {
     let mut marks: HashMap<String, [f32; 4]> = HashMap::new();
-    let mut timeout = Duration::from_secs(3);
+    let mut timeout = Duration::from_secs(20);
     let mut steps = 0;
     let lines: Vec<(usize, &str)> =
         text.lines().enumerate().map(|(n, raw)| (n + 1, raw.trim())).filter(|(_, l)| !l.is_empty() && !l.starts_with('#')).collect();
@@ -124,8 +124,9 @@ fn step(
     send: &dyn Fn(Request) -> anyhow::Result<String>,
 ) -> anyhow::Result<()> {
     let (verb, rest) = line.split_once(' ').map_or((line, ""), |(v, r)| (v, r.trim()));
+    // The app may still be drawing what a step is about: a step whose target isn't there has done nothing, so it waits.
     let action = |request: Request| -> anyhow::Result<()> {
-        send(request)?;
+        until(*timeout, |error| error.to_string().contains(NO_TARGET), || send(request.clone()))?;
         send(Request::Wait)?;
         Ok(())
     };
@@ -164,11 +165,11 @@ fn step(
             Ok(())
         }
         "mark" => {
-            let found = visible(rest, send)?;
-            marks.insert(rest.to_string(), the_one(&found, rest)?.bounds);
+            let bounds = until(*timeout, |_| true, || Ok(the_one(&visible(rest, send)?, rest)?.bounds))?;
+            marks.insert(rest.to_string(), bounds);
             Ok(())
         }
-        "expect" => expect(rest, marks, *timeout, send),
+        "expect" => until(*timeout, |_| true, || check(rest, marks, send)),
         "shot" => {
             if rest.is_empty() || !rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
                 bail!("shot <name>, letters, digits, - and _");
@@ -260,20 +261,18 @@ pub fn parse_input(verb: &str, rest: &str) -> anyhow::Result<Option<Request>> {
     }
 }
 
-/// A check, retried until it holds or `timeout` runs out. The error is the last reason it didn't hold.
-fn expect(
-    rest: &str,
-    marks: &HashMap<String, [f32; 4]>,
+/// Tries until it works, `timeout` runs out, or it fails in a way that isn't worth trying `again`. The error is the last
+/// reason it didn't work.
+fn until<T>(
     timeout: Duration,
-    send: &dyn Fn(Request) -> anyhow::Result<String>,
-) -> anyhow::Result<()> {
+    again: impl Fn(&anyhow::Error) -> bool,
+    mut attempt: impl FnMut() -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
     let started = Instant::now();
     loop {
-        let outcome = check(rest, marks, send);
-        match outcome {
-            Ok(()) => return Ok(()),
-            Err(error) if started.elapsed() >= timeout => return Err(error),
-            Err(_) => std::thread::sleep(Duration::from_millis(80)),
+        match attempt() {
+            Err(error) if again(&error) && started.elapsed() < timeout => std::thread::sleep(Duration::from_millis(80)),
+            outcome => return outcome,
         }
     }
 }

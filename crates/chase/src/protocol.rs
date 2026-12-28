@@ -2,7 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Serialize, Deserialize)]
+/// How an answer about a selector with no match starts. Nothing was done, so it can be asked again.
+pub const NO_TARGET: &str = "nothing matches";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "verb", rename_all = "snake_case")]
 pub enum Request {
     /// The semantic tree: every observed element.

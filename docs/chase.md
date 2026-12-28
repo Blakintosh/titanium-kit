@@ -117,7 +117,8 @@ expect #log/scrollbar | not value = fits
     `chase::hints` (see below).
   - A slider's node carries its value: `expect role:slider "Field of view" | value = 90`. Numeric clauses compare it:
     `value >= 40`, `value < 100`, `value > 0.5`, `value <= 3`.
-- **Checks retry** until they hold or the timeout (3 s by default) runs out, so scenarios never sleep.
+- **Checks retry** until they hold or the timeout (20 s by default) runs out, and an action waits that long for its
+  target to be drawn, so scenarios never sleep.
 - **`expect named <sel>`** passes when every visible match has an accessible name: `expect named role:button`.
 - **Script scenarios** (`scenarios/*.sh`) cover what a scenario can't: restarting the app, or the real window
   (`chase window [--move x,y]` reads and moves it through Win32). `chase check` runs them with `$C`, `$DATA` and `$APP_EXE`

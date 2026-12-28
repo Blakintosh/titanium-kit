@@ -6,7 +6,6 @@
 //! states stay live (see `dialog::open`).
 
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui_kit::base::{Dialog as BaseDialog, DialogTitle, Positioner, RootPlugin, Scrollbar, ScrollbarAxis, TextSelection, TextSelectionScopeId};
 use gpui_kit::base::actions::Confirm;
@@ -101,9 +100,6 @@ struct Active {
 /// The stack, kept per window as a Root plugin.
 pub(crate) struct DialogLayer {
     stack: Vec<Active>,
-    /// Focus to restore when the last dialog has finished closing, so a dialog opened straight after another keeps
-    /// the original chain.
-    pending_restore: Option<WeakFocusHandle>,
 }
 
 impl RootPlugin for DialogLayer {
@@ -117,7 +113,7 @@ pub(crate) fn init(cx: &mut App) {
     // Base binds Enter to the dialog's default action, and a binding runs before any control sees the key: Enter on
     // Cancel would run the primary. The dialog takes the key in `surface` instead, once nothing inside it has.
     cx.bind_keys([KeyBinding::new("enter", NoAction, Some("Dialog"))]);
-    Root::register_plugin::<DialogLayer>(cx, |_, _| DialogLayer { stack: Vec::new(), pending_restore: None });
+    Root::register_plugin::<DialogLayer>(cx, |_, _| DialogLayer { stack: Vec::new() });
 }
 
 fn layer(window: &Window, cx: &App) -> Option<Entity<DialogLayer>> {
@@ -128,10 +124,7 @@ fn layer(window: &Window, cx: &App) -> Option<Entity<DialogLayer>> {
 pub(crate) fn open(window: &mut Window, cx: &mut App, build: impl Fn(DialogBuilder, &mut Window, &mut App) -> DialogBuilder + 'static) {
     let Some(layer) = layer(window, cx) else { return };
     layer.update(cx, |layer, cx| {
-        let mut previous = window.focused(cx).map(|h| h.downgrade());
-        if let Some(pending) = layer.pending_restore.take() {
-            previous = Some(pending);
-        }
+        let previous = window.focused(cx).map(|h| h.downgrade());
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         layer.stack.push(Active { focus, previous, scope: TextSelectionScopeId::new(), scroll: ScrollHandle::new(), build: Rc::new(build) });
@@ -171,29 +164,6 @@ pub(crate) fn close(window: &mut Window, cx: &mut App) {
         let handle = layer.stack.pop().and_then(|d| d.previous).and_then(|h| h.upgrade());
         if let Some(handle) = handle {
             window.focus(&handle, cx);
-        }
-        TextSelection::clear(window, cx);
-        cx.notify();
-    });
-}
-
-/// Closes the top dialog but hands focus back only after the exit time, unless another dialog opened meanwhile.
-fn close_later(window: &mut Window, cx: &mut App) {
-    let Some(layer) = layer(window, cx) else { return };
-    layer.update(cx, |layer, cx| {
-        if let Some(handle) = layer.stack.pop().and_then(|d| d.previous).and_then(|h| h.upgrade()) {
-            let remaining = layer.stack.len();
-            layer.pending_restore = Some(handle.downgrade());
-            cx.spawn_in(window, async move |this, cx| {
-                cx.background_executor().timer(Duration::from_millis(250)).await;
-                let _ = this.update_in(cx, |this, window, cx| {
-                    if this.stack.len() == remaining {
-                        window.focus(&handle, cx);
-                    }
-                    this.pending_restore = None;
-                });
-            })
-            .detach();
         }
         TextSelection::clear(window, cx);
         cx.notify();
@@ -359,7 +329,7 @@ fn surface(spec: DialogBuilder, active: Active, ix: usize, top: bool, window: &m
         .on_ok(move |event, window, cx| on_ok(event, window, cx))
         .on_cancel(move |event, window, cx| on_cancel(event, window, cx))
         .on_close(move |event, window, cx| on_close(event, window, cx))
-        .request_close(move |deferred, window, cx| if deferred { close_later(window, cx) } else { close(window, cx) })
+        .request_close(|_, window, cx| close(window, cx))
         .popup(Positioner::corner(Anchor::TopLeft, point(x, y)).margin(margin).child(panel));
 
     let layer = div().id("dialog").test_support().occlude().w(view.width).h(view.height).child(base);

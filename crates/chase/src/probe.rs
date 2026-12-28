@@ -284,7 +284,7 @@ fn find(window: &Window, selector: &str) -> Result<Node, String> {
     let mut found: Vec<Node> = nodes(window).into_iter().filter(|n| n.matches(selector)).collect();
     match found.len() {
         1 => Ok(found.remove(0)),
-        0 => Err(format!("nothing matches {selector}")),
+        0 => Err(format!("{} {selector}", crate::protocol::NO_TARGET)),
         _ => Err(format!(
             "{selector} matches {} elements; narrow it:\n{}",
             found.len(),
