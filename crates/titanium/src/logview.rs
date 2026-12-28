@@ -2,6 +2,7 @@
 //! scrolling and appending cost the same at 10 lines or a million. The text selects like a read-only text box.
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, Entity, FocusHandle, HighlightStyle, InteractiveElement, IntoElement,
@@ -11,6 +12,8 @@ use gpui_kit::{
 };
 
 use gpui_kit::base::input::{Copy, SelectAll};
+
+use gpui_kit::prelude::FluentBuilder as _;
 
 use crate::theme::{Palette, Theme};
 use crate::tokens::Text;
@@ -117,11 +120,21 @@ pub struct LogView<S: LogSource> {
     id: SharedString,
     source: Entity<S>,
     scroll: UniformListScrollHandle,
+    on_number: Option<OnNumber>,
 }
+
+/// Called with a line's 1-based number.
+type OnNumber = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 impl<S: LogSource> LogView<S> {
     pub fn new(id: impl Into<SharedString>, source: &Entity<S>, scroll: &UniformListScrollHandle) -> Self {
-        LogView { id: id.into(), source: source.clone(), scroll: scroll.clone() }
+        LogView { id: id.into(), source: source.clone(), scroll: scroll.clone(), on_number: None }
+    }
+
+    /// Makes the line numbers links: a filtered log's go to the line among the others.
+    pub fn on_number(mut self, handler: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
+        self.on_number = Some(Rc::new(handler));
+        self
     }
 }
 
@@ -169,6 +182,7 @@ impl<S: LogSource> RenderOnce for LogView<S> {
         let gutter = digits(count).max(3) as f32 * 8.0 + 22.0;
         let focus = selection.read(cx).focus.clone();
         let rows_selection = selection.clone();
+        let on_number = self.on_number;
         let end_drag = {
             let selection = selection.clone();
             move |_: &MouseUpEvent, _: &mut Window, cx: &mut App| selection.update(cx, |s, _| s.dragging = false)
@@ -217,7 +231,7 @@ impl<S: LogSource> RenderOnce for LogView<S> {
                         .filter_map(|row| source.row(row))
                         .map(|(number, text, runs)| {
                             let row = Row { number, text, runs, selected: span.and_then(|s| selected_in(s, number)) };
-                            render_row(row, gutter, &palette, &rows_selection)
+                            render_row(row, gutter, &palette, &rows_selection, on_number.clone())
                         })
                         .collect::<Vec<AnyElement>>()
                 })
@@ -330,7 +344,7 @@ fn highlights(len: usize, runs: &[(Range<usize>, LogTone)], selected: Option<Ran
         .collect()
 }
 
-fn render_row(row: Row, gutter: f32, p: &Palette, selection: &Entity<LogSelection>) -> AnyElement {
+fn render_row(row: Row, gutter: f32, p: &Palette, selection: &Entity<LogSelection>, on_number: Option<OnNumber>) -> AnyElement {
     let Row { number, text, runs, selected } = row;
     let line_color = runs.first().filter(|(r, _)| r.start == 0 && r.end == text.len()).map(|(_, tone)| tone.hsla(p));
     let styled = StyledText::new(text.clone()).with_highlights(highlights(text.len(), &runs, selected, p));
@@ -384,7 +398,21 @@ fn render_row(row: Row, gutter: f32, p: &Palette, selection: &Entity<LogSelectio
                 .flex()
                 .justify_end()
                 .text_color(line_color.map(|c| c.opacity(0.7)).unwrap_or_else(|| p.subtle.hsla()))
-                .child(number.to_string()),
+                .map(|d| match on_number {
+                    None => d.child(number.to_string()),
+                    Some(open) => d.child(
+                        div()
+                            .id(("log-line", number))
+                            .role(Role::Link)
+                            .aria_label(format!("Show line {number} in the full output"))
+                            .test_support()
+                            .cursor_pointer()
+                            .hover(|s| s.text_color(p.fg.hsla()).underline())
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(move |_, window, cx| open(number, window, cx))
+                            .child(number.to_string()),
+                    ),
+                }),
         )
         .child(styled)
         .into_any_element()
