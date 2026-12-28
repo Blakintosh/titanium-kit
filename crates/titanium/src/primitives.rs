@@ -52,6 +52,7 @@ pub struct Stack {
     width: Option<crate::tokens::Width>,
     id: Option<ElementId>,
     scroll: bool,
+    scrollbar: bool,
     wrap: bool,
     max_height: Option<f32>,
     min_height: Option<f32>,
@@ -112,6 +113,7 @@ impl Stack {
             width: None,
             id: None,
             scroll: false,
+            scrollbar: false,
             wrap: false,
             max_height: None,
             min_height: None,
@@ -190,6 +192,12 @@ impl Stack {
     pub fn scroll(mut self, id: impl Into<ElementId>) -> Self {
         self.id = Some(id.into());
         self.scroll = true;
+        self
+    }
+    /// With [`Stack::scroll`]: a bar at the right edge while there is more than fits, so what is out of sight is known
+    /// to be there. The stack takes the room left in its column.
+    pub fn scrollbar(mut self) -> Self {
+        self.scrollbar = true;
         self
     }
     /// The most the stack grows before it scrolls (with [`Stack::scroll`]): the long middle of a dialog.
@@ -274,8 +282,10 @@ impl Stack {
 }
 
 impl RenderOnce for Stack {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        use gpui_kit::base::{Scrollbar, ScrollbarAxis};
         let scroll = self.scroll;
+        let scrollbar = self.scrollbar;
         let focus = self.focus.clone();
         let edge = self.accent_edge.then(|| {
             div()
@@ -296,9 +306,16 @@ impl RenderOnce for Stack {
         // `test_support()` (a handle on the bare div leaves the probe with "focus binding was not observed").
         match id {
             Some(id) if scroll => {
-                let d = d.id(id).test_support();
+                let d = d.id(id.clone()).test_support();
                 let d = if let Some(f) = &focus { d.track_focus(f) } else { d };
-                d.overflow_y_scroll().min_h_0().children(children).into_any_element()
+                let handle = window.use_keyed_state((id, "scroll"), cx, |_, _| gpui_kit::ScrollHandle::new()).read(cx).clone();
+                let d = Scrollbar::bind_scroll_parent(d, std::rc::Rc::new(handle.clone()), ScrollbarAxis::Vertical);
+                let d = d.overflow_y_scroll().min_h_0().track_scroll(&handle).children(children);
+                if !scrollbar {
+                    return d.into_any_element();
+                }
+                let room = div().relative().flex().flex_col().flex_1().min_w_0().min_h_0();
+                room.child(d.flex_1()).children(crate::list::scrollbar_over(&handle)).into_any_element()
             }
             Some(id) => {
                 let d = d.id(id).test_support();
@@ -321,10 +338,11 @@ pub struct Label {
     intent: Option<crate::theme::Intent>,
     strike: bool,
     italic: bool,
+    live: Option<(&'static str, &'static str)>,
 }
 
 pub fn text(style: Text, content: impl Into<SharedString>) -> Label {
-    Label { style, fg: Fg::Default, content: content.into(), truncate: false, tooltip: None, intent: None, strike: false, italic: false }
+    Label { style, fg: Fg::Default, content: content.into(), truncate: false, tooltip: None, intent: None, strike: false, italic: false, live: None }
 }
 
 impl Label {
@@ -358,6 +376,12 @@ impl Label {
         self.tooltip = Some(tip.into());
         self
     }
+    /// Text that answers what someone just did ("3 of 120 lines" after a search): a screen reader reads it out as
+    /// `name` when it changes. It takes the place of a tooltip.
+    pub fn live(mut self, id: &'static str, name: &'static str) -> Self {
+        self.live = Some((id, name));
+        self
+    }
 }
 
 impl RenderOnce for Label {
@@ -381,6 +405,10 @@ impl RenderOnce for Label {
         }
         if self.italic {
             d = d.italic();
+        }
+        if let Some((id, name)) = self.live {
+            let d = d.id(id).role(gpui_kit::Role::Status).aria_label(name).aria_value(self.content.clone()).test_support();
+            return d.child(self.content).into_any_element();
         }
         match self.tooltip {
             Some(tip) => d

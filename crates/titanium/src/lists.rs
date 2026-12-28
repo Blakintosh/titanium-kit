@@ -161,7 +161,7 @@ impl Glyph {
     pub fn status(status: CheckStatus) -> Self {
         let (icon, intent, label) = match status {
             CheckStatus::Passed => (Icon::Check, Some(Intent::Positive), "Found"),
-            CheckStatus::Missing => (Icon::Close, Some(Intent::Danger), "Missing"),
+            CheckStatus::Missing => (Icon::Error, Some(Intent::Danger), "Missing"),
             CheckStatus::Optional => (Icon::Minus, None, "Optional"),
             CheckStatus::Warning => (Icon::Warning, Some(Intent::Caution), "Needs attention"),
             CheckStatus::Unknown => (Icon::Search, None, "Not checked yet"),

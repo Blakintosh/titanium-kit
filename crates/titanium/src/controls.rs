@@ -38,6 +38,7 @@ pub struct Checkbox {
     switch: bool,
     handle: Option<gpui_kit::FocusHandle>,
     tooltip: Option<SharedString>,
+    tab_stop: bool,
     on_toggle: Option<ToggleHandler>,
 }
 
@@ -56,6 +57,7 @@ impl Checkbox {
             switch: false,
             handle: None,
             tooltip: None,
+            tab_stop: true,
             on_toggle: None,
         }
     }
@@ -105,6 +107,11 @@ impl Checkbox {
     }
     pub fn disabled(mut self, reason: impl Into<SharedString>) -> Self {
         self.disabled = Some(reason.into());
+        self
+    }
+    /// Off in a list that is one Tab stop itself, whose own keys tick the current row.
+    pub(crate) fn tab_stop(mut self, stop: bool) -> Self {
+        self.tab_stop = stop;
         self
     }
     pub fn on_toggle(mut self, handler: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
@@ -216,7 +223,7 @@ impl RenderOnce for Checkbox {
         let can_toggle = self.disabled.is_none() && self.on_toggle.is_some();
         let focus = match &self.handle {
             Some(h) => h.clone().tab_index(0).tab_stop(can_toggle),
-            None => crate::focus::handle(&self.id, can_toggle, window, cx),
+            None => crate::focus::handle(&self.id, can_toggle && self.tab_stop, window, cx),
         };
         let p = Theme::get(cx).palette;
         let (size, line, weight, face) = if self.mono { Text::Mono.metrics() } else { Text::Body.metrics() };
@@ -652,12 +659,18 @@ pub struct FilterChip {
     active: bool,
     enabled: bool,
     faint: bool,
+    icon: Option<Icon>,
     on_toggle: Option<ActionHandler>,
 }
 
 impl FilterChip {
     pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>, intent: Intent) -> Self {
-        FilterChip { id: id.into(), text: text.into(), intent, active: false, enabled: true, faint: false, on_toggle: None }
+        FilterChip { id: id.into(), text: text.into(), intent, active: false, enabled: true, faint: false, icon: None, on_toggle: None }
+    }
+    /// A glyph in the intent's colour in place of the square, so an error count and a warning count differ in shape too.
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
     }
     /// A zero count reads faint (text and dot) until it is the active filter.
     pub fn faint(mut self, faint: bool) -> Self {
@@ -720,7 +733,7 @@ impl RenderOnce for FilterChip {
             .font_family(face.family())
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(if self.active { color.hsla() } else if faint { p.subtle.hsla() } else { p.fg.hsla() })
-            .child(div().size(px(6.)).bg(color.hsla()))
+            .child(state_mark(self.icon, color.hsla()))
             .child(self.text);
         if !self.enabled {
             el = el.opacity(0.45);
@@ -743,17 +756,31 @@ impl RenderOnce for FilterChip {
     }
 }
 
+/// The mark before a state's words: its glyph, or a plain square.
+pub(crate) fn state_mark(icon: Option<Icon>, color: gpui_kit::Hsla) -> gpui_kit::AnyElement {
+    match icon {
+        Some(icon) => div().flex_none().size(px(14.)).text_color(color).child(icon.small()).into_any_element(),
+        None => div().flex_none().size(px(6.)).bg(color).into_any_element(),
+    }
+}
+
 /// A live state with an action: "● Game running · Close".
 #[derive(IntoElement)]
 pub struct StatusPill {
     text: SharedString,
     intent: Intent,
+    icon: Option<Icon>,
     action: Option<crate::button::Button>,
 }
 
 impl StatusPill {
     pub fn new(text: impl Into<SharedString>, intent: Intent) -> Self {
-        StatusPill { text: text.into(), intent, action: None }
+        StatusPill { text: text.into(), intent, icon: None, action: None }
+    }
+    /// What the state is, in place of the plain square.
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
     }
     pub fn action(mut self, button: crate::button::Button) -> Self {
         self.action = Some(button);
@@ -781,7 +808,7 @@ impl RenderOnce for StatusPill {
             .line_height(line)
             .font_family(face.family())
             .font_weight(gpui_kit::FontWeight::MEDIUM)
-            .child(div().size(px(6.)).bg(color.hsla()))
+            .child(state_mark(self.icon, color.hsla()))
             .child(self.text)
             .children(self.action)
     }

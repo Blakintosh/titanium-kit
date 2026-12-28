@@ -106,6 +106,7 @@ pub mod actions {
     /// `.test_support()` on a hand-built element: it lists the element in Chase's tree with its role, label and state, which `role()` and `aria_label()` alone do not. For the
     /// few elements the kit has no component for (an icon tile with a picture), so they stay queryable by role.
     pub use gpui_kit::TestSupportExt;
+    pub use crate::focus::keep_focus;
     /// A text field's own keys, which reach the field's ancestors as actions when the field doesn't use them (a
     /// filter's Esc and ↓, a form walking its rows): catch them with `KeyScope::on_action`.
     pub use gpui_kit::base::input::{Enter as InputEnter, Escape as InputEscape, MoveDown as InputMoveDown, MoveUp as InputMoveUp};
@@ -142,7 +143,7 @@ pub mod prelude {
     pub use crate::grid::{CellFill, CellMark, DataGrid, GridState};
     pub use crate::hscroll::{HScroll, HScrollBar};
     pub use crate::list::{ListHeight, RowHeight, VirtualList, rows_per_page};
-    pub use crate::logview::{LogSource, LogTone, LogView};
+    pub use crate::logview::{LogPlace, LogSource, LogTone, LogView};
     pub use crate::menu::{MenuBar, MenuBarState, MenuButton, MenuEntry, MenuKeys, MenuPoint, SplitButton};
     pub use crate::palette::{PaletteItem, PaletteMode, PaletteSource};
     pub use crate::plot::{Plot, PlotDot, PlotLine, PlotMouse, PlotMouseKind, PlotTone};

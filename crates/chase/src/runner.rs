@@ -9,7 +9,7 @@
 //!
 //! [data]                                                       # optional: a fresh copy of a fixture every run
 //! env = "BLACKBIRD_DATA_DIR"
-//! fixture = ["powershell", "-File", "xtask/fake-bo3/make.ps1", "-Data", "{dir}"]
+//! fixture = ["cargo", "xtask", "fixture", "{dir}", "{data}"]   # {dir}: where to write it; {data}: where it will run
 //!
 //! [env]                                                        # set for the app (and script scenarios)
 //! BLACKBIRD_MICA = "0"
@@ -169,15 +169,7 @@ impl Project {
 
     /// Stops this build's app if it's running, never another build or the installed one.
     fn stop_app(&self) -> anyhow::Result<()> {
-        let exe = self.app_exe()?;
-        let name = exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        #[cfg(windows)]
-        for pid in winx::processes::pids_by_name(&name).unwrap_or_default() {
-            if winx::app_window::exe_path(pid).is_some_and(|p| same_file(&p, &exe)) {
-                winx::app_window::terminate(pid);
-            }
-        }
-        std::thread::sleep(Duration::from_millis(150));
+        end_running(&self.app_exe()?);
         Ok(())
     }
 
@@ -198,8 +190,8 @@ impl Project {
         remove(&template)?;
         std::fs::create_dir_all(&template)?;
         if let Some(fixture) = &data.fixture {
-            let dir = template.to_string_lossy().into_owned();
-            let args: Vec<String> = fixture.iter().map(|a| a.replace("{dir}", &dir)).collect();
+            let (dir, run) = (template.to_string_lossy(), self.data_dir());
+            let args: Vec<String> = fixture.iter().map(|a| a.replace("{dir}", &dir).replace("{data}", &run.to_string_lossy())).collect();
             let [program, rest @ ..] = args.as_slice() else { bail!("[data] fixture is empty") };
             let output = Command::new(program).args(rest).current_dir(&self.root).output().context("making the fixture")?;
             if !output.status.success() {
@@ -241,6 +233,7 @@ impl Project {
             return Ok(());
         }
         let data = self.data_dir();
+        end_programs_in(&data);
         remove(&data)?;
         copy_dir(&self.template_dir(), &data)
     }
@@ -280,6 +273,9 @@ pub fn check(project: &Project, only: &[String]) -> anyhow::Result<String> {
     project.build()?;
     project.make_template(false)?;
     let scenarios = if only.is_empty() { scenario_files(&project.root.join(&project.config.scenarios))? } else { only.iter().map(PathBuf::from).collect() };
+    if scenarios.is_empty() {
+        bail!("no scenarios in {}, so nothing was checked", project.root.join(&project.config.scenarios).display());
+    }
     let mut failed = 0;
     for scenario in &scenarios {
         project.fresh_data()?;
@@ -539,12 +535,14 @@ fn titanium_tokens(root: &Path) -> Option<PathBuf> {
 }
 
 fn scenario_files(dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
-        .with_context(|| format!("listing {}", dir.display()))?
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && p.extension().is_some_and(|e| e == "chase" || e == "sh"))
-        .collect();
+    let listing = || format!("listing {}", dir.display());
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(dir).with_context(listing)? {
+        let path = entry.with_context(listing)?.path();
+        if path.is_file() && path.extension().is_some_and(|e| e == "chase" || e == "sh") {
+            files.push(path);
+        }
+    }
     files.sort();
     Ok(files)
 }
@@ -579,6 +577,47 @@ fn alive(pid: u32) -> bool {
         let _ = pid;
         false
     }
+}
+
+/// Ends every process running `exe` and waits for it to be gone. Only that very file: never another build's app, or
+/// the installed one.
+fn end_running(exe: &Path) {
+    #[cfg(windows)]
+    {
+        let name = exe.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        for pid in winx::processes::pids_by_name(&name).unwrap_or_default() {
+            if winx::app_window::exe_path(pid).is_some_and(|p| same_file(&p, exe)) {
+                winx::app_window::terminate(pid);
+                winx::processes::wait_for_exit(pid, Duration::from_secs(5));
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = exe;
+}
+
+/// Ends what still runs from `dir`: a game or a tool the last scenario started would keep the folder from being
+/// replaced.
+fn end_programs_in(dir: &Path) {
+    for exe in files(dir).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))) {
+        end_running(&exe);
+    }
+}
+
+/// Every file under `dir`.
+fn files(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    let mut dirs = vec![dir.to_path_buf()];
+    let mut found = Vec::new();
+    while let Some(d) = dirs.pop() {
+        for entry in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            match entry.file_type() {
+                Ok(t) if t.is_dir() => dirs.push(entry.path()),
+                Ok(_) => found.push(entry.path()),
+                Err(_) => {}
+            }
+        }
+    }
+    found.into_iter()
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {

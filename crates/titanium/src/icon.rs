@@ -199,6 +199,10 @@ pub enum Icon {
     AiType,
     /// A two-by-two map grid: a map table.
     MapGrid,
+    /// Four viewports with a brush in one: the level editor (Radiant).
+    LevelEditor,
+    /// A model with a pencil: the asset editor (Apex).
+    AssetEditor,
     /// A hollow diamond with centre dot: an objective.
     Objective,
     /// A disc hanging from a V ribbon: a medal.
@@ -263,6 +267,8 @@ const EMBEDDED: &[(&str, &[u8])] = &[
     ("layers.svg", include_bytes!("../assets/icons/layers.svg")),
     ("lens_flare.svg", include_bytes!("../assets/icons/lens_flare.svg")),
     ("light.svg", include_bytes!("../assets/icons/light.svg")),
+    ("level_editor.svg", include_bytes!("../assets/icons/level_editor.svg")),
+    ("asset_editor.svg", include_bytes!("../assets/icons/asset_editor.svg")),
     ("map_grid.svg", include_bytes!("../assets/icons/map_grid.svg")),
     ("medal.svg", include_bytes!("../assets/icons/medal.svg")),
     ("melee.svg", include_bytes!("../assets/icons/melee.svg")),
@@ -308,7 +314,7 @@ pub(crate) fn restroke(svg: &[u8]) -> Vec<u8> {
 
 impl Icon {
     /// Every icon, in the order the gallery shows them.
-    pub(crate) const ALL: [Icon; 111] = [
+    pub(crate) const ALL: [Icon; 113] = [
         Icon::Build,
         Icon::Check,
         Icon::ChevronDown,
@@ -417,6 +423,8 @@ impl Icon {
         Icon::Shellshock,
         Icon::AiType,
         Icon::MapGrid,
+        Icon::LevelEditor,
+        Icon::AssetEditor,
         Icon::Objective,
         Icon::Medal,
         Icon::Emblem,
@@ -451,7 +459,8 @@ impl Icon {
             Icon::Plus => lucide!("plus"),
             Icon::Search => lucide!("search"),
             Icon::Warning => lucide!("triangle-alert"),
-            Icon::Download | Icon::ArrowDown => lucide!("arrow-down"),
+            Icon::Download => lucide!("download"),
+            Icon::ArrowDown => lucide!("arrow-down"),
             Icon::CircleCheck => lucide!("circle-check"),
             Icon::CircleDashed => lucide!("circle-dashed"),
             Icon::AppWindow => lucide!("app-window"),
@@ -533,6 +542,8 @@ impl Icon {
             Icon::Shellshock => own!("shellshock"),
             Icon::AiType => own!("ai_type"),
             Icon::MapGrid => own!("map_grid"),
+            Icon::LevelEditor => own!("level_editor"),
+            Icon::AssetEditor => own!("asset_editor"),
             Icon::Objective => own!("objective"),
             Icon::Medal => own!("medal"),
             Icon::Emblem => own!("emblem"),

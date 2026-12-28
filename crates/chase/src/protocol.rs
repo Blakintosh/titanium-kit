@@ -303,6 +303,12 @@ pub struct Session {
     pub target: String,
 }
 
+/// What a UI-thread panic in the app `pid` said, written by its probe. `chase` reads it when the app stops answering:
+/// an app that shows a message box as it dies is still a running process.
+pub fn crash_file(pid: u32) -> std::path::PathBuf {
+    sessions_dir().join(format!("{pid}.crash"))
+}
+
 /// Where probes announce themselves: `chase-sessions` beside the running exe. The app, the story host and the
 /// `chase` CLI of one build share a folder (`target/debug`, `target/perf/release`), so a build only ever talks to
 /// its own apps, and two worktrees or two agents never pick up each other's session. `CHASE_SESSIONS` overrides it.

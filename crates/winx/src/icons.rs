@@ -36,6 +36,12 @@ pub fn extract_icon(path: &Path) -> Result<Option<RgbaImage>, Error> {
     icon_to_rgba(icon.0).map(Some)
 }
 
+/// The file's own icon, and `Ok(None)` when it has none: no generic one stands in.
+pub fn own(path: &Path) -> Result<Option<RgbaImage>, Error> {
+    let name = wide("ExtractIconExW", path.as_os_str())?;
+    own_icon(&name).map(|icon| icon_to_rgba(icon.0)).transpose()
+}
+
 /// Icon index 0 from the file's own resources.
 fn own_icon(name: &[u16]) -> Option<Icon> {
     let mut large = HICON::default();

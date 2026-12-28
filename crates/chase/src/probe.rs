@@ -21,7 +21,7 @@ use smol::channel::{Sender, bounded, unbounded};
 
 #[cfg(feature = "inspect")]
 use crate::protocol::Node;
-use crate::protocol::{Request, Response, Session, sessions_dir};
+use crate::protocol::{Request, Response, Session, crash_file, sessions_dir};
 
 mod gate;
 mod input;
@@ -36,6 +36,21 @@ pub struct Host {
 
 type Job = (Request, Sender<Response>);
 
+/// Leaves what a panic on this thread (the UI thread, so the app is over) said where `chase` finds it, ahead of
+/// whatever the app itself does about a crash.
+fn report_crashes(pid: u32) {
+    let file = crash_file(pid);
+    std::fs::remove_file(&file).ok(); // Windows reuses process ids.
+    let ui = std::thread::current().id();
+    let app = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if std::thread::current().id() == ui {
+            std::fs::write(&file, info.to_string()).ok();
+        }
+        app(info);
+    }));
+}
+
 /// Starts the probe for `window`. Announces itself in `sessions_dir()/<pid>.json`.
 pub fn start(window: AnyWindowHandle, target: &str, host: Host, cx: &mut App) -> anyhow::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:0").context("binding the chase probe")?;
@@ -43,6 +58,7 @@ pub fn start(window: AnyWindowHandle, target: &str, host: Host, cx: &mut App) ->
     let dir = sessions_dir();
     std::fs::create_dir_all(&dir)?;
     let session = Session { pid: std::process::id(), port, target: target.to_string() };
+    report_crashes(session.pid);
     std::fs::write(dir.join(format!("{}.json", session.pid)), serde_json::to_vec(&session)?)?;
 
     let (jobs_tx, jobs_rx) = unbounded::<Job>();

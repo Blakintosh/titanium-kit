@@ -237,7 +237,7 @@ impl Width {
             Width::Dialog480 => 480.,
             Width::Dialog560 => 560.,
             Width::Wide => 960.,
-            Width::StepsColumn => 300.,
+            Width::StepsColumn => 312.,
             Width::IconSlot => 28.,
             Width::Aside => 320.,
             Width::Sidebar => 300.,

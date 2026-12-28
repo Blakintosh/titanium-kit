@@ -54,6 +54,7 @@ pub struct Button {
     hint: Option<SharedString>,
     grab: bool,
     show_reason: bool,
+    picker: bool,
     intent: Option<Intent>,
     name: Option<SharedString>,
 }
@@ -75,6 +76,7 @@ impl Button {
             hint: None,
             grab: false,
             show_reason: false,
+            picker: false,
             intent: None,
             name: None,
         }
@@ -98,6 +100,11 @@ impl Button {
     /// A faint trailing word at the button's right end, such as the key that also does it ("Ctrl+P").
     pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
         self.hint = Some(hint.into());
+        self
+    }
+    /// The label is the current choice and the button opens a picker to change it: the same ▾ a menu's button has.
+    pub fn picker(mut self) -> Self {
+        self.picker = true;
         self
     }
     /// Take the row's remaining width (the Build split in the steps column).
@@ -187,6 +194,11 @@ impl RenderOnce for Button {
                 }));
         } else {
             content = content.child(self.label.clone());
+        }
+        if self.picker {
+            // The text a menu's button has at every size, so the two line up in a form.
+            let (size, line, _, _) = crate::tokens::Text::Body.metrics();
+            content = content.text_size(size).line_height(line).child(div().flex_none().opacity(0.75).child(Icon::ChevronDown.small()));
         }
         if let Some(intent) = self.intent.filter(|_| matches!(self.kind, ButtonKind::Ghost | ButtonKind::Link) && self.disabled.is_none()) {
             content = content.text_color(Theme::hsla(Theme::get(cx).palette.intent(intent)));

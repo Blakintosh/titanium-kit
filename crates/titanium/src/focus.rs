@@ -2,7 +2,7 @@
 //! Enter and Space click it, and a ring shows while it has keyboard focus. A disabled control is skipped, as
 //! Windows skips it.
 
-use gpui_kit::{App, ElementId, FocusHandle, InteractiveElement, KeyDownEvent, Styled, Window};
+use gpui_kit::{App, Context, ElementId, FocusHandle, InteractiveElement, KeyDownEvent, Styled, Subscription, Window};
 
 use crate::theme::Theme;
 
@@ -10,6 +10,24 @@ use crate::theme::Theme;
 /// tab order from the tracked handle itself, not from the element's `tab_stop`.)
 pub(crate) fn handle(id: &ElementId, enabled: bool, window: &mut Window, cx: &mut App) -> FocusHandle {
     window.use_keyed_state(id.clone(), cx, |_, cx| cx.focus_handle()).read(cx).clone().tab_index(0).tab_stop(enabled)
+}
+
+/// Gives focus back to `home` whenever the control that had it goes away (Cancel, once the work has ended), so the
+/// window's shortcuts keep working. `home` is a handle the window always draws. An open dialog keeps its own focus.
+/// Hold on to the subscription for as long as the window lives.
+///
+/// The redraw is the point of having this here. GPUI doesn't draw again for a focus moved by its focus-lost
+/// listeners, and goes by the last drawn frame to tell that focus was lost: a second control that vanished before
+/// the next frame would leave the window with no focus and every shortcut dead.
+#[must_use]
+pub fn keep_focus<T: 'static>(home: &FocusHandle, window: &mut Window, cx: &mut Context<T>) -> Subscription {
+    let home = home.clone();
+    cx.on_focus_lost(window, move |_, window, cx| {
+        if !crate::overlay::is_dialog_open(window, cx) {
+            home.focus(window, cx);
+            window.defer(cx, |window, _| window.refresh());
+        }
+    })
 }
 
 /// Match the initial, unmodified press of one of these keys. A focused control that acts here and also

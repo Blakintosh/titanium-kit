@@ -228,6 +228,7 @@ pub struct MenuButton {
     caret: bool,
     size: ControlSize,
     aria: Option<SharedString>,
+    tab_stop: bool,
     entries: Rc<Vec<MenuEntry>>,
 }
 
@@ -241,6 +242,7 @@ impl MenuButton {
             caret: true,
             size: ControlSize::Default,
             aria: None,
+            tab_stop: false,
             entries: Rc::new(entries),
         }
     }
@@ -259,6 +261,13 @@ impl MenuButton {
 
     pub fn outlined(mut self) -> Self {
         self.ghost = false;
+        self
+    }
+
+    /// Tab reaches a ghost menu too: one whose commands have no shortcut or palette entry of their own. An outlined
+    /// menu always has a Tab stop.
+    pub fn tab_stop(mut self) -> Self {
+        self.tab_stop = true;
         self
     }
 
@@ -294,7 +303,7 @@ impl RenderOnce for MenuButton {
         // it with a press at the button's centre). An outlined menu is a field of the form (a choice shown as its
         // value), so Tab reaches it; a ghost one (the menu bar, a pane's "⋯") stays out of the window's reading order
         // (AP-WIN-04). Kit draws ghost and outline buttons with the arrow; every Titanium button shows the hand.
-        let field = !self.ghost;
+        let field = !self.ghost || self.tab_stop;
         Dropdown::new(id, entries, move |toggle| {
             trigger.cursor_pointer().on_click(move |_, window, cx| toggle(window, cx)).tab_stop(field).into_any_element()
         })
@@ -541,6 +550,7 @@ pub struct SplitButton {
     menu_label: SharedString,
     entries: Rc<Vec<MenuEntry>>,
     show_menu: bool,
+    tab_stop: bool,
     kind: ButtonKind,
 }
 
@@ -555,8 +565,15 @@ impl SplitButton {
             menu_label: menu_label.into(),
             entries: Rc::new(entries),
             show_menu: true,
+            tab_stop: false,
             kind,
         }
+    }
+
+    /// Tab reaches the caret after the action. Alt+Down on the action opens the menu either way.
+    pub fn tab_stop(mut self) -> Self {
+        self.tab_stop = true;
+        self
     }
 
     /// Hide the mode caret (while a build runs).
@@ -580,11 +597,25 @@ impl RenderOnce for SplitButton {
             ButtonKind::Secondary => caret.outline(),
             ButtonKind::Ghost | ButtonKind::Link => caret.ghost(),
         };
-        let row = div().flex().flex_1().items_center().gap(gpui_kit::px(1.)).child(self.main);
+        let row = div().flex().flex_1().min_w_0().items_center().gap(gpui_kit::px(1.)).child(self.main);
         if self.show_menu {
-            row.child(Dropdown::new(menu_id, entries, move |toggle| {
-                caret.cursor_pointer().on_click(move |_, window, cx| toggle(window, cx)).tab_stop(false).into_any_element()
-            }))
+            let stop = self.tab_stop;
+            let open: Rc<std::cell::RefCell<Option<MenuHandler>>> = Rc::default();
+            let by_key = open.clone();
+            row.on_key_down(move |event, window, cx| {
+                let k = &event.keystroke;
+                if k.key == "down" && k.modifiers.alt && !k.modifiers.control && !k.modifiers.shift {
+                    let toggle = by_key.borrow().clone();
+                    if let Some(toggle) = toggle {
+                        cx.stop_propagation();
+                        toggle(window, cx);
+                    }
+                }
+            })
+            .child(div().flex_none().child(Dropdown::new(menu_id, entries, move |toggle| {
+                *open.borrow_mut() = Some(toggle.clone());
+                caret.cursor_pointer().on_click(move |_, window, cx| toggle(window, cx)).tab_stop(stop).into_any_element()
+            })))
         } else {
             row
         }

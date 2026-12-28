@@ -51,7 +51,7 @@ literal. It sees `Space::S3`, `Fg::Muted` and `Intent::Danger`.
 | `ControlSize` | `Compact`=24, `Default`=28, `Large`=32 px height. The hit area is never below 24×24. |
 | `Text` | size/line height in px: `Micro` 11/14, `Caption` 12/16, `Body` 13/18 (default), `BodyStrong` 13/18 (600), `Subhead` 15/20 (500), `SectionHeading` 15/20 (600, a form's category, a dialog's title), `Overline` 11/14 (600 mono, small group labels), `Title` 18/24 (600, the editor's asset name), `Display` 22/28 (600, empty states), `Mono` 13/18, `MonoSmall` 12/16. Whole pixels on the brand steps, so DirectWrite hints every stem and baseline to the grid; text and code share a line and stay within a tenth of each other's x-height (`tests/type_scale.rs`). |
 | `Weight` | 400, 500, 600 only |
-| `Width` | px: `FieldShort`=160, `FieldMedium`=260, `Picker380`=380, `Picker430`=430, `Dialog430`=430, `Dialog480`=480, `Dialog560`=560, `Wide`=960 (the only wide dialog), `StepsColumn`=300, `IconSlot`=28, `Aside`=320, `Sidebar`=300 (a default; resizable panes persist their own), `Column56`=56, `Column72`=72, `Column96`=96, `Column120`=120, `Column128`=128, `SectionRail`=212 |
+| `Width` | px: `FieldShort`=160, `FieldMedium`=260, `Picker380`=380, `Picker430`=430, `Dialog430`=430, `Dialog480`=480, `Dialog560`=560, `Wide`=960 (the only wide dialog), `StepsColumn`=312, `IconSlot`=28, `Aside`=320, `Sidebar`=300 (a default; resizable panes persist their own), `Column56`=56, `Column72`=72, `Column96`=96, `Column120`=120, `Column128`=128, `SectionRail`=212 |
 | `Motion` | `Enter` 120 ms ease-out, `Exit` 80 ms ease-in, `None`. Windows "Animation effects" off forces `None`. |
 | `Delay` | `Spinner`=150 ms, `Debounce`=150 ms, `Tooltip`=500 ms (instant once one tooltip is open) |
 

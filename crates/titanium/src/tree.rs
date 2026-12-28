@@ -730,6 +730,7 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
                 let toggle = emit(TreeEvent::Select { index, toggle: true, range: false });
                 let check = crate::controls::Checkbox::new(SharedString::from(format!("select:{key}")), title.clone(), selected)
                     .label_hidden()
+                    .tab_stop(false)
                     .on_toggle(move |_, window, cx| {
                         cx.stop_propagation();
                         toggle(&ClickEvent::default(), window, cx);
@@ -812,11 +813,13 @@ fn render_row(index: usize, row: TreeRow, menu: Vec<MenuEntry>, ctx: &RowCtx<'_>
             with_menu(el, menu)
         }
         TreeRow::Check { key, label, checked, quiet } => {
-            let check = crate::controls::Checkbox::new(SharedString::from(format!("zc:{key}")), label, checked).mono().on_toggle({
+            let check = crate::controls::Checkbox::new(SharedString::from(format!("zc:{key}")), label, checked).mono().tab_stop(false).on_toggle({
                 let emit = emit(TreeEvent::Check { index, checked: !checked });
                 move |_, window, cx| emit(&ClickEvent::default(), window, cx)
             });
-            let row = div().id(SharedString::from(format!("z:{key}"))).w_full().h(px(26.)).pl(px(38.)).flex().items_center();
+            let edge = if on_cursor { p.accent.hsla() } else { gpui_kit::transparent_black() };
+            let row = div().id(SharedString::from(format!("z:{key}"))).w_full().h(px(26.)).pl(px(37.)).flex().items_center();
+            let row = row.border_1().border_color(edge).rounded(Radius::Xs.px());
             if quiet { row.opacity(0.5) } else { row }.child(check).into_any_element()
         }
     }
@@ -954,7 +957,16 @@ fn render_cell(cell: Cell, cx: &App) -> AnyElement {
                 .items_center()
                 .gap(Space::S1_5.px())
                 .text_color(if intent.is_some() { color.hsla() } else { p.subtle.hsla() })
-                .children(intent.map(|_| div().size(px(6.)).bg(color.hsla())))
+                .children(intent.map(|i| {
+                    // Each outcome has its own shape as well as its colour.
+                    let icon = match i {
+                        Intent::Danger => Some(Icon::Error),
+                        Intent::Caution => Some(Icon::Warning),
+                        Intent::Positive => Some(Icon::CircleCheck),
+                        _ => None,
+                    };
+                    crate::controls::state_mark(icon, color.hsla())
+                }))
                 .child(text)
                 .into_any_element()
         }
@@ -1016,6 +1028,10 @@ fn keyboard<S: TreeSource>(
             "space" => {
                 let Some(index) = at else { return };
                 let row = source.read(cx).row(index, cx);
+                if let Some(TreeRow::Check { checked, .. }) = row {
+                    cx.stop_propagation();
+                    return step(TreeEvent::Check { index, checked: !checked }, window, cx);
+                }
                 if !matches!(row, Some(TreeRow::Node(n)) if n.selection_box && n.selection_locked.is_none()) {
                     return;
                 }
@@ -1111,8 +1127,11 @@ pub fn has_focus(id: impl Into<SharedString>, window: &Window, cx: &App) -> bool
     cx.try_global::<TreeFocus>().and_then(|g| g.0.get(&id)).is_some_and(|h| h.contains_focused(window, cx))
 }
 
-/// Moves keyboard focus into the tree `id` (a search box's Down, AP-BRW). Its next arrow key starts from the top.
+/// Moves keyboard focus into the tree `id` once it has been drawn (a search box's Down, AP-BRW). Its next arrow key
+/// starts from the selected row, or from the top.
 pub fn focus_tree(id: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
     let id: SharedString = id.into();
-    crate::focus::handle(&ElementId::from(id), true, window, cx).focus(window, cx);
+    if let Some(handle) = cx.try_global::<TreeFocus>().and_then(|g| g.0.get(&id)).cloned() {
+        handle.focus(window, cx);
+    }
 }

@@ -15,6 +15,7 @@ use gpui_kit::base::input::{Copy, SelectAll};
 
 use gpui_kit::prelude::FluentBuilder as _;
 
+use crate::focus::FocusRing as _;
 use crate::theme::{Palette, Theme};
 use crate::tokens::Text;
 
@@ -123,6 +124,39 @@ pub struct LogView<S: LogSource> {
     on_number: Option<OnNumber>,
 }
 
+/// Where a log is held while the room it is drawn in changes: at its end while it follows the output, else at the
+/// line at its top. A smaller room alone leaves a log short of its end, which isn't the user scrolling away.
+#[derive(Default)]
+pub struct LogPlace {
+    /// The room's height when it was last looked at, and whether the log was at its end then.
+    seen: Option<(Pixels, bool)>,
+}
+
+impl LogPlace {
+    /// Whether the log follows its end.
+    pub fn follows(&mut self, scroll: &UniformListScrollHandle) -> bool {
+        use gpui_kit::base::ScrollbarHandle as _;
+        let height = scroll.viewport_bounds().size.height;
+        let at_end = scroll.is_scrolled_to_end().unwrap_or(true);
+        let follows = at_end || self.seen.is_some_and(|(was, end)| end && was != height);
+        self.seen = Some((height, follows));
+        follows
+    }
+
+    /// Call as the room is about to change: the next draw shows the end again, or the same first line.
+    pub fn keep(&mut self, scroll: &UniformListScrollHandle) {
+        use gpui_kit::base::ScrollbarHandle as _;
+        if self.follows(scroll) {
+            scroll.scroll_to_bottom();
+            return;
+        }
+        let (_, line, _, _) = Text::Mono.metrics();
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let first = (-scroll.offset().y / line).max(0.).round() as usize;
+        scroll.scroll_to_item_strict(first, gpui_kit::ScrollStrategy::Top);
+    }
+}
+
 /// Called with a line's 1-based number.
 type OnNumber = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
@@ -131,7 +165,8 @@ impl<S: LogSource> LogView<S> {
         LogView { id: id.into(), source: source.clone(), scroll: scroll.clone(), on_number: None }
     }
 
-    /// Makes the line numbers links: a filtered log's go to the line among the others.
+    /// Makes the line numbers links: a filtered log's go to the line among the others. The keyboard gets there too:
+    /// the log takes a Tab stop, Up and Down pick a line, and Enter opens it.
     pub fn on_number(mut self, handler: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_number = Some(Rc::new(handler));
         self
@@ -180,9 +215,10 @@ impl<S: LogSource> RenderOnce for LogView<S> {
         }
         let entity = self.source.clone();
         let gutter = digits(count).max(3) as f32 * 8.0 + 22.0;
-        let focus = selection.read(cx).focus.clone();
+        let focus = selection.read(cx).focus.clone().tab_index(0).tab_stop(self.on_number.is_some());
         let rows_selection = selection.clone();
         let on_number = self.on_number;
+        let by_key = on_number.clone().map(|open| pick_by_key(open, selection.clone(), self.source.clone(), self.scroll.clone()));
         let end_drag = {
             let selection = selection.clone();
             move |_: &MouseUpEvent, _: &mut Window, cx: &mut App| selection.update(cx, |s, _| s.dragging = false)
@@ -190,6 +226,8 @@ impl<S: LogSource> RenderOnce for LogView<S> {
         container
             .py(px(6.))
             .track_focus(&focus)
+            .focus_ring(cx)
+            .when_some(by_key, |d, key| d.on_key_down(key))
             .cursor_text()
             // A press below the last line: focus, nothing selected. A press on a line stops before here.
             .on_mouse_down(MouseButton::Left, {
@@ -243,6 +281,58 @@ impl<S: LogSource> RenderOnce for LogView<S> {
     }
 }
 
+/// Up, Down, Home and End pick a shown line, and Enter opens the picked one among the others.
+fn pick_by_key<S: LogSource>(
+    open: OnNumber,
+    selection: Entity<LogSelection>,
+    source: Entity<S>,
+    scroll: UniformListScrollHandle,
+) -> impl Fn(&gpui_kit::KeyDownEvent, &mut Window, &mut App) + 'static {
+    move |event, window, cx| {
+        let k = &event.keystroke;
+        if k.modifiers.modified() {
+            return;
+        }
+        let picked = selection.read(cx).head.map(|h| h.line);
+        let log = source.read(cx);
+        let count = log.row_count();
+        let at = picked.map(|line| first_row_from(log, line));
+        let row = match k.key.as_str() {
+            "down" => at.map_or(0, |r| r + 1),
+            "up" => at.map_or(0, |r| r.saturating_sub(1)),
+            "home" => 0,
+            "end" => count,
+            "enter" => {
+                if let Some(line) = picked {
+                    cx.stop_propagation();
+                    open(line, window, cx);
+                }
+                return;
+            }
+            _ => return,
+        };
+        let row = row.min(count.saturating_sub(1));
+        let Some((line, text, _)) = log.row(row) else { return };
+        cx.stop_propagation();
+        // A blank line has no text to mark, but it is still where the keyboard is.
+        selection.update(cx, |s, cx| s.set(Spot { line, offset: 0 }, Spot { line, offset: text.len() }, cx));
+        scroll.scroll_to_item(row, gpui_kit::ScrollStrategy::Center);
+    }
+}
+
+/// The first shown row at or after line `line`: line numbers rise down the rows, so it is found by halving.
+fn first_row_from<S: LogSource>(source: &S, line: usize) -> usize {
+    let (mut lo, mut hi) = (0, source.row_count());
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        match source.row(mid) {
+            Some((number, _, _)) if number < line => lo = mid + 1,
+            _ => hi = mid,
+        }
+    }
+    lo
+}
+
 /// The key context a focused log adds, for its Ctrl+A and Ctrl+C.
 const KEY_CONTEXT: &str = "LogView";
 
@@ -281,18 +371,8 @@ fn ends<S: LogSource>(source: &S) -> Option<(Spot, Spot)> {
 
 /// The selected text, one line per shown row. Rows a filter hides aren't copied.
 fn selected_text<S: LogSource>(source: &S, span: (Spot, Spot)) -> String {
-    let count = source.row_count();
-    // Line numbers rise down the rows: find the first selected row by halving.
-    let (mut lo, mut hi) = (0, count);
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        match source.row(mid) {
-            Some((number, _, _)) if number < span.0.line => lo = mid + 1,
-            _ => hi = mid,
-        }
-    }
     let mut lines = Vec::new();
-    for row in lo..count {
+    for row in first_row_from(source, span.0.line)..source.row_count() {
         let Some((number, text, _)) = source.row(row) else { break };
         let Some(part) = selected_in(span, number) else { break };
         let end = part.end.min(text.len());
@@ -404,10 +484,12 @@ fn render_row(row: Row, gutter: f32, p: &Palette, selection: &Entity<LogSelectio
                         div()
                             .id(("log-line", number))
                             .role(Role::Link)
-                            .aria_label(format!("Show line {number} in the full output"))
+                            .aria_label(format!("Show line {number} in context"))
                             .test_support()
                             .cursor_pointer()
-                            .hover(|s| s.text_color(p.fg.hsla()).underline())
+                            .underline()
+                            .tooltip(|window, cx| crate::tooltip::view("Show in context (Enter)", window, cx))
+                            .hover(|s| s.text_color(p.fg.hsla()))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(move |_, window, cx| open(number, window, cx))
                             .child(number.to_string()),
