@@ -3,7 +3,10 @@
 //! Steam starts the game itself, so after `steam.exe -applaunch` Blackbird looks for a `BlackOps3` process that
 //! started after the request (BB-GAME-02). The single-instance check uses the same name lookup (BB-BOOT-03).
 
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::OwnedHandle;
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use windows::Win32::Foundation::FILETIME;
@@ -12,8 +15,10 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    QueryFullProcessImageNameW, WaitForSingleObject,
 };
+use windows::core::PWSTR;
 
 use crate::Error;
 use crate::handle::{own, raw};
@@ -59,6 +64,20 @@ pub fn start_time(pid: u32) -> Result<SystemTime, Error> {
     let process = own(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
         .map_err(|e| Error::win("OpenProcess", &e))?);
     start_time_of(&process)
+}
+
+/// The full path of process `pid`'s exe.
+pub fn exe_path(pid: u32) -> Result<PathBuf, Error> {
+    // SAFETY: plain open by id; the handle is owned and closed on return.
+    let process = own(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+        .map_err(|e| Error::win("OpenProcess", &e))?);
+    let mut buffer = vec![0u16; 32 * 1024];
+    #[allow(clippy::cast_possible_truncation)]
+    let mut len = buffer.len() as u32;
+    // SAFETY: the handle has PROCESS_QUERY_LIMITED_INFORMATION, and `len` is the buffer's length in characters.
+    unsafe { QueryFullProcessImageNameW(raw(&process), PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &raw mut len) }
+        .map_err(|e| Error::win("QueryFullProcessImageNameW", &e))?;
+    Ok(OsString::from_wide(&buffer[..len as usize]).into())
 }
 
 fn start_time_of(process: &OwnedHandle) -> Result<SystemTime, Error> {
@@ -155,6 +174,7 @@ mod tests {
         let name = exe.file_stem().unwrap().to_str().unwrap().to_uppercase();
         let me = std::process::id();
         assert!(pids_by_name(&name).unwrap().contains(&me));
+        assert_eq!(exe_path(me).unwrap().canonicalize().unwrap(), exe.canonicalize().unwrap());
         let started = start_time(me).unwrap();
         assert!(started <= SystemTime::now());
         assert!(started > SystemTime::now() - Duration::from_secs(3600));
