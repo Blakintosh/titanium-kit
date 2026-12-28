@@ -18,7 +18,8 @@
 //! chase query '#scrollbar'
 //! chase run rust/scenarios/menus.chase
 //! chase quit
-//! chase check [scenario…]         every scenario in scenarios/, each in a fresh app (needs chase.toml)
+//! chase check [scenario…]         every scenario in scenarios/, each in a fresh app (needs chase.toml);
+//!                                 --built: the app was just built, so don't build it again
 //! chase golden [--accept]         the screens in every theme against the accepted frames
 //! chase hot [to.chase] [--watch]  rebuild, restart, replay to a screen, screenshot
 //! chase clean [--apply]           what build output is using the disk
@@ -28,6 +29,7 @@
 //! chase review <sweep> [<old-sweep>] [--port 8791]   a local page to compare sweeps and note what's wrong
 //! ```
 
+mod apps;
 mod diff;
 mod gate;
 mod kit_index;
@@ -35,14 +37,15 @@ mod review;
 mod runner;
 mod scenario;
 
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpStream;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use anyhow::{Context, anyhow, bail};
-use chase::protocol::{Request, Response, Session, sessions_dir};
+use chase::protocol::Request;
+
+use apps::send;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -104,7 +107,7 @@ fn run(args: &[String]) -> anyhow::Result<String> {
         "type" => send(Request::Type { text: positional.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" ") }),
         "set" => match positional.as_slice() {
             [key, value] => send(Request::Set { key: key.to_string(), value: value.to_string() }),
-            _ => bail!("usage: chase set <theme|story> <value>"),
+            _ => bail!("usage: chase set <size|theme|story|…> <value>"),
         },
         "wait" => send(Request::Wait),
         "scroll" => {
@@ -122,12 +125,15 @@ fn run(args: &[String]) -> anyhow::Result<String> {
         }
         "pointer" => send(Request::Pointer),
         "query" => send(Request::Query { selector: first().ok_or_else(|| anyhow!("query what?"))? }),
-        "quit" => send(Request::Quit),
+        "quit" => apps::quit_current(),
         "run" => {
             let shots = flag("--shots").map(|d| std::env::current_dir().map(|cwd| cwd.join(d))).transpose()?;
             scenario::run(&positional.iter().map(|s| s.to_string()).collect::<Vec<_>>(), shots.as_deref(), &send)
         }
-        "check" => runner::check(&runner::Project::find()?, &positional.iter().map(|s| s.to_string()).collect::<Vec<_>>()),
+        "check" => {
+            let only: Vec<String> = positional.iter().map(|s| s.to_string()).collect();
+            runner::check(&runner::Project::find()?, &only, rest.iter().any(|a| a == "--built"))
+        }
         "golden" => runner::golden(&runner::Project::find()?, rest.iter().any(|a| a == "--accept"), rest.iter().any(|a| a == "--compare")),
         "hot" => runner::hot(&runner::Project::find()?, first().as_deref(), flag("--theme").as_deref(), rest.iter().any(|a| a == "--watch")),
         "clean" => runner::clean(&runner::Project::find()?, rest.iter().any(|a| a == "--apply")),
@@ -212,98 +218,10 @@ fn launch(target: &str, theme: Option<String>, fresh: bool) -> anyhow::Result<St
         args.extend(["--theme".to_string(), theme.clone()]);
     }
     let started = Instant::now();
-    let pid = spawn_with_probe(&program, &args, &env)?;
-    Ok(format!("session {pid} · {target} · {} · first frame {} ms", theme.as_deref().unwrap_or("graphite"), started.elapsed().as_millis()))
-}
-
-/// Starts the app at `program` with `env` and waits for its probe, for the runner.
-fn launch_app(program: &std::path::Path, env: &[(String, String)]) -> anyhow::Result<u32> {
-    spawn_with_probe(program, &[], env)
-}
-
-fn spawn_with_probe(program: &std::path::Path, args: &[String], env: &[(String, String)]) -> anyhow::Result<u32> {
-    let started = Instant::now();
-    let spawned_at = std::time::SystemTime::now();
-    let mut command = std::process::Command::new(program);
-    command.args(args).envs(env.iter().map(|(k, v)| (k, v)));
-    // The app outlives this command, so it mustn't hold this command's pipes: a caller capturing chase's output
-    // (`out=$(chase launch …)`) would otherwise wait for the app to exit. What it says before its probe is up goes to
-    // a file instead, for when the probe never comes.
-    std::fs::create_dir_all(sessions_dir())?;
-    let said = sessions_dir().join("last-launch.txt");
-    let stderr = std::fs::File::create(&said).with_context(|| format!("creating {}", said.display()))?;
-    command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(stderr);
-    #[cfg(windows)]
-    winx::processes::keep_std_handles_private();
-    let mut child = command.spawn().with_context(|| format!("starting {}", program.display()))?;
-    let session_file = sessions_dir().join(format!("{}.json", child.id()));
-    // Windows reuses process ids, so a file left by an earlier session with the same id doesn't count: only one
-    // written after this launch does.
-    let fresh = |path: &std::path::Path| {
-        std::fs::metadata(path).and_then(|m| m.modified()).is_ok_and(|written| written >= spawned_at - Duration::from_secs(1))
-    };
-    while !fresh(&session_file) {
-        let ended = child.try_wait().context("watching the app start")?;
-        if ended.is_some() || started.elapsed() > Duration::from_secs(20) {
-            child.kill().ok();
-            let how = ended.map_or_else(|| "its probe didn't answer within 20 s, so it was ended".into(), |status| format!("it ended at once ({status})"));
-            let output = std::fs::read_to_string(&said).unwrap_or_default();
-            bail!("{} (process {}) didn't start: {how}\n{}", program.display(), child.id(), output.trim());
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let session: Session = serde_json::from_slice(&std::fs::read(&session_file)?)?;
-    std::fs::write(sessions_dir().join("current"), session.pid.to_string())?;
-    request(&session, &Request::Wait)?;
-    Ok(session.pid)
+    let app = apps::Running::start(std::process::Command::new(&program).args(&args).envs(env), None)?;
+    Ok(format!("session {} · {target} · {} · first frame {} ms", app.pid(), theme.as_deref().unwrap_or("graphite"), started.elapsed().as_millis()))
 }
 
 fn exe(name: &str) -> String {
     if cfg!(windows) { format!("{name}.exe") } else { name.to_string() }
-}
-
-/// Sends to the session `chase launch` started last.
-fn send(req: Request) -> anyhow::Result<String> {
-    let dir = sessions_dir();
-    let pid = std::fs::read_to_string(dir.join("current")).context("no chase session; run `chase launch` first")?;
-    let bytes = std::fs::read(dir.join(format!("{}.json", pid.trim())))
-        .context("the last launched session is gone; run `chase launch` again")?;
-    let session: Session = serde_json::from_slice(&bytes)?;
-    request(&session, &req).map_err(|error| match error.downcast_ref::<std::io::Error>() {
-        Some(_) => anyhow!("session {} isn't answering (closed?); run `chase launch` again", session.pid),
-        None => error,
-    })
-}
-
-/// The app's panic, if that is why it stopped answering. It's ended here: a message box may be holding it open.
-fn crashed(pid: u32) -> Option<anyhow::Error> {
-    let said = std::fs::read_to_string(chase::protocol::crash_file(pid)).ok()?;
-    #[cfg(windows)]
-    winx::app_window::terminate(pid);
-    Some(anyhow!("the app crashed: {said}"))
-}
-
-fn request(session: &Session, req: &Request) -> anyhow::Result<String> {
-    let mut stream = TcpStream::connect(("127.0.0.1", session.port))?;
-    stream.set_read_timeout(Some(Duration::from_millis(250)))?;
-    writeln!(stream, "{}", serde_json::to_string(req)?)?;
-    let (mut reader, mut line, asked) = (BufReader::new(stream), Vec::new(), Instant::now());
-    while let Err(error) = reader.read_until(b'\n', &mut line) {
-        if !matches!(error.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) {
-            return Err(crashed(session.pid).unwrap_or_else(|| error.into()));
-        }
-        if let Some(crash) = crashed(session.pid) {
-            return Err(crash);
-        }
-        if asked.elapsed() > Duration::from_secs(30) {
-            return Err(error.into());
-        }
-    }
-    if line.is_empty() && let Some(crash) = crashed(session.pid) {
-        return Err(crash);
-    }
-    match serde_json::from_slice::<Response>(&line).context("reading the probe's reply")? {
-        Response::Ok { text } => Ok(text),
-        Response::Err { message } => Err(anyhow!(message)),
-    }
 }

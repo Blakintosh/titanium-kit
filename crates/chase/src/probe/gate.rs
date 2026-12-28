@@ -65,6 +65,13 @@ pub(super) fn apply_input(request: &Request, host: &Host, window: &mut Window, c
             }
             Ok(format!("typed {} characters", text.chars().count()))
         }
+        // Every app's window has a size, so no host has to answer this one.
+        Request::Set { key, value } if key == "size" => {
+            let sides = value.split_once('x').and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?)));
+            let (width, height) = sides.ok_or("set size <width>x<height>, in logical pixels")?;
+            window.resize(gpui_kit::size(px(width), px(height)));
+            Ok(format!("size {value}"))
+        }
         Request::Set { key, value } => (host.set)(key, value, window, cx),
         _ => Err("a timed step is a key, type, click, hover, scroll or set".into()),
     }

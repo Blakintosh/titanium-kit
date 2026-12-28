@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::focus::FocusRing as _;
+use crate::focus::{Control as _, FocusRing as _};
 use gpui_kit::base::slider::{SliderEvent, SliderState};
 use gpui_kit::{
     App, AppContext as _, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role, SharedString,
@@ -153,6 +153,7 @@ impl RenderOnce for Slider {
             .flex_1()
             .min_w_0()
             .child(SliderView { state: state.clone(), disabled: self.disabled })
+            .control(self.disabled)
     }
 }
 

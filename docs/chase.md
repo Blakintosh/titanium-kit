@@ -89,7 +89,7 @@ expect #log/scrollbar | not value = fits
 ```
 
 - **Actions:** `click`, `right`, `hover`, `key`, `type`, `scroll <px> [sel]`, `drag <dx> <dy> <sel|x,y>`,
-  `set <key> <value>`, `wait [ms]`, `mark <sel>`, `timeout <ms>`.
+  `set <key> <value>` (`set size 880x520` resizes the window), `wait [ms]`, `mark <sel>`, `timeout <ms>`.
 - **Richer input.** Everything goes through `Window::dispatch_event`, with a frame drawn between the steps of a gesture:
   - `double-click <sel|x,y>` (`dblclick`; `triple-click` too) sends down and up with click count 1, then 2.
   - `middle`, `mouse-back` and `mouse-forward` click with that button.
@@ -136,7 +136,15 @@ FAIL scenarios/menus.chase:9: expect "Copy log"
     nothing visible matches "Copy log"
 ```
 
-It only ever stops its own `target\debug` app, never a release preview or the installed Blackbird.
+`chase check --built` skips the build, for a caller that has just done it (`cargo xtask check`).
+
+A scenario also fails when its app hangs, crashes or fails as it quits. `chase quit` returns once the app has gone, and
+fails the same way.
+
+**Chase only ends what it started.** `check`, `golden` and `perf` keep the app and everything it starts in a job object,
+which ends with the scenario. An app left running by `chase launch` or `hot` announces the token it was launched with, so
+a later command knows it as Chase's. One you started by hand has no token: it is left running, and if it is in the way
+the error names its process id.
 
 ### Hints: what GPUI can't say (`chase::hints`)
 

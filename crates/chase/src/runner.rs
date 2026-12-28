@@ -30,13 +30,15 @@
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, anyhow, bail};
 use serde::Deserialize;
 
-use chase::protocol::{Request, sessions_dir};
+use chase::protocol::Request;
+
+use crate::apps::{self, Group, Running};
 
 #[derive(Deserialize)]
 struct Config {
@@ -167,18 +169,13 @@ impl Project {
         env
     }
 
-    /// Stops this build's app if it's running, never another build or the installed one.
-    fn stop_app(&self) -> anyhow::Result<()> {
-        end_running(&self.app_exe()?);
-        Ok(())
-    }
-
     fn build(&self) -> anyhow::Result<()> {
-        self.stop_app()?;
+        apps::stop_ours(&self.app_exe()?);
         let [program, args @ ..] = self.config.app.build.as_slice() else { bail!("[app] build is empty") };
         let output = Command::new(program).args(args).current_dir(&self.root).output().context("running the build")?;
         if !output.status.success() {
-            bail!("the build failed:\n{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            let (said, errors) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            bail!("the build failed:\n{said}{errors}{}", apps::others([self.app_exe()?.as_path()]));
         }
         Ok(())
     }
@@ -232,45 +229,34 @@ impl Project {
         if self.config.data.is_none() {
             return Ok(());
         }
-        let data = self.data_dir();
-        end_programs_in(&data);
-        remove(&data)?;
+        let (app, data) = (self.app_exe()?, self.data_dir());
+        apps::stop_ours(&app);
+        if let Err(error) = remove(&data) {
+            // Often a game or a tool that still runs from there.
+            let mut exes: Vec<PathBuf> = files(&data).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))).collect();
+            exes.push(app);
+            bail!("{error:#}{}", apps::others(exes.iter().map(PathBuf::as_path)));
+        }
         copy_dir(&self.template_dir(), &data)
     }
 
-    fn launch(&self, theme: Option<&str>) -> anyhow::Result<()> {
-        self.launch_with(theme, &[])
-    }
-
-    fn launch_with(&self, theme: Option<&str>, extra: &[(String, String)]) -> anyhow::Result<()> {
-        let mut env = self.env();
-        env.extend(extra.iter().cloned());
-        crate::launch_app(&self.app_exe()?, &env)?;
+    /// The app on the data folder as it is, with `extra` in its environment. Without a `group` it outlives this command.
+    fn launch(&self, theme: Option<&str>, extra: &[(String, String)], group: Option<&Group>) -> anyhow::Result<Running> {
+        let mut command = Command::new(self.app_exe()?);
+        let app = Running::start(command.envs(self.env()).envs(extra.iter().map(|(k, v)| (k, v))), group)?;
         if let Some(theme) = theme {
-            crate::send(Request::Set { key: "theme".into(), value: theme.into() })?;
+            app.send(Request::Set { key: "theme".into(), value: theme.into() })?;
         }
-        Ok(())
-    }
-
-    /// Asks the app to quit through its probe and waits for it to go; ends it if it won't.
-    fn quit(&self) -> anyhow::Result<()> {
-        let pid = std::fs::read_to_string(sessions_dir().join("current")).ok().and_then(|p| p.trim().parse::<u32>().ok());
-        if crate::send(Request::Quit).is_ok()
-            && let Some(pid) = pid
-        {
-            let until = Instant::now() + Duration::from_secs(5);
-            while Instant::now() < until && alive(pid) {
-                std::thread::sleep(Duration::from_millis(50));
-            }
-        }
-        self.stop_app()
+        Ok(app)
     }
 }
 
-/// `chase check [scenario…]`: each scenario in a fresh app on fresh data. Script scenarios (`*.sh`) drive the app
-/// themselves, with `C`, `DATA` and `APP_EXE` set.
-pub fn check(project: &Project, only: &[String]) -> anyhow::Result<String> {
-    project.build()?;
+/// `chase check [scenario…] [--built]`: each scenario in a fresh app on fresh data. Script scenarios (`*.sh`) drive the app
+/// themselves, with `C`, `DATA` and `APP_EXE` set. `built`: the caller has just built the app and this `chase`.
+pub fn check(project: &Project, only: &[String], built: bool) -> anyhow::Result<String> {
+    if !built {
+        project.build()?;
+    }
     project.make_template(false)?;
     let scenarios = if only.is_empty() { scenario_files(&project.root.join(&project.config.scenarios))? } else { only.iter().map(PathBuf::from).collect() };
     if scenarios.is_empty() {
@@ -288,15 +274,16 @@ pub fn check(project: &Project, only: &[String]) -> anyhow::Result<String> {
                 line(&format!("FAIL {shown}\n    {}", format!("{error:#}").replace('\n', "\n    ")));
             }
         }
-        project.quit().ok();
     }
     let summary = format!("{} scenarios, {failed} failed", scenarios.len());
     if failed > 0 { bail!("{summary}") } else { Ok(summary) }
 }
 
 fn scripted(project: &Project, scenario: &Path) -> anyhow::Result<String> {
-    project.launch(None)?;
-    let report = crate::scenario::run(&[scenario.to_string_lossy().into_owned()], None, &crate::send)?;
+    let group = Group::new()?;
+    let app = project.launch(None, &[], Some(&group))?;
+    let report = crate::scenario::run(&[scenario.to_string_lossy().into_owned()], None, &|r| app.send(r))?;
+    app.quit()?;
     Ok(report.lines().next().and_then(|l| l.rsplit_once(" (")).map(|(_, steps)| format!(" ({steps}")).unwrap_or_default())
 }
 
@@ -305,7 +292,9 @@ fn script(project: &Project, scenario: &Path) -> anyhow::Result<String> {
     let mut command = Command::new("bash");
     command.arg(scenario).current_dir(&project.root).envs(project.env());
     command.env("C", &chase).env("DATA", project.data_dir()).env("APP_EXE", project.app_exe()?);
-    let output = command.output().context("running bash")?;
+    let group = Group::new()?;
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let output = group.spawn(&mut command).and_then(|child| Ok(child.wait_with_output()?)).context("running bash")?;
     let text = String::from_utf8_lossy(&output.stdout).trim_end().to_string();
     if output.status.success() {
         Ok(if text.is_empty() { String::new() } else { format!("\n{text}") })
@@ -342,11 +331,7 @@ pub fn perf(project: &Project, only: &[String], out: Option<&str>, allow_debug: 
     for file in &files {
         project.fresh_data()?;
         let shown = file.strip_prefix(&project.root).unwrap_or(file).display().to_string();
-        let outcome = project
-            .launch(None)
-            .and_then(|()| crate::scenario::run_with(&[file.to_string_lossy().into_owned()], None, Some(&budgets), &crate::send));
-        project.quit().ok();
-        match outcome {
+        match gates(project, file, &budgets) {
             Ok(report) => transcript.push(report),
             Err(error) => {
                 failed += 1;
@@ -364,6 +349,14 @@ pub fn perf(project: &Project, only: &[String], out: Option<&str>, allow_debug: 
     if failed > 0 { bail!("{summary}") } else { Ok(summary) }
 }
 
+fn gates(project: &Project, file: &Path, budgets: &crate::gate::Budgets) -> anyhow::Result<String> {
+    let group = Group::new()?;
+    let app = project.launch(None, &[], Some(&group))?;
+    let report = crate::scenario::run_with(&[file.to_string_lossy().into_owned()], None, Some(budgets), &|r| app.send(r))?;
+    app.quit()?;
+    Ok(report)
+}
+
 /// `chase golden [--accept|--compare]`: the golden scenario in every theme, compared with the accepted frames.
 pub fn golden(project: &Project, accept: bool, compare_only: bool) -> anyhow::Result<String> {
     let golden = project.config.golden.as_ref().context("chase.toml has no [golden]")?;
@@ -375,11 +368,12 @@ pub fn golden(project: &Project, accept: bool, compare_only: bool) -> anyhow::Re
         remove(&run)?;
         for theme in &golden.themes {
             project.fresh_data()?;
-            project.launch(Some(theme))?;
-            let shots = run.join(theme);
-            let outcome = crate::scenario::run(&[project.root.join(&golden.scenario).to_string_lossy().into_owned()], Some(&shots), &crate::send);
-            project.quit()?;
-            outcome.with_context(|| format!("the golden scenario in {theme}"))?;
+            let group = Group::new()?;
+            let app = project.launch(Some(theme), &[], Some(&group))?;
+            let scenario = project.root.join(&golden.scenario).to_string_lossy().into_owned();
+            crate::scenario::run(&[scenario], Some(&run.join(theme)), &|r| app.send(r))
+                .and_then(|_| app.quit())
+                .with_context(|| format!("the golden scenario in {theme}"))?;
             line(&format!("{theme}: done"));
         }
     }
@@ -404,19 +398,18 @@ pub fn hot(project: &Project, to: Option<&str>, theme: Option<&str>, watch: bool
         titanium_tokens(&project.root).map(|p| ("TITANIUM_THEMES".to_string(), p.to_string_lossy().into_owned())).into_iter().collect();
     let once = || -> anyhow::Result<String> {
         let t0 = Instant::now();
-        project.quit().ok();
         project.build()?;
         let built = t0.elapsed();
         project.fresh_data()?;
-        project.launch_with(theme, &tokens)?;
+        let app = project.launch(theme, &tokens, None)?;
         let launched = t0.elapsed();
         let out = project.target().join("chase/hot");
         if let Some(to) = to {
-            crate::scenario::run(&[to.to_string()], Some(&out), &crate::send)?;
+            crate::scenario::run(&[to.to_string()], Some(&out), &|r| app.send(r))?;
         }
         let replayed = t0.elapsed();
         let shot = out.join("now.png");
-        crate::send(Request::Shot { selector: None, out: shot.to_string_lossy().into_owned() })?;
+        app.send(Request::Shot { selector: None, out: shot.to_string_lossy().into_owned() })?;
         Ok(format!(
             "ready in {:.1} s (build {:.1}, launch {:.1}, replay {:.1}) → {}",
             t0.elapsed().as_secs_f32(),
@@ -446,7 +439,7 @@ pub fn hot(project: &Project, to: Option<&str>, theme: Option<&str>, watch: bool
 
 /// `chase window [--move x,y]`: the app's window as the user sees it (logical pixels), moved first if asked.
 pub fn window(move_to: Option<&str>) -> anyhow::Result<String> {
-    let pid: u32 = std::fs::read_to_string(sessions_dir().join("current")).context("no chase session")?.trim().parse()?;
+    let pid = apps::current_pid()?;
     #[cfg(windows)]
     {
         if let Some(to) = move_to {
@@ -474,7 +467,7 @@ pub fn capture(out: Option<&str>) -> anyhow::Result<String> {
 }
 
 pub fn capture_to(out: &Path) -> anyhow::Result<String> {
-    let pid: u32 = std::fs::read_to_string(sessions_dir().join("current")).context("no chase session")?.trim().parse()?;
+    let pid = apps::current_pid()?;
     #[cfg(windows)]
     {
         let started = Instant::now();
@@ -567,43 +560,6 @@ fn newest(dir: &Path, also: Option<&Path>) -> SystemTime {
     newest
 }
 
-fn alive(pid: u32) -> bool {
-    #[cfg(windows)]
-    {
-        winx::app_window::exe_path(pid).is_some()
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = pid;
-        false
-    }
-}
-
-/// Ends every process running `exe` and waits for it to be gone. Only that very file: never another build's app, or
-/// the installed one.
-fn end_running(exe: &Path) {
-    #[cfg(windows)]
-    {
-        let name = exe.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        for pid in winx::processes::pids_by_name(&name).unwrap_or_default() {
-            if winx::app_window::exe_path(pid).is_some_and(|p| same_file(&p, exe)) {
-                winx::app_window::terminate(pid);
-                winx::processes::wait_for_exit(pid, Duration::from_secs(5));
-            }
-        }
-    }
-    #[cfg(not(windows))]
-    let _ = exe;
-}
-
-/// Ends what still runs from `dir`: a game or a tool the last scenario started would keep the folder from being
-/// replaced.
-fn end_programs_in(dir: &Path) {
-    for exe in files(dir).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))) {
-        end_running(&exe);
-    }
-}
-
 /// Every file under `dir`.
 fn files(dir: &Path) -> impl Iterator<Item = PathBuf> {
     let mut dirs = vec![dir.to_path_buf()];
@@ -618,11 +574,6 @@ fn files(dir: &Path) -> impl Iterator<Item = PathBuf> {
         }
     }
     found.into_iter()
-}
-
-fn same_file(a: &Path, b: &Path) -> bool {
-    let norm = |p: &Path| p.to_string_lossy().trim_start_matches(r"\\?\").replace('/', "\\").to_lowercase();
-    norm(a) == norm(b)
 }
 
 fn git_toplevel(dir: &Path) -> anyhow::Result<PathBuf> {

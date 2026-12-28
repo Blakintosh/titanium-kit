@@ -9,7 +9,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, TestSupportExt, Toggled, Window, div, px, relative,
 };
 
-use crate::focus::FocusRing as _;
+use crate::focus::{Control as _, FocusRing as _};
 use crate::icon::Icon;
 use crate::theme::{Fg, Intent, Theme};
 use crate::tokens::{Radius, Space, Text};
@@ -220,6 +220,7 @@ fn check_mark(switch: bool, checked: bool, mixed: bool, disabled: bool, cx: &App
 
 impl RenderOnce for Checkbox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let off = self.disabled.is_some();
         let can_toggle = self.disabled.is_none() && self.on_toggle.is_some();
         let focus = match &self.handle {
             Some(h) => h.clone().tab_index(0).tab_stop(can_toggle),
@@ -290,7 +291,7 @@ impl RenderOnce for Checkbox {
                     }
                 });
         }
-        el
+        el.control(off)
     }
 }
 
@@ -384,7 +385,7 @@ impl RenderOnce for Radio {
                 }
             });
         }
-        el
+        el.control(!can_pick)
     }
 }
 
@@ -440,7 +441,8 @@ fn count_digits(counts: &[usize]) -> u32 {
 impl RenderOnce for Segmented {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (selected, count, keys) = (self.selected, self.options.len(), self.on_pick.clone());
-        let focus = crate::focus::handle(&self.id, keys.is_some(), window, cx);
+        let fixed = keys.is_none();
+        let focus = crate::focus::handle(&self.id, !fixed, window, cx);
         let theme = Theme::get(cx);
         let (p, dark) = (theme.palette, theme.id.is_dark());
         let wear = crate::elevation::control(cx);
@@ -545,7 +547,8 @@ impl RenderOnce for Segmented {
             .text_size(size)
             .line_height(line)
             .font_family(face.family())
-            .children(options);
+            .children(options)
+            .control(fixed);
         div().flex().child(group)
     }
 }
@@ -752,7 +755,7 @@ impl RenderOnce for FilterChip {
                     }
                 });
         }
-        el
+        el.control(!can_toggle)
     }
 }
 

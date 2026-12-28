@@ -141,6 +141,12 @@ pub(crate) fn is_open(window: &mut Window, cx: &mut App) -> bool {
     layer(window, cx).is_some_and(|l| !l.read(cx).stack.is_empty())
 }
 
+/// Gives focus to the dialog on top itself, after the control in it that had focus went away. False with no dialog up.
+pub(crate) fn focus_top(window: &mut Window, cx: &mut App) -> bool {
+    let top = layer(window, cx).and_then(|layer| layer.read(cx).stack.last().map(|d| d.focus.clone()));
+    top.inspect(|focus| focus.focus(window, cx)).is_some()
+}
+
 /// One dialog on the stack: the one an open put there, for as long as it stays. It is the identity of the focus handle
 /// the open made for that entry (GPUI's focus ids are versioned, so one is never handed out twice), so it equals only
 /// itself, and a dialog opened later (the same one again included) is another. Holding one keeps nothing alive.

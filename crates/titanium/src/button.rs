@@ -408,7 +408,8 @@ fn chrome(
     let link = kind == ButtonKind::Link;
     let (text_size, line, _, face) = size.text().metrics();
     let height = size.height();
-    let inert = disabled.is_some() || busy;
+    let off = disabled.is_some();
+    let inert = off || busy;
     // The focus ring is the always-present 1 px border in the accent. Hover and press restyle that border too, and GPUI
     // applies them after focus, so the ring is decided here and every state keeps it. On a filled kind the accent
     // would vanish into the fill, so the ring there is the text colour.
@@ -489,7 +490,7 @@ fn chrome(
                 });
         }
     }
-    el
+    crate::focus::Control::control(el, off)
 }
 
 /// Kinds × sizes × states, for the gallery and the snapshots.

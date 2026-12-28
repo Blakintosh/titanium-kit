@@ -301,6 +301,32 @@ pub struct Session {
     pub pid: u32,
     pub port: u16,
     pub target: String,
+    /// What `chase` put in [`LAUNCH_ENV`] when it started the app. `None` for an app started by hand.
+    pub launch: Option<String>,
+}
+
+/// Tells an app that Chase started it, and which launch it is.
+pub const LAUNCH_ENV: &str = "CHASE_LAUNCH";
+
+impl Session {
+    /// Puts the session where `chase` looks, all of it at once: a reader never finds half a file.
+    pub fn announce(&self) -> std::io::Result<()> {
+        let file = session_file(self.pid);
+        let writing = file.with_extension("tmp");
+        std::fs::create_dir_all(sessions_dir())?;
+        std::fs::write(&writing, serde_json::to_vec(self)?)?;
+        std::fs::rename(&writing, &file)
+    }
+
+    /// The session in `bytes` if it is the one launched with `token`. Windows reuses process ids, so the file may
+    /// still be an earlier app's.
+    pub fn launched_with(bytes: &[u8], token: &str) -> Option<Session> {
+        serde_json::from_slice::<Session>(bytes).ok().filter(|s| s.launch.as_deref() == Some(token))
+    }
+}
+
+pub fn session_file(pid: u32) -> std::path::PathBuf {
+    sessions_dir().join(format!("{pid}.json"))
 }
 
 /// What a UI-thread panic in the app `pid` said, written by its probe. `chase` reads it when the app stops answering:
@@ -373,6 +399,16 @@ mod tests {
         let node: Node =
             serde_json::from_str(r#"{"path":"a","role":null,"label":null,"value":null,"states":[],"bounds":[0,0,1,1],"visible":true}"#).unwrap();
         assert_eq!(node.tooltip, None);
+    }
+
+    #[test]
+    fn only_a_whole_announcement_of_this_launch_is_taken() {
+        let session = Session { pid: 7, port: 1, target: "app".into(), launch: Some("a".into()) };
+        let bytes = serde_json::to_vec(&session).unwrap();
+        assert_eq!(Session::launched_with(&bytes, "a").map(|s| s.pid), Some(7));
+        assert!(Session::launched_with(&bytes, "b").is_none(), "an earlier app with the same process id");
+        assert!(Session::launched_with(&bytes[..bytes.len() / 2], "a").is_none());
+        assert!(Session::launched_with(b"", "a").is_none());
     }
 
     #[test]

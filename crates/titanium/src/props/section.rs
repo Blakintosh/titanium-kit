@@ -10,7 +10,7 @@ use gpui_kit::{
 use gpui_kit::prelude::FluentBuilder as _;
 
 use crate::controls::Dot;
-use crate::focus::FocusRing as _;
+use crate::focus::{Control as _, FocusRing as _};
 use crate::icon::Icon;
 use crate::primitives::text;
 use crate::theme::{Fg, Intent, Theme};
@@ -124,6 +124,7 @@ impl RenderOnce for SectionHeading {
                             key(window, cx);
                         }
                     })
+                    .control(false)
                     .into_any_element()
             }
         };
@@ -550,7 +551,7 @@ impl RenderOnce for CollapsibleHeader {
                 }
             });
         }
-        row
+        row.control(false)
     }
 }
 

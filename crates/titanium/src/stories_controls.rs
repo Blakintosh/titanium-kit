@@ -33,6 +33,9 @@ impl LogSource for SampleLog {
     fn placeholder(&self) -> Option<SharedString> {
         None
     }
+    fn longest(&self) -> usize {
+        SAMPLE.iter().map(|(text, _)| text.len()).max().unwrap_or(0)
+    }
 }
 
 pub fn stories() -> Stories {

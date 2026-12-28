@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use crate::button::IconButton;
 use crate::controls::Checkbox;
-use crate::focus::FocusRing as _;
+use crate::focus::{Control as _, FocusRing as _};
 use crate::icon::Icon;
 use crate::menu::MenuEntry;
 use crate::menu_view::ContextMenuExt as _;
@@ -175,6 +175,7 @@ impl RenderOnce for SectionCard {
                             key(window, cx);
                         }
                     })
+                    .control(false)
                     .into_any_element()
             }
         };

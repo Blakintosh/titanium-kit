@@ -16,6 +16,7 @@ use gpui_kit::base::input::{Copy, SelectAll};
 use gpui_kit::prelude::FluentBuilder as _;
 
 use crate::focus::FocusRing as _;
+use crate::hscroll::{BAR, HScroll, HScrollBar, NOTCH, measure, wheel_catcher};
 use crate::theme::{Palette, Theme};
 use crate::tokens::Text;
 
@@ -67,6 +68,12 @@ pub trait LogSource: 'static {
     fn row(&self, row: usize) -> Option<LogRow>;
     /// One line shown when there are no rows ("No build output yet…").
     fn placeholder(&self) -> Option<SharedString>;
+    /// The most characters any line has: how far the log scrolls sideways.
+    fn longest(&self) -> usize;
+    /// What the shown rows were searched for (empty: nothing). Each match is marked, and scrolled to sideways.
+    fn search(&self) -> &str {
+        ""
+    }
 }
 
 /// A place in the log: a line by its 1-based number (which a filter hiding other lines doesn't change) and a byte
@@ -84,6 +91,12 @@ struct LogSelection {
     head: Option<Spot>,
     /// A press in the log is held: moving over a row extends to it.
     dragging: bool,
+    /// How far the text is scrolled sideways; the line numbers stay.
+    across: HScroll,
+    /// The sideways bar was up when last drawn.
+    bar: bool,
+    /// The search when last drawn.
+    search: String,
 }
 
 impl LogSelection {
@@ -112,6 +125,8 @@ impl LogSelection {
 /// A virtualised log. Its text selects like a read-only text box: press and drag, Shift+click to extend,
 /// double-click a word, triple-click a line, Ctrl+A for everything, Ctrl+C to copy.
 ///
+/// It is a Tab stop. Up, Down, Home, End, Page Up and Page Down pick a line, Left and Right scroll a long one.
+///
 /// # Use when
 /// Streaming tool output with BO3 colour codes.
 /// # Don't use when
@@ -124,17 +139,43 @@ pub struct LogView<S: LogSource> {
     on_number: Option<OnNumber>,
 }
 
-/// Where a log is held while the room it is drawn in changes: at its end while it follows the output, else at the
-/// line at its top. A smaller room alone leaves a log short of its end, which isn't the user scrolling away.
+/// Where a log is held as it grows, or as the room it is drawn in changes: at its end while it follows the output,
+/// else at the line at its top. A smaller room alone leaves a log short of its end, and a larger one can bring the end
+/// into sight; neither is the user scrolling.
 #[derive(Default)]
 pub struct LogPlace {
     /// The room's height when it was last looked at, and whether the log was at its end then.
     seen: Option<(Pixels, bool)>,
+    /// The line held at the top until the user scrolls, and the height of the room it was held in from.
+    held: Option<(usize, Pixels)>,
 }
 
 impl LogPlace {
+    /// Call when lines were added: the next draw shows the end if the log follows it.
+    pub fn grew(&mut self, scroll: &UniformListScrollHandle) {
+        if let Some(first) = self.held(scroll) {
+            scroll.scroll_to_item_strict(first, gpui_kit::ScrollStrategy::Top);
+        } else if self.follows(scroll) {
+            scroll.scroll_to_bottom();
+        }
+    }
+
+    /// Call as the room is about to change: the next draw shows the end again, or the same first line.
+    pub fn keep(&mut self, scroll: &UniformListScrollHandle) {
+        use gpui_kit::base::ScrollbarHandle as _;
+        let held = self.held(scroll);
+        if held.is_none() && self.follows(scroll) {
+            scroll.scroll_to_bottom();
+            return;
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let first = held.unwrap_or_else(|| (-scroll.offset().y / Text::Mono.metrics().1).max(0.).round() as usize);
+        self.held = Some((first, scroll.viewport_bounds().size.height));
+        scroll.scroll_to_item_strict(first, gpui_kit::ScrollStrategy::Top);
+    }
+
     /// Whether the log follows its end.
-    pub fn follows(&mut self, scroll: &UniformListScrollHandle) -> bool {
+    fn follows(&mut self, scroll: &UniformListScrollHandle) -> bool {
         use gpui_kit::base::ScrollbarHandle as _;
         let height = scroll.viewport_bounds().size.height;
         let at_end = scroll.is_scrolled_to_end().unwrap_or(true);
@@ -143,18 +184,23 @@ impl LogPlace {
         follows
     }
 
-    /// Call as the room is about to change: the next draw shows the end again, or the same first line.
-    pub fn keep(&mut self, scroll: &UniformListScrollHandle) {
+    /// The line held at the top, while the log is still where holding it there put it.
+    fn held(&mut self, scroll: &UniformListScrollHandle) -> Option<usize> {
         use gpui_kit::base::ScrollbarHandle as _;
-        if self.follows(scroll) {
-            scroll.scroll_to_bottom();
-            return;
+        let (first, from) = self.held?;
+        let height = scroll.viewport_bounds().size.height;
+        let at = held_offset(first, Text::Mono.metrics().1, scroll.content_size().height, height);
+        // Until the changed room is drawn, the log is still where it was in the old one.
+        if height != from && (-scroll.offset().y - at).abs() > px(1.) {
+            self.held = None;
         }
-        let (_, line, _, _) = Text::Mono.metrics();
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let first = (-scroll.offset().y / line).max(0.).round() as usize;
-        scroll.scroll_to_item_strict(first, gpui_kit::ScrollStrategy::Top);
+        self.held.map(|(first, _)| first)
     }
+}
+
+/// How far down a log is with row `first` at the top of its room, or as near to it as the last row allows.
+fn held_offset(first: usize, line: Pixels, content: Pixels, room: Pixels) -> Pixels {
+    (line * first as f32).min((content - room).max(px(0.)))
 }
 
 /// Called with a line's 1-based number.
@@ -165,8 +211,8 @@ impl<S: LogSource> LogView<S> {
         LogView { id: id.into(), source: source.clone(), scroll: scroll.clone(), on_number: None }
     }
 
-    /// Makes the line numbers links: a filtered log's go to the line among the others. The keyboard gets there too:
-    /// the log takes a Tab stop, Up and Down pick a line, and Enter opens it.
+    /// Makes the line numbers links: a filtered log's go to the line among the others, and so does Enter on the
+    /// picked line. Tab picks the first line in sight when none is.
     pub fn on_number(mut self, handler: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_number = Some(Rc::new(handler));
         self
@@ -182,15 +228,14 @@ impl<S: LogSource> RenderOnce for LogView<S> {
             anchor: None,
             head: None,
             dragging: false,
+            across: HScroll::new(),
+            bar: false,
+            search: String::new(),
         });
         let count = self.source.read(cx).row_count();
-        if count == 0 {
-            // A cleared log: the old line numbers will mean new lines.
-            selection.update(cx, |s, _| {
-                s.anchor = None;
-                s.head = None;
-            });
-        }
+        let columns = Columns { char: char_width(size, face.family(), cx), gutter: digits(count).max(3) as f32 * 8.0 + 22.0 };
+        let filtered = self.on_number.is_some();
+        self.settle(&selection, count, &columns, filtered, window, cx);
         let source = self.source.read(cx);
         let container = div()
             .id(self.id.clone())
@@ -214,20 +259,24 @@ impl<S: LogSource> RenderOnce for LogView<S> {
                 .into_any_element();
         }
         let entity = self.source.clone();
-        let gutter = digits(count).max(3) as f32 * 8.0 + 22.0;
-        let focus = selection.read(cx).focus.clone().tab_index(0).tab_stop(self.on_number.is_some());
+        let (gutter, content) = (columns.gutter, columns.content(source.longest()));
+        let (across, bar) = (selection.read(cx).across.clone(), selection.read(cx).bar);
+        let focus = selection.read(cx).focus.clone().tab_index(0).tab_stop(true);
         let rows_selection = selection.clone();
         let on_number = self.on_number;
-        let by_key = on_number.clone().map(|open| pick_by_key(open, selection.clone(), self.source.clone(), self.scroll.clone()));
+        let by_key = pick_by_key(on_number.clone(), selection.clone(), self.source.clone(), self.scroll.clone(), columns);
         let end_drag = {
             let selection = selection.clone();
             move |_: &MouseUpEvent, _: &mut Window, cx: &mut App| selection.update(cx, |s, _| s.dragging = false)
         };
         container
-            .py(px(6.))
+            .flex()
+            .flex_col()
+            .pt(px(6.))
+            .when(!bar, |d| d.pb(px(6.)))
             .track_focus(&focus)
             .focus_ring(cx)
-            .when_some(by_key, |d, key| d.on_key_down(key))
+            .on_key_down(by_key)
             .cursor_text()
             // A press below the last line: focus, nothing selected. A press on a line stops before here.
             .on_mouse_down(MouseButton::Left, {
@@ -265,28 +314,138 @@ impl<S: LogSource> RenderOnce for LogView<S> {
                     let palette = Theme::get(cx).palette;
                     let span = rows_selection.read(cx).span();
                     let source = entity.read(cx);
+                    let offset = rows_selection.read(cx).across.offset();
+                    let search = needle(source.search());
                     range
                         .filter_map(|row| source.row(row))
                         .map(|(number, text, runs)| {
-                            let row = Row { number, text, runs, selected: span.and_then(|s| selected_in(s, number)) };
-                            render_row(row, gutter, &palette, &rows_selection, on_number.clone())
+                            let hits = hits(&text, &search);
+                            let row = Row { number, text, runs, hits, selected: span.and_then(|s| selected_in(s, number)) };
+                            render_row(row, gutter, offset, &palette, &rows_selection, on_number.clone())
                         })
                         .collect::<Vec<AnyElement>>()
                 })
                 .size_full()
                 .track_scroll(&self.scroll),
                 &self.scroll,
-            ))
+            ).child(div().absolute().top_0().bottom_0().left(px(gutter)).right(px(10.)).child(measure(across.clone(), content)))
+            .child(wheel_catcher(across.clone())))
+            .when(bar, |d| d.child(div().flex_none().flex().h(px(BAR)).pl(px(gutter)).pr(px(10.)).child(HScrollBar::new(SharedString::from(format!("{}-across", self.id)), &across))))
             .into_any_element()
     }
 }
 
-/// Up, Down, Home and End pick a shown line, and Enter opens the picked one among the others.
+impl<S: LogSource> LogView<S> {
+    /// Brings what the view keeps between frames in line with the rows it is about to draw.
+    fn settle(&self, selection: &Entity<LogSelection>, count: usize, columns: &Columns, filtered: bool, window: &mut Window, cx: &mut App) {
+        use gpui_kit::base::ScrollbarHandle as _;
+        let source = self.source.read(cx);
+        let kept = selection.read(cx);
+        // The line the keyboard is on goes with the rows: a filter that hides it, or a cleared log, unpicks it.
+        let shown = |line: usize| source.row(first_row_from(source, line)).is_some_and(|(n, _, _)| n == line);
+        let lost = kept.head.is_some_and(|h| !shown(h.line));
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let top = {
+            let rows = |height: Pixels| (height / Text::Mono.metrics().1).max(0.);
+            // Fewer rows than when last laid out bring the list back up.
+            let last = count.saturating_sub((rows(self.scroll.viewport_bounds().size.height) as usize).max(1));
+            (rows(-self.scroll.offset().y).ceil() as usize).min(last)
+        };
+        let arrived = filtered && (lost || kept.head.is_none()) && kept.focus.is_focused(window) && window.last_input_was_keyboard();
+        let pick = arrived.then(|| source.row(top)).flatten();
+        let search = (kept.search != source.search()).then(|| source.search().to_string());
+        let hit = search.as_ref().and_then(|s| {
+            let (_, text, _) = source.row(top)?;
+            hits(&text, &needle(s)).first().map(|h| columns.span(&text, h))
+        });
+        let bar = count > 0 && kept.across.viewport() > 0. && columns.content(source.longest()) > kept.across.viewport() + 0.5;
+        // The bar takes its room from the lines: a log at its end stays there.
+        if bar != kept.bar && self.scroll.is_scrolled_to_end().unwrap_or(true) {
+            self.scroll.scroll_to_bottom();
+        }
+        selection.update(cx, |s, _| {
+            if lost {
+                (s.anchor, s.head) = (None, None);
+            }
+            if let Some((line, text, _)) = pick {
+                (s.anchor, s.head) = (Some(Spot { line, offset: 0 }), Some(Spot { line, offset: text.len() }));
+            }
+            if let Some(search) = search {
+                s.search = search;
+                s.across.reset();
+                if let Some((left, width)) = hit {
+                    s.across.reveal(left, width);
+                }
+            }
+            s.bar = bar;
+        });
+    }
+}
+
+/// Where a character is across a line. The log's face is monospaced.
+#[derive(Clone, Copy)]
+struct Columns {
+    char: f32,
+    gutter: f32,
+}
+
+impl Columns {
+    /// How wide a line of `chars` is, with a little room after it.
+    fn content(&self, chars: usize) -> f32 {
+        chars as f32 * self.char + 14.
+    }
+
+    /// Where `part` of `text` starts and how wide it is, with a few characters either side for context.
+    fn span(&self, text: &str, part: &Range<usize>) -> (f32, f32) {
+        const CONTEXT: usize = 4;
+        let count = |to: usize| text.get(..to).map_or(0, |t| t.chars().count());
+        let (from, to) = (count(part.start).saturating_sub(CONTEXT), count(part.end) + CONTEXT);
+        (from as f32 * self.char, (to - from) as f32 * self.char)
+    }
+}
+
+/// How wide one character of the log's face is.
+fn char_width(size: Pixels, family: &'static str, cx: &App) -> f32 {
+    let text = cx.text_system();
+    let font = text.resolve_font(&gpui_kit::font(family));
+    text.advance(font, size, '0').map_or(size * 0.6, |a| a.width).into()
+}
+
+/// A search as the characters [`hits`] compares.
+fn needle(search: &str) -> Vec<char> {
+    search.chars().flat_map(char::to_lowercase).collect()
+}
+
+/// Where `needle` is in `text`, whatever the case.
+fn hits(text: &str, needle: &[char]) -> Vec<Range<usize>> {
+    let end_of = |start: usize| {
+        let mut left = needle;
+        for (i, c) in text[start..].char_indices() {
+            for lower in c.to_lowercase() {
+                left = left.strip_prefix(&[lower])?;
+                if left.is_empty() {
+                    return Some(start + i + c.len_utf8());
+                }
+            }
+        }
+        None
+    };
+    let mut found: Vec<Range<usize>> = Vec::new();
+    for (start, _) in text.char_indices() {
+        if found.last().is_none_or(|h| h.end <= start) && let Some(end) = end_of(start) {
+            found.push(start..end);
+        }
+    }
+    found
+}
+
+/// The keys pick a shown line, Left and Right scroll it sideways, and Enter opens the picked one among the others.
 fn pick_by_key<S: LogSource>(
-    open: OnNumber,
+    open: Option<OnNumber>,
     selection: Entity<LogSelection>,
     source: Entity<S>,
     scroll: UniformListScrollHandle,
+    columns: Columns,
 ) -> impl Fn(&gpui_kit::KeyDownEvent, &mut Window, &mut App) + 'static {
     move |event, window, cx| {
         let k = &event.keystroke;
@@ -296,14 +455,31 @@ fn pick_by_key<S: LogSource>(
         let picked = selection.read(cx).head.map(|h| h.line);
         let log = source.read(cx);
         let count = log.row_count();
+        // From nothing picked, the first key takes a line already in sight.
+        let line = Text::Mono.metrics().1;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let (top, page) = {
+            use gpui_kit::base::ScrollbarHandle as _;
+            let rows = |height: Pixels| (height / line).max(0.);
+            (rows(-scroll.offset().y).ceil() as usize, (rows(scroll.viewport_bounds().size.height) as usize).max(2) - 1)
+        };
         let at = picked.map(|line| first_row_from(log, line));
         let row = match k.key.as_str() {
-            "down" => at.map_or(0, |r| r + 1),
-            "up" => at.map_or(0, |r| r.saturating_sub(1)),
+            "down" => at.map_or(top, |r| r + 1),
+            "up" => at.map_or(top, |r| r.saturating_sub(1)),
+            "pagedown" => at.unwrap_or(top) + page,
+            "pageup" => at.unwrap_or(top).saturating_sub(page),
             "home" => 0,
             "end" => count,
+            "left" | "right" => {
+                cx.stop_propagation();
+                if selection.read(cx).across.scroll_by(if k.key == "left" { -NOTCH } else { NOTCH }) {
+                    window.refresh();
+                }
+                return;
+            }
             "enter" => {
-                if let Some(line) = picked {
+                if let (Some(line), Some(open)) = (picked, &open) {
                     cx.stop_propagation();
                     open(line, window, cx);
                 }
@@ -313,10 +489,14 @@ fn pick_by_key<S: LogSource>(
         };
         let row = row.min(count.saturating_sub(1));
         let Some((line, text, _)) = log.row(row) else { return };
+        let hit = hits(&text, &needle(log.search())).first().map(|h| columns.span(&text, h));
         cx.stop_propagation();
+        if let Some((left, width)) = hit {
+            selection.read(cx).across.reveal(left, width);
+        }
         // A blank line has no text to mark, but it is still where the keyboard is.
         selection.update(cx, |s, cx| s.set(Spot { line, offset: 0 }, Spot { line, offset: text.len() }, cx));
-        scroll.scroll_to_item(row, gpui_kit::ScrollStrategy::Center);
+        scroll.scroll_to_item(row, gpui_kit::ScrollStrategy::Nearest);
     }
 }
 
@@ -349,6 +529,8 @@ struct Row {
     number: usize,
     text: SharedString,
     runs: Vec<(Range<usize>, LogTone)>,
+    /// The parts the search matched.
+    hits: Vec<Range<usize>>,
     selected: Option<Range<usize>>,
 }
 
@@ -405,29 +587,34 @@ fn offset_at(layout: &TextLayout, text: &str, position: Point<Pixels>) -> usize 
     }
 }
 
-/// Colour runs and the selection's background as one list of non-overlapping highlights.
-fn highlights(len: usize, runs: &[(Range<usize>, LogTone)], selected: Option<Range<usize>>, p: &Palette) -> Vec<(Range<usize>, HighlightStyle)> {
+/// Colour runs, the search's matches and the selection's background as one list of non-overlapping highlights.
+fn highlights(row: &Row, p: &Palette) -> Vec<(Range<usize>, HighlightStyle)> {
+    let (len, runs, selected) = (row.text.len(), &row.runs, row.selected.clone());
     let selected = selected.map(|s| s.start.min(len)..s.end.min(len)).filter(|s| s.start < s.end);
     let mut cuts = vec![0, len];
     cuts.extend(runs.iter().flat_map(|(r, _)| [r.start.min(len), r.end.min(len)]));
     cuts.extend(selected.iter().flat_map(|s| [s.start, s.end]));
+    cuts.extend(row.hits.iter().flat_map(|h| [h.start, h.end]));
     cuts.sort_unstable();
     cuts.dedup();
-    let background = p.accent.with_alpha(0.30).hsla();
+    let (background, found) = (p.accent.with_alpha(0.30).hsla(), p.fg.with_alpha(0.18).hsla());
     cuts.windows(2)
         .filter_map(|w| {
             let (a, b) = (w[0], w[1]);
             let color = runs.iter().find(|(r, _)| r.start <= a && b <= r.end).map(|(_, tone)| tone.hsla(p));
             let background_color = selected.as_ref().filter(|s| s.start <= a && b <= s.end).map(|_| background);
+            let hit = row.hits.iter().any(|h| h.start <= a && b <= h.end).then_some(found);
+            let background_color = background_color.or(hit);
             (color.is_some() || background_color.is_some()).then(|| (a..b, HighlightStyle { color, background_color, ..Default::default() }))
         })
         .collect()
 }
 
-fn render_row(row: Row, gutter: f32, p: &Palette, selection: &Entity<LogSelection>, on_number: Option<OnNumber>) -> AnyElement {
-    let Row { number, text, runs, selected } = row;
+fn render_row(row: Row, gutter: f32, offset: f32, p: &Palette, selection: &Entity<LogSelection>, on_number: Option<OnNumber>) -> AnyElement {
+    let marks = highlights(&row, p);
+    let Row { number, text, runs, .. } = row;
     let line_color = runs.first().filter(|(r, _)| r.start == 0 && r.end == text.len()).map(|(_, tone)| tone.hsla(p));
-    let styled = StyledText::new(text.clone()).with_highlights(highlights(text.len(), &runs, selected, p));
+    let styled = StyledText::new(text.clone()).with_highlights(marks);
     let layout = styled.layout().clone();
     let press = {
         let (selection, layout, text) = (selection.clone(), layout.clone(), text.clone());
@@ -496,7 +683,7 @@ fn render_row(row: Row, gutter: f32, p: &Palette, selection: &Entity<LogSelectio
                     ),
                 }),
         )
-        .child(styled)
+        .child(div().flex_1().min_w_0().overflow_hidden().child(div().flex().ml(px(-offset)).child(div().flex_none().child(styled))))
         .into_any_element()
 }
 
@@ -520,6 +707,9 @@ mod tests {
         fn placeholder(&self) -> Option<SharedString> {
             None
         }
+        fn longest(&self) -> usize {
+            0
+        }
     }
 
     fn spot(line: usize, offset: usize) -> Spot {
@@ -542,6 +732,22 @@ mod tests {
         assert_eq!(selected_text(&rows, (spot(2, 1), spot(4, 2))), "wo\r\nfo");
         assert_eq!(selected_text(&rows, (spot(3, 0), spot(5, 99))), "four\r\nfive", "an end on a hidden line still copies");
         assert_eq!(ends(&rows), Some((spot(1, 0), spot(5, 4))));
+    }
+
+    #[test]
+    fn a_search_marks_every_match_whatever_its_case() {
+        assert_eq!(hits("-Release then -release", &needle("-RELEASE")), vec![0..8, 14..22]);
+        assert_eq!(hits("aaa", &needle("aa")), vec![0..2], "matches don't overlap");
+        assert_eq!(hits("Über über", &needle("ü")), vec![0..2, 6..8]);
+        assert!(hits("anything", &needle("")).is_empty());
+    }
+
+    #[test]
+    fn a_held_line_is_as_near_the_top_as_the_end_allows() {
+        let at = |first, room: f32| f32::from(held_offset(first, px(18.), px(1800.), px(room)));
+        assert_eq!(at(70, 200.), 1260., "room below it: it is the first line");
+        assert_eq!(at(70, 900.), 900., "the end is in sight before the line reaches the top");
+        assert_eq!(at(5, 2000.), 0., "everything fits");
     }
 
     /// WCAG 2 contrast ratio of two opaque colours.
@@ -570,10 +776,14 @@ mod tests {
     fn the_selection_cuts_colour_runs_without_overlap() {
         let p = crate::theme::palettes()[&crate::theme::ThemeId::Graphite];
         let runs = [(0..4, LogTone::Danger)];
-        let h = highlights(8, &runs, Some(2..6), &p);
+        let row = |hits, selected| Row { number: 1, text: "errored!".into(), runs: runs.to_vec(), hits, selected };
+        let h = highlights(&row(Vec::new(), Some(2..6)), &p);
         let ranges: Vec<_> = h.iter().map(|(r, _)| r.clone()).collect();
         assert_eq!(ranges, vec![0..2, 2..4, 4..6]);
         assert!(h[1].1.color.is_some() && h[1].1.background_color.is_some());
         assert!(h[2].1.color.is_none() && h[2].1.background_color.is_some());
+        let h = highlights(&row(vec![5..7], Some(2..6)), &p);
+        assert_eq!(h[4].0, 6..7);
+        assert_ne!(h[3].1.background_color, h[4].1.background_color, "a match is marked apart from the selection");
     }
 }

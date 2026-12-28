@@ -21,7 +21,7 @@ use smol::channel::{Sender, bounded, unbounded};
 
 #[cfg(feature = "inspect")]
 use crate::protocol::Node;
-use crate::protocol::{Request, Response, Session, crash_file, sessions_dir};
+use crate::protocol::{LAUNCH_ENV, Request, Response, Session, crash_file};
 
 mod gate;
 mod input;
@@ -55,11 +55,8 @@ fn report_crashes(pid: u32) {
 pub fn start(window: AnyWindowHandle, target: &str, host: Host, cx: &mut App) -> anyhow::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:0").context("binding the chase probe")?;
     let port = listener.local_addr()?.port();
-    let dir = sessions_dir();
-    std::fs::create_dir_all(&dir)?;
-    let session = Session { pid: std::process::id(), port, target: target.to_string() };
+    let session = Session { pid: std::process::id(), port, target: target.to_string(), launch: std::env::var(LAUNCH_ENV).ok() };
     report_crashes(session.pid);
-    std::fs::write(dir.join(format!("{}.json", session.pid)), serde_json::to_vec(&session)?)?;
 
     let (jobs_tx, jobs_rx) = unbounded::<Job>();
     std::thread::Builder::new().name("chase-probe".into()).spawn(move || {
@@ -79,6 +76,7 @@ pub fn start(window: AnyWindowHandle, target: &str, host: Host, cx: &mut App) ->
     })
     // detach: the probe lives as long as the app.
     .detach();
+    session.announce().context("announcing the chase session")?;
     Ok(())
 }
 

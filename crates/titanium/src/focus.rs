@@ -13,7 +13,8 @@ pub(crate) fn handle(id: &ElementId, enabled: bool, window: &mut Window, cx: &mu
 }
 
 /// Gives focus back to `home` whenever the control that had it goes away (Cancel, once the work has ended), so the
-/// window's shortcuts keep working. `home` is a handle the window always draws. An open dialog keeps its own focus.
+/// window's shortcuts keep working. `home` is a handle the window always draws. While a dialog is open, the dialog gets
+/// it, so Esc and Tab still work there.
 /// Hold on to the subscription for as long as the window lives.
 ///
 /// The redraw is the point of having this here. GPUI doesn't draw again for a focus moved by its focus-lost
@@ -23,12 +24,22 @@ pub(crate) fn handle(id: &ElementId, enabled: bool, window: &mut Window, cx: &mu
 pub fn keep_focus<T: 'static>(home: &FocusHandle, window: &mut Window, cx: &mut Context<T>) -> Subscription {
     let home = home.clone();
     cx.on_focus_lost(window, move |_, window, cx| {
-        if !crate::overlay::is_dialog_open(window, cx) {
+        if !crate::dialog_layer::focus_top(window, cx) {
             home.focus(window, cx);
-            window.defer(cx, |window, _| window.refresh());
         }
+        window.defer(cx, |window, _| window.refresh());
     })
 }
+
+/// The end of a control's builder chain: the pane it is in scrolls to it when Tab reaches it, and assistive technology
+/// is told whether it is disabled. A control without this can take focus, and Space, out of sight.
+pub(crate) trait Control: gpui_kit::base::A11yDisabledExt {
+    fn control(self, disabled: bool) -> Self::Output {
+        self.a11y_disabled(disabled)
+    }
+}
+
+impl<E: gpui_kit::base::A11yDisabledExt> Control for E {}
 
 /// Match the initial, unmodified press of one of these keys. A focused control that acts here and also
 /// handles clicks must ignore the keyboard click GPUI sends on release.
