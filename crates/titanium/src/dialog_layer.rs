@@ -8,11 +8,11 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::base::{Dialog as BaseDialog, DialogTitle, Positioner, RootPlugin, TextSelection, TextSelectionScopeId};
+use gpui_kit::base::{Dialog as BaseDialog, DialogTitle, Positioner, RootPlugin, Scrollbar, ScrollbarAxis, TextSelection, TextSelectionScopeId};
 use gpui_kit::base::{ElementExt as _, Root, TestSupportExt as _};
 use gpui_kit::{
     Anchor, AnyElement, App, Bounds, ClickEvent, Context, Div, Element, ElementId, Entity, FocusHandle, GlobalElementId, InspectorElementId,
-    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Render, Styled, WeakFocusHandle, Window, WindowControlArea, anchored, div,
+    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, Render, ScrollHandle, StatefulInteractiveElement as _, Styled, WeakFocusHandle, Window, WindowControlArea, anchored, div,
     point, px, Animation, AnimationExt as _, BoxShadow,
 };
 
@@ -92,6 +92,8 @@ struct Active {
     /// What had focus before the dialog opened; it gets it back when the dialog closes.
     previous: Option<WeakFocusHandle>,
     scope: TextSelectionScopeId,
+    /// Where the body is scrolled to, when it is taller than the window leaves room for.
+    scroll: ScrollHandle,
     build: Rc<dyn Fn(DialogBuilder, &mut Window, &mut App) -> DialogBuilder>,
 }
 
@@ -128,7 +130,7 @@ pub(crate) fn open(window: &mut Window, cx: &mut App, build: impl Fn(DialogBuild
         }
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        layer.stack.push(Active { focus, previous, scope: TextSelectionScopeId::new(), build: Rc::new(build) });
+        layer.stack.push(Active { focus, previous, scope: TextSelectionScopeId::new(), scroll: ScrollHandle::new(), build: Rc::new(build) });
         // A modal confines selection to itself: drop any background selection so it can't linger or be copied.
         TextSelection::clear(window, cx);
         cx.notify();
@@ -220,7 +222,18 @@ const PAD_X: f32 = 20.;
 
 /// The sheet a dialog draws on, at rest: the overlay surface with the modal rim and radius, the title, the body and
 /// the footer, everything inside kept clear of the corners. The shadow and the entrance are the caller's.
-fn sheet(title: Option<AnyElement>, children: Vec<AnyElement>, footer: Option<AnyElement>, width: Pixels, max_height: Pixels, cx: &App) -> Div {
+///
+/// A body taller than the window scrolls between the title and the footer, which stay put, and a control Tab reaches
+/// is brought into view.
+fn sheet(
+    title: Option<AnyElement>,
+    children: Vec<AnyElement>,
+    footer: Option<AnyElement>,
+    scroll: &ScrollHandle,
+    width: Pixels,
+    max_height: Pixels,
+    cx: &App,
+) -> Div {
     let p = Theme::get(cx).palette;
     let pad_x = px(PAD_X);
     let mut body = div().flex().flex_col().gap(Space::S4.px()).flex_1().min_h_0().overflow_hidden();
@@ -228,8 +241,19 @@ fn sheet(title: Option<AnyElement>, children: Vec<AnyElement>, footer: Option<An
         body = body.child(DialogTitle::new().pl(pad_x).pr(pad_x).child(title));
     }
     if !children.is_empty() {
+        let content = div()
+            .id("dialog-scroll")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(scroll)
+            // `flex_none`: the content keeps its own height, so what doesn't fit scrolls instead of being squeezed.
+            .child(div().flex().flex_col().flex_none().pl(pad_x).pr(pad_x).children(children));
+        let viewport = div().relative().flex().flex_col().flex_1().min_h_0().overflow_hidden();
         body = body.child(
-            div().flex_1().min_h_0().overflow_hidden().child(div().flex().flex_col().size_full().pl(pad_x).pr(pad_x).children(children)),
+            Scrollbar::bind_scroll_parent(viewport, Rc::new(scroll.clone()), ScrollbarAxis::Vertical).child(content).child(Scrollbar::vertical(scroll)),
         );
     }
     let mut inner = div()
@@ -265,7 +289,7 @@ fn sheet(title: Option<AnyElement>, children: Vec<AnyElement>, footer: Option<An
 /// without opening a dialog.
 pub(crate) fn preview(build: impl FnOnce(DialogBuilder) -> DialogBuilder, cx: &App) -> AnyElement {
     let spec = build(DialogBuilder::new());
-    sheet(spec.title, spec.children, spec.footer, spec.width, px(10_000.), cx)
+    sheet(spec.title, spec.children, spec.footer, &ScrollHandle::new(), spec.width, px(10_000.), cx)
         .shadow(elevation::shadows(Elevation::Modal, cx))
         .into_any_element()
 }
@@ -291,7 +315,7 @@ fn surface(spec: DialogBuilder, active: Active, ix: usize, top: bool, window: &m
     let (on_ok, on_cancel, on_close) = (spec.on_ok, spec.on_cancel, spec.on_close);
     let stack = elevation::shadows(Elevation::Modal, cx);
 
-    let panel = sheet(spec.title, spec.children, spec.footer, width, max_height, cx)
+    let panel = sheet(spec.title, spec.children, spec.footer, &active.scroll, width, max_height, cx)
         .id(ix)
         .test_support()
         .debug_selector(move || format!("dialog-{ix}"))

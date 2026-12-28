@@ -5,6 +5,7 @@ use gpui_kit::{App, Hsla, IntoElement, Pixels, RenderOnce, SharedString, StyleRe
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Icon {
+    /// A hammer: compile or link on this machine (`Upload` is what leaves it).
     Build,
     Check,
     ChevronDown,
@@ -13,6 +14,12 @@ pub enum Icon {
     /// » Two chevrons: what a toolbar folded away behind (`OverflowToolbar`).
     ChevronsRight,
     Close,
+    /// A square in a circle: stop a running process (`Close` dismisses something).
+    Stop,
+    /// A folded map: a level.
+    Map,
+    /// Building blocks: a module a project switches on.
+    Module,
     Folder,
     /// The app mark (Blackbird's bird; Apex swaps its own in later).
     Logo,
@@ -301,7 +308,7 @@ pub(crate) fn restroke(svg: &[u8]) -> Vec<u8> {
 
 impl Icon {
     /// Every icon, in the order the gallery shows them.
-    pub(crate) const ALL: [Icon; 108] = [
+    pub(crate) const ALL: [Icon; 111] = [
         Icon::Build,
         Icon::Check,
         Icon::ChevronDown,
@@ -309,6 +316,9 @@ impl Icon {
         Icon::ChevronRight,
         Icon::ChevronsRight,
         Icon::Close,
+        Icon::Stop,
+        Icon::Map,
+        Icon::Module,
         Icon::Folder,
         Icon::Logo,
         Icon::Link,
@@ -415,13 +425,16 @@ impl Icon {
     /// The glyph's asset path: Titanium's own, or a bundled one at Titanium's weight.
     pub(crate) fn path(self) -> &'static str {
         match self {
-            Icon::Build => lucide!("arrow-up-from-line"),
+            Icon::Build => lucide!("hammer"),
             Icon::Check => lucide!("check"),
             Icon::ChevronDown => lucide!("chevron-down"),
             Icon::ChevronUp => lucide!("chevron-up"),
             Icon::ChevronRight => lucide!("chevron-right"),
             Icon::ChevronsRight => lucide!("chevrons-right"),
             Icon::Close => lucide!("x"),
+            Icon::Stop => lucide!("circle-stop"),
+            Icon::Map => lucide!("map"),
+            Icon::Module => lucide!("blocks"),
             Icon::Folder => lucide!("folder"),
             Icon::Logo => lucide!("bird"),
             Icon::Link => lucide!("link"),
@@ -464,7 +477,7 @@ impl Icon {
             Icon::PanelOpen => lucide!("panel-left-open"),
             Icon::Save => lucide!("save"),
             Icon::Copy => lucide!("copy"),
-            Icon::Cut => lucide!("scissors"),
+                Icon::Cut => lucide!("scissors"),
             Icon::Paste => lucide!("clipboard-paste"),
             Icon::Weapon => own!("weapon"),
             Icon::Model => own!("model"),

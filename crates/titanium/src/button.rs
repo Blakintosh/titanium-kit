@@ -117,6 +117,9 @@ impl Button {
     pub(crate) fn current_kind(&self) -> ButtonKind {
         self.kind
     }
+    pub(crate) fn is_disabled(&self) -> bool {
+        self.disabled.is_some()
+    }
     pub fn size(mut self, size: ControlSize) -> Self {
         self.size = size;
         self

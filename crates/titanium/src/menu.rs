@@ -291,11 +291,12 @@ impl RenderOnce for MenuButton {
             }
         };
         // The button's click handler toggles the menu, so it advertises Click and UI Automation gets Invoke (GPUI answers
-        // it with a press at the button's centre). A click handler would also make it a Tab stop, which the window's
-        // reading order (AP-WIN-04) doesn't have. Kit draws ghost and outline buttons with the arrow; every Titanium
-        // button shows the hand.
+        // it with a press at the button's centre). An outlined menu is a field of the form (a choice shown as its
+        // value), so Tab reaches it; a ghost one (the menu bar, a pane's "⋯") stays out of the window's reading order
+        // (AP-WIN-04). Kit draws ghost and outline buttons with the arrow; every Titanium button shows the hand.
+        let field = !self.ghost;
         Dropdown::new(id, entries, move |toggle| {
-            trigger.cursor_pointer().on_click(move |_, window, cx| toggle(window, cx)).tab_stop(false).into_any_element()
+            trigger.cursor_pointer().on_click(move |_, window, cx| toggle(window, cx)).tab_stop(field).into_any_element()
         })
     }
 }
@@ -546,7 +547,8 @@ pub struct SplitButton {
 impl SplitButton {
     /// `main` is the action button (its kind decides the menu half's look).
     pub fn new(main: Button, menu_id: impl Into<ElementId>, menu_label: impl Into<SharedString>, entries: Vec<MenuEntry>) -> Self {
-        let kind = main.current_kind();
+        // Beside an action that can't run, the caret is still live: neutral, so it doesn't read as the action.
+        let kind = if main.is_disabled() { ButtonKind::Secondary } else { main.current_kind() };
         SplitButton {
             main,
             menu_id: menu_id.into(),
