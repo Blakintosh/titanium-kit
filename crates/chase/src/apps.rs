@@ -148,6 +148,8 @@ fn still_there(launched: &Session) -> anyhow::Result<Session> {
     announced
         .zip(launched.launch.as_deref())
         .and_then(|(bytes, token)| Session::launched_with(&bytes, token))
+        // One that has ended leaves its announcement, and another app may be listening on its port by now.
+        .filter(|session| !cfg!(windows) || ours(session))
         .context("the last launched session is gone; run `chase launch` again")
 }
 
@@ -199,20 +201,23 @@ fn close(session: &Session) -> anyhow::Result<()> {
     if hung {
         bail!("the app didn't quit within {} s, so it was ended", QUITS_WITHIN.as_secs());
     }
-    if let Some(code) = code.filter(|&code| code != 0) {
-        bail!("the app failed as it quit (exit code {code})");
+    match code {
+        Some(0) => Ok(()),
+        Some(code) => bail!("the app failed as it quit (exit code {code})"),
+        None if cfg!(windows) => bail!("the app ended, but how it ended couldn't be read"),
+        None => Ok(()),
     }
-    Ok(())
 }
 
-/// Whether Chase launched this session's process: it announced a launch, and the process was already running then. One
+/// Whether this session's process is running and Chase launched it: it announced a launch, and the process was already running then. One
 /// that started later only got the same id.
 fn ours(session: &Session) -> bool {
     #[cfg(windows)]
     {
         let announced = std::fs::metadata(session_file(session.pid)).and_then(|m| m.modified()).ok();
         let started = winx::processes::start_time(session.pid).ok();
-        session.launch.is_some() && started.zip(announced).is_some_and(|(started, announced)| started <= announced)
+        let running = exe_of(session.pid).is_some();
+        running && session.launch.is_some() && started.zip(announced).is_some_and(|(started, announced)| started <= announced)
     }
     #[cfg(not(windows))]
     {
@@ -355,6 +360,13 @@ mod tests {
         // Nor is it taken for the last launch, when it got that one's process id.
         let last = Session { pid: by_hand.id(), port, target: "app".into(), launch: Some("token".into()) };
         assert!(still_there(&last).is_err(), "commands would go to an app somebody started by hand");
+        // Nor is whoever listens on the port of one that has ended.
+        let mut ended = ping(&group);
+        ended.kill().unwrap();
+        ended.wait().unwrap();
+        announce(ended.id(), port, Some("token"));
+        assert!(still_there(&Session { pid: ended.id(), ..last }).is_err(), "commands would go to a stranger");
+        forget(ended.id());
 
         let exe = exe_of(launched.id()).unwrap();
         stop_ours(&exe);
@@ -369,22 +381,38 @@ mod tests {
         assert!(by_hand.try_wait().unwrap().is_some(), "a group outlived its end");
     }
 
+    /// Run by the test below as the app: answers its probe until it's asked to quit, then exits with `code`.
+    fn be_the_app(code: i32) -> ! {
+        let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = probe.local_addr().unwrap().port();
+        announce(std::process::id(), port, std::env::var(LAUNCH_ENV).ok().as_deref());
+        for stream in probe.incoming() {
+            let mut stream = stream.unwrap();
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap()).read_line(&mut line).unwrap();
+            writeln!(stream, "{}", serde_json::to_string(&Response::Ok { text: "done".into() }).unwrap()).unwrap();
+            if matches!(serde_json::from_str(&line).unwrap(), Request::Quit) {
+                break;
+            }
+        }
+        std::process::exit(code)
+    }
+
     #[test]
     fn an_app_that_fails_as_it_quits_is_reported() {
+        const EXIT: &str = "CHASE_TEST_APP_EXIT";
+        if let Ok(code) = std::env::var(EXIT) {
+            be_the_app(code.parse().unwrap());
+        }
         let group = Group::new().unwrap();
         for (code, clean) in [("0", true), ("3", false)] {
-            let child = group.spawn(Command::new("cmd").args(["/c", "exit", code])).unwrap();
-            let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            let port = probe.local_addr().unwrap().port();
-            std::thread::spawn(move || {
-                let (mut stream, _) = probe.accept().unwrap();
-                BufReader::new(stream.try_clone().unwrap()).read_line(&mut String::new()).unwrap();
-                writeln!(stream, "{}", serde_json::to_string(&Response::Ok { text: "quitting".into() }).unwrap()).unwrap();
-            });
-            announce(child.id(), port, Some("token"));
-            let session = Session { pid: child.id(), port, target: "app".into(), launch: Some("token".into()) };
+            let mut app = Command::new(std::env::current_exe().unwrap());
+            app.args(["--exact", "apps::tests::an_app_that_fails_as_it_quits_is_reported"]).env(EXIT, code);
+            let app = Running::start(&mut app, Some(&group)).unwrap();
+            // Dropped first: how it ended is read without help from whoever started it, as `chase quit` does.
+            let session = Session { launch: app.session.launch.clone(), target: "app".into(), ..app.session };
+            drop(app.child);
             assert_eq!(close(&session).is_ok(), clean, "exit code {code}");
-            drop(child);
         }
     }
 }

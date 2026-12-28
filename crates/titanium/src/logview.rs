@@ -156,6 +156,10 @@ pub struct LogPlace {
     state: Rc<Cell<Place>>,
 }
 
+/// A place [`LogPlace::mark`] remembered.
+#[derive(Clone, Copy, Debug)]
+pub struct LogMark(Keeps);
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Keeps {
     /// Its last line, so new ones are followed.
@@ -253,6 +257,23 @@ impl LogPlace {
     pub fn to_row(&self, row: usize) {
         self.state.set(Place { keeps: Keeps::Free, seen: None, ..self.state.get() });
         self.scroll.scroll_to_item_strict(row, gpui_kit::ScrollStrategy::Center);
+    }
+
+    /// Where it is now, for [`Self::back_to`] once a filter over the same lines is gone.
+    #[must_use]
+    pub fn mark(&self) -> LogMark {
+        self.look();
+        let place = self.state.get();
+        LogMark(match (place.keeps, place.seen) {
+            (Keeps::Free, Some(seen)) => Keeps::At(seen.down),
+            (keeps, _) => keeps,
+        })
+    }
+
+    /// Goes back to a marked place: the end as it is now, if the log followed it then.
+    pub fn back_to(&self, mark: LogMark) {
+        self.state.set(Place { keeps: mark.0, seen: None, ..self.state.get() });
+        self.go();
     }
 
     fn go(&self) {

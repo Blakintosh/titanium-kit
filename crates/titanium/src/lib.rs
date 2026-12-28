@@ -143,7 +143,7 @@ pub mod prelude {
     pub use crate::grid::{CellFill, CellMark, DataGrid, GridState};
     pub use crate::hscroll::{HScroll, HScrollBar};
     pub use crate::list::{ListHeight, RowHeight, VirtualList, rows_per_page};
-    pub use crate::logview::{LogPlace, LogSource, LogTone, LogView};
+    pub use crate::logview::{LogMark, LogPlace, LogSource, LogTone, LogView};
     pub use crate::menu::{MenuBar, MenuBarState, MenuButton, MenuEntry, MenuKeys, MenuPoint, SplitButton};
     pub use crate::palette::{PaletteItem, PaletteMode, PaletteSource};
     pub use crate::plot::{Plot, PlotDot, PlotLine, PlotMouse, PlotMouseKind, PlotTone};
